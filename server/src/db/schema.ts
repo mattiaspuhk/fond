@@ -1,4 +1,7 @@
-import { boolean, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+
+const at = (name: string) => timestamp(name, { withTimezone: true });
 
 /** Every raw Meta webhook delivery, valid signature or not (piece 1). */
 export const webhookEvents = pgTable('webhook_events', {
@@ -14,7 +17,13 @@ export const webhookEvents = pgTable('webhook_events', {
   headers: jsonb('headers').notNull(),
   /** Exact body as received. jsonb reorders keys, so this keeps the signed bytes. */
   rawBody: text('raw_body').notNull(),
-});
+  /** Set once the delivery has been turned into saves (or found to hold none). */
+  processedAt: at('processed_at'),
+  /** Set when every retry failed. The sweeper leaves these alone; clear it to try again. */
+  processError: text('process_error'),
+}, (t) => [
+  index('webhook_events_unprocessed').on(t.receivedAt).where(sql`${t.processedAt} is null`),
+]);
 
 /** Exactly what a phone's share sheet (an iOS Shortcut for now) posted to us (piece 1, TikTok half). */
 export const shareEvents = pgTable('share_events', {
@@ -28,3 +37,97 @@ export const shareEvents = pgTable('share_events', {
   /** Request headers, without Authorization or cookies. */
   headers: jsonb('headers').notNull(),
 });
+
+/** One person (piece 2). */
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey(),
+  /** Instagram-scoped ID from the webhook. The same for a DM share and a collection save. */
+  igSenderId: text('ig_sender_id').unique(),
+  igUsername: text('ig_username'),
+  appleSub: text('apple_sub').unique(),
+  welcomedAt: at('welcomed_at'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+/**
+ * One row per post, shared by everyone who saves it. A post can fill in over time: an Instagram
+ * DM share brings the caption and link, a collection save brings the video, in either order.
+ */
+export const posts = pgTable('posts', {
+  id: uuid('id').primaryKey(),
+  platform: text('platform', { enum: ['instagram', 'tiktok', 'web'] }).notNull(),
+  /** Instagram's reel or media ID, or TikTok's video ID. */
+  platformPostId: text('platform_post_id'),
+  /** Instagram's code in /reel/<code>/. A collection save doesn't include it. */
+  shortcode: text('shortcode'),
+  /** Null when only a collection save has been seen, because that carries no link to the post. */
+  url: text('url'),
+  authorHandle: text('author_handle'),
+  caption: text('caption'),
+  captionComplete: boolean('caption_complete'),
+  mediaKind: text('media_kind'),
+  /** Latest signed media link Meta sent, and when. These links expire. Never downloaded here. */
+  mediaUrl: text('media_url'),
+  mediaUrlAt: at('media_url_at'),
+  /** Goes up when the post gains something worth extracting again: a caption, a first media link. */
+  contentVersion: integer('content_version').notNull().default(1),
+  /** Payload from the first save, for debugging. */
+  firstPayload: jsonb('first_payload'),
+  firstSeenAt: at('first_seen_at').notNull().defaultNow(),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+}, (t) => [
+  check('posts_platform_check', sql`${t.platform} in ('instagram', 'tiktok', 'web')`),
+]);
+
+/**
+ * Every name a post is known by, such as ig:id:<media id> and ig:code:<shortcode> (src/lib/postKeys.ts).
+ * One post can have several, because each way of saving reveals a different one.
+ */
+export const postKeys = pgTable('post_keys', {
+  key: text('key').primaryKey(),
+  postId: uuid('post_id').notNull().references(() => posts.id, { onDelete: 'cascade' }),
+}, (t) => [index('post_keys_post_id').on(t.postId)]);
+
+/** Who saved which post. */
+export const saves = pgTable('saves', {
+  id: uuid('id').primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  postId: uuid('post_id').notNull().references(() => posts.id),
+  /** ig_dm covers everything that reaches the Instagram inbox, collection saves included. */
+  source: text('source', { enum: ['ig_dm', 'share_sheet', 'import'] }).notNull(),
+  /** The user's own choice. Null means use the extraction's. */
+  category: text('category'),
+  note: text('note'),
+  /** "Been there" or "cooked it". */
+  doneAt: at('done_at'),
+  savedAt: at('saved_at').notNull().defaultNow(),
+  deletedAt: at('deleted_at'),
+}, (t) => [
+  unique('saves_user_post').on(t.userId, t.postId),
+  index('saves_post_id').on(t.postId),
+  check('saves_source_check', sql`${t.source} in ('ig_dm', 'share_sheet', 'import')`),
+]);
+
+/** What was found in a post. History is kept; one row per post is current. */
+export const extractions = pgTable('extractions', {
+  id: uuid('id').primaryKey(),
+  postId: uuid('post_id').notNull().references(() => posts.id),
+  status: text('status', { enum: ['pending', 'done', 'failed'] }).notNull(),
+  isCurrent: boolean('is_current').notNull().default(false),
+  pipelineVersion: text('pipeline_version').notNull(),
+  /** The posts.content_version this was made from. */
+  contentVersion: integer('content_version').notNull(),
+  category: text('category').notNull().default('other'),
+  title: text('title'),
+  summary: text('summary'),
+  tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
+  /** Place or recipe detail, each value with its source. */
+  data: jsonb('data'),
+  error: text('error'),
+  createdAt: at('created_at').notNull().defaultNow(),
+  completedAt: at('completed_at'),
+}, (t) => [
+  uniqueIndex('extractions_one_current').on(t.postId).where(sql`${t.isCurrent}`),
+  index('extractions_post_id').on(t.postId),
+  check('extractions_status_check', sql`${t.status} in ('pending', 'done', 'failed')`),
+]);

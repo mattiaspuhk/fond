@@ -19,6 +19,8 @@ export function connect(url: string) {
 export async function runMigrations(url: string): Promise<void> {
   const sql = postgres(url, { max: 1, onnotice: () => {} });
   try {
+    // web and worker both migrate on start. The lock makes the second one wait for the first.
+    await sql`select pg_advisory_lock(hashtext('fond-migrations'))`;
     await migrate(drizzle(sql), { migrationsFolder });
   } finally {
     await sql.end();

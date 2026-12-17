@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { EventStore } from '../db/store.ts';
 import { safeEqual } from '../lib/tokens.ts';
+import { parseForJsonb } from '../lib/json.ts';
 import { safeHeaders } from './headers.ts';
 
 /**
@@ -22,7 +23,7 @@ export function shareCaptureRoutes(deps: { store: EventStore; token: string }) {
 
     let parsed: unknown = null;
     try {
-      parsed = JSON.parse(rawBody);
+      parsed = parseForJsonb(rawBody);
     } catch {
       // Not JSON. The raw body is still stored as it came.
     }

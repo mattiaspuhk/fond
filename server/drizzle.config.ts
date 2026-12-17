@@ -5,5 +5,5 @@ export default defineConfig({
   dialect: 'postgresql',
   schema: './src/db/schema.ts',
   out: './src/db/migrations',
-  dbCredentials: { url: process.env.DATABASE_URL ?? 'postgres://stash:stash@localhost:5432/stash' },
+  dbCredentials: { url: process.env.DATABASE_URL ?? 'postgres://fond:fond@localhost:5432/fond' },
 });

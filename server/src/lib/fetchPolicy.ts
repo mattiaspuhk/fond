@@ -19,9 +19,9 @@ const BLOCKED_SUFFIXES = [
 /** Official API hosts on otherwise blocked domains. Only reachable when a caller lists them in allowedHosts. */
 const OFFICIAL_API_HOSTS = new Set(['graph.instagram.com', 'graph.facebook.com']);
 
-/** StashBot user agent with a contact URL. Set STASHBOT_CONTACT_URL once the server has a public address. */
+/** FondBot user agent with a contact URL. Set FONDBOT_CONTACT_URL once the server has a public address. */
 export const userAgent = (): string =>
-  `StashBot/0.1 (+${process.env.STASHBOT_CONTACT_URL || 'contact URL not set yet'})`;
+  `FondBot/0.1 (+${process.env.FONDBOT_CONTACT_URL || 'contact URL not set yet'})`;
 
 export function isBlockedHost(host: string): boolean {
   const h = host.toLowerCase().replace(/\.$/, '');
@@ -67,7 +67,7 @@ function isPageUrl(url: URL): boolean {
 
 export class FetchBlockedError extends Error {}
 
-/** fetch() that enforces the policy and sends the StashBot user agent. */
+/** fetch() that enforces the policy and sends the FondBot user agent. */
 export async function policyFetch(url: string, init: RequestInit & { method: string }, purpose: FetchPurpose): Promise<Response> {
   const decision = checkFetch(url, init.method, purpose);
   if (!decision.allowed) throw new FetchBlockedError(`${decision.reason} (${url})`);

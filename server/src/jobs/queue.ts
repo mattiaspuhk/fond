@@ -1,0 +1,59 @@
+/** The job queue: pg-boss, stored in our own Postgres. Queue names and rules live here. */
+import { sql } from 'drizzle-orm';
+import { fromDrizzle, PgBoss, type ConstructorOptions, type DrizzleTransactionLike, type Queue } from 'pg-boss';
+import type { Db } from '../db/client.ts';
+import { reportError } from '../lib/errors.ts';
+
+export const PROCESS_WEBHOOK = 'process-webhook';
+export const EXTRACT_POST = 'extract-post';
+export const SWEEP_WEBHOOKS = 'sweep-webhooks';
+/** Where pg-boss puts a job that used up its tries, whether it threw, ran out of time or died with the worker. */
+export const GAVE_UP = 'gave-up';
+
+export interface ProcessWebhookJob { eventId: string }
+export interface ExtractPostJob { postId: string }
+
+const retries = { deadLetter: GAVE_UP, retryLimit: 5, retryDelay: 5, retryBackoff: true, retryDelayMax: 600 };
+const queues: (Omit<Queue, 'name'> & { name: string })[] = [
+  { name: GAVE_UP, policy: 'standard', retryLimit: 5, retryBackoff: true }, // first, because the others point at it
+  // One waiting or running job per delivery.
+  { name: PROCESS_WEBHOOK, policy: 'exclusive', expireInSeconds: 120, ...retries },
+  // One waiting and one running job per post. A post that gains a caption while it's being
+  // extracted needs the second one, so this can't be "exclusive".
+  { name: EXTRACT_POST, policy: 'stately', expireInSeconds: 300, ...retries },
+  { name: SWEEP_WEBHOOKS, policy: 'exclusive', expireInSeconds: 60, retryLimit: 0, deadLetter: GAVE_UP },
+];
+
+/** What the rest of the server needs from the queue. */
+export interface JobQueue {
+  processWebhook(eventId: string): Promise<void>;
+  /** Pass the open transaction, so the job exists if and only if the save does. */
+  extractPost(postId: string, tx: Db): Promise<void>;
+}
+
+export function createBoss(options: ConstructorOptions): PgBoss {
+  const boss = new PgBoss(options);
+  boss.on('error', (err) => reportError(err, { source: 'pg-boss', queue: (err as { queue?: string }).queue ?? 'none' }));
+  boss.on('warning', (w) => console.warn(`[queue] ${w.message}`));
+  return boss;
+}
+
+/** Safe to run from web and worker at once, and on every start. */
+export async function ensureQueues(boss: PgBoss): Promise<void> {
+  for (const { name, policy, ...options } of queues) {
+    await boss.createQueue(name, { policy: policy!, ...options });
+    await boss.updateQueue(name, options);
+  }
+}
+
+export function jobQueue(boss: PgBoss): JobQueue {
+  return {
+    async processWebhook(eventId) {
+      await boss.send(PROCESS_WEBHOOK, { eventId } satisfies ProcessWebhookJob, { singletonKey: eventId });
+    },
+    async extractPost(postId, tx) {
+      const db = fromDrizzle(tx as unknown as DrizzleTransactionLike, sql);
+      await boss.send(EXTRACT_POST, { postId } satisfies ExtractPostJob, { singletonKey: postId, db });
+    },
+  };
+}

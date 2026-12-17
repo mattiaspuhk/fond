@@ -44,7 +44,8 @@ const KNOWN_ATTACHMENT_KEYS = new Set(['type', 'payload']);
 const KNOWN_PAYLOAD_KEYS = new Set(['url', 'title', 'reel_video_id', 'ig_post_media_id', 'sticker_id']);
 
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
-const str = (v: unknown): string | null => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : null);
+/** Meta sends IDs as strings. One sent as a number this big has already lost its last digits, so it's no ID at all. */
+const str = (v: unknown): string | null => (typeof v === 'string' ? v : typeof v === 'number' && Number.isSafeInteger(v) ? String(v) : null);
 
 export function extractItems(rows: DeliveryRow[]): SharedItem[] {
   const items: SharedItem[] = [];
@@ -117,6 +118,8 @@ export function shortcodeFrom(raw: string): string | null {
   try {
     const u = new URL(raw);
     if (!INSTAGRAM_PAGE_HOSTS.has(u.hostname.toLowerCase())) return null;
+    // Not posts: /share/reel/<token> hides the real code behind a redirect, /reels/audio/<id> is a sound.
+    if (/^\/(?:share|reels\/audio)\//.test(u.pathname)) return null;
     const m = /^\/(?:[^/]+\/)?(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/.exec(u.pathname);
     return m ? m[1]! : null;
   } catch {
