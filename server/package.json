@@ -1,0 +1,49 @@
+{
+  "name": "stash-server",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/migrate.ts && node --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "openapi": "tsx scripts/openapi.ts",
+    "report:dm": "tsx scripts/report-dm.ts",
+    "report:tiktok": "tsx scripts/report-tiktok.ts",
+    "replay:fake": "tsx scripts/replay-fake.ts",
+    "meta:subscribe": "tsx scripts/meta-subscribe.ts"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.29.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.29.0",
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@hono/node-server": "^2.1.13",
+    "@hono/zod-openapi": "^1.6.4",
+    "dotenv": "^18.0.10",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.3",
+    "postgres": "^4.3.0",
+    "uuid": "^14.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@types/node": "^26.6.12",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.12"
+  }
+}

@@ -1,0 +1,14 @@
+# Local Postgres only. Production uses Railway's Postgres.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: stash
+      POSTGRES_PASSWORD: stash
+      POSTGRES_DB: stash
+    ports:
+      - "5433:5432"
+    volumes:
+      - stash-pg:/var/lib/postgresql/data
+volumes:
+  stash-pg:

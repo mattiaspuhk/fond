@@ -1,0 +1,76 @@
+/**
+ * Reads TikTok links without ever requesting them. Short links (vm./vt.tiktok.com,
+ * tiktok.com/t/...) hide the video ID behind a redirect, and resolving that redirect
+ * would mean requesting a TikTok page, which the fetch policy forbids.
+ */
+
+export type TikTokLinkKind =
+  | 'video' // tiktok.com/@handle/video/<id>
+  | 'photo' // tiktok.com/@handle/photo/<id> (photo carousel)
+  | 'id_only' // m.tiktok.com/v/<id>.html and similar: ID but no handle
+  | 'short' // vm.tiktok.com/<code>, vt.tiktok.com/<code>, tiktok.com/t/<code>
+  | 'other_tiktok'
+  | 'not_tiktok';
+
+export interface TikTokLink {
+  url: string;
+  kind: TikTokLinkKind;
+  host: string;
+  handle: string | null;
+  videoId: string | null;
+  shortCode: string | null;
+  /** Host and path with IDs replaced, e.g. "www.tiktok.com/@<handle>/video/<id>". */
+  shape: string;
+  /** Query parameter names (not values: some identify the sharer). */
+  queryKeys: string[];
+}
+
+const URL_RE = /https?:\/\/[^\s"'<>]+/gi;
+
+export function findUrls(text: string): string[] {
+  return (text.match(URL_RE) ?? []).map((u) => u.replace(/[).,!?:;]+$/, ''));
+}
+
+export function isTikTokHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return h === 'tiktok.com' || h.endsWith('.tiktok.com');
+}
+
+export function parseTikTokLink(raw: string): TikTokLink {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return { url: raw, kind: 'not_tiktok', host: '', handle: null, videoId: null, shortCode: null, shape: 'not a URL', queryKeys: [] };
+  }
+  const host = u.hostname.toLowerCase();
+  const queryKeys = [...new Set([...u.searchParams.keys()])].sort();
+  const base = { url: raw, host, queryKeys };
+  if (!isTikTokHost(host)) {
+    return { ...base, kind: 'not_tiktok', handle: null, videoId: null, shortCode: null, shape: `${host}${u.pathname}` };
+  }
+  const path = u.pathname.replace(/\/+$/, '');
+
+  if (host === 'vm.tiktok.com' || host === 'vt.tiktok.com') {
+    const code = path.split('/').filter(Boolean)[0] ?? null;
+    return { ...base, kind: 'short', handle: null, videoId: null, shortCode: code, shape: `${host}/<code>` };
+  }
+  let m = /^\/t\/([A-Za-z0-9_-]+)$/.exec(path);
+  if (m) return { ...base, kind: 'short', handle: null, videoId: null, shortCode: m[1]!, shape: `${host}/t/<code>` };
+
+  m = /^\/@([^/]+)\/(video|photo)\/(\d{8,25})$/.exec(path);
+  if (m) {
+    const kind = m[2] === 'video' ? 'video' : 'photo';
+    return { ...base, kind, handle: decodeURIComponent(m[1]!), videoId: m[3]!, shortCode: null, shape: `${host}/@<handle>/${m[2]}/<id>` };
+  }
+  m = /^\/v\/(\d{8,25})(\.html)?$/.exec(path);
+  if (m) return { ...base, kind: 'id_only', handle: null, videoId: m[1]!, shortCode: null, shape: `${host}/v/<id>${m[2] ?? ''}` };
+
+  return { ...base, kind: 'other_tiktok', handle: null, videoId: null, shortCode: null, shape: `${host}${path.replace(/\d{8,}/g, '<n>')}` };
+}
+
+/** The numeric video ID in a TikTok URL, or null. Used to decide whether a search result is the same post. */
+export function videoIdFromUrl(raw: string): string | null {
+  const link = parseTikTokLink(raw);
+  return link.kind === 'video' || link.kind === 'photo' || link.kind === 'id_only' ? link.videoId : null;
+}
