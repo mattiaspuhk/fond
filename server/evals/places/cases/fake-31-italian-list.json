@@ -1,0 +1,55 @@
+{
+  "id": "fake-31-italian-list",
+  "kind": "FAKE",
+  "about": "Written after the prompts were settled. Italian, three places in two cities",
+  "input": {
+    "caption": "Le 3 gelaterie che devi provare questa estate 🍦\n• Gelateria Nuvola, Firenze\n• Il Cono Storto, Firenze (zona Oltrarno)\n• Cremeria Baltica, Trieste\nSalva il post!"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Gelateria Nuvola",
+        "source": "creator",
+        "city": {
+          "value": "Firenze",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Italy",
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Il Cono Storto",
+        "source": "creator",
+        "city": {
+          "value": "Firenze",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Italy",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Oltrarno",
+          "source": "creator"
+        }
+      },
+      {
+        "name": "Cremeria Baltica",
+        "source": "creator",
+        "city": {
+          "value": "Trieste",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Italy",
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

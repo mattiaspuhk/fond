@@ -1,0 +1,79 @@
+{
+  "id": "fake-26-lisbon-day",
+  "kind": "FAKE",
+  "about": "A day plan with food and sights mixed",
+  "input": {
+    "caption": "One perfect day in Lisbon ☀️\n9:00 pastéis at Padaria Aurora\n11:00 tram up to Miradouro das Nuvens\n13:00 lunch at Tasca do Vizinho, Alfama\n16:00 swim at Praia da Conchinha (40 min by train, in Cascais)\n20:00 fado at Casa Saudosa"
+  },
+  "expected": {
+    "category": [
+      "travel_spot"
+    ],
+    "places": [
+      {
+        "name": "Padaria Aurora",
+        "source": "creator",
+        "city": {
+          "value": "Lisbon",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Portugal",
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Miradouro das Nuvens",
+        "source": "creator",
+        "city": {
+          "value": "Lisbon",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Portugal",
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Tasca do Vizinho",
+        "source": "creator",
+        "city": {
+          "value": "Lisbon",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Portugal",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Alfama",
+          "source": "creator"
+        }
+      },
+      {
+        "name": "Praia da Conchinha",
+        "source": "creator",
+        "city": {
+          "value": "Cascais",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Portugal",
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Casa Saudosa",
+        "source": "creator",
+        "city": {
+          "value": "Lisbon",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Portugal",
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

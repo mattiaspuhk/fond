@@ -1,0 +1,14 @@
+{
+  "id": "fake-18-outfit",
+  "kind": "FAKE",
+  "about": "Clothes",
+  "input": {
+    "caption": "Autumn uniform 🍂 Jacket: thrifted, jeans: Levi's 501, boots: Blundstone. Size 8 for reference"
+  },
+  "expected": {
+    "category": [
+      "outfit"
+    ],
+    "places": []
+  }
+}

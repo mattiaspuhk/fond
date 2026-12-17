@@ -1,0 +1,14 @@
+{
+  "id": "fake-43-unsure-nothing",
+  "kind": "FAKE",
+  "about": "Written after the place rules were settled. Could be food or travel, and names nothing",
+  "input": {
+    "caption": "date night sorted 💘 you're welcome"
+  },
+  "expected": {
+    "category": [
+      "other"
+    ],
+    "places": []
+  }
+}

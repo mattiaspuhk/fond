@@ -1,0 +1,14 @@
+{
+  "id": "fake-25-porto-guide",
+  "kind": "FAKE",
+  "about": "A city guide that names no exact place",
+  "input": {
+    "caption": "48 hours in Porto 🇵🇹 Tiles, river views and way too much port wine. Full guide on my blog!"
+  },
+  "expected": {
+    "category": [
+      "travel_spot"
+    ],
+    "places": []
+  }
+}

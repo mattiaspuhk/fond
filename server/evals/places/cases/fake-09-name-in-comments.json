@@ -1,0 +1,14 @@
+{
+  "id": "fake-09-name-in-comments",
+  "kind": "FAKE",
+  "about": "A place exists, but the caption hides its name",
+  "input": {
+    "caption": "POV: you found the cosiest candlelit wine bar in London 🕯️🍷 Comment WINE and I'll send you the name!"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": []
+  }
+}

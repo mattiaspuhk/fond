@@ -1,0 +1,30 @@
+{
+  "id": "fake-21-hashtag-only",
+  "kind": "FAKE",
+  "about": "The place is only in a hashtag",
+  "input": {
+    "caption": "Sunday well spent 🍷\n\n#bistrotnebula #paris #naturalwine"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": [
+          "Bistrot Nebula",
+          "bistrotnebula"
+        ],
+        "source": "creator",
+        "city": {
+          "value": "Paris",
+          "source": "creator"
+        },
+        "country": {
+          "value": "France",
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

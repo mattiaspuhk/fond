@@ -1,0 +1,14 @@
+{
+  "id": "fake-17-recipe",
+  "kind": "FAKE",
+  "about": "A recipe that mentions a restaurant",
+  "input": {
+    "caption": "Copycat of the spicy rigatoni from Carbone 🍝\n\n250g rigatoni\n2 tbsp Calabrian chilli paste\n1 shallot\n150ml double cream\n\nSweat the shallot, add the paste, then the cream. Toss with pasta water."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "places": []
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "fake-19-home-tech",
+  "kind": "FAKE",
+  "about": "A gadget",
+  "input": {
+    "caption": "This £20 under-cabinet light changed my tiny kitchen. Magnetic, rechargeable, motion sensor. Link in bio 💡"
+  },
+  "expected": {
+    "category": [
+      "home_tech"
+    ],
+    "places": []
+  }
+}

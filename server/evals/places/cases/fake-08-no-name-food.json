@@ -1,0 +1,15 @@
+{
+  "id": "fake-08-no-name-food",
+  "kind": "FAKE",
+  "about": "A dish and no place",
+  "input": {
+    "caption": "best carbonara of my life 😭😭 no notes"
+  },
+  "expected": {
+    "category": [
+      "other",
+      "food_place"
+    ],
+    "places": []
+  }
+}

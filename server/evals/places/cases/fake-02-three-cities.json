@@ -1,0 +1,56 @@
+{
+  "id": "fake-02-three-cities",
+  "kind": "FAKE",
+  "about": "One place in each of three cities",
+  "input": {
+    "caption": "Best coffee I had this year ☕️\n📍 Kolm Coffee, London\n📍 Atelier Brume, Paris\n📍 Caffè Sestante, Rome\nWhich one are you trying first?"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Kolm Coffee",
+        "source": "creator",
+        "city": {
+          "value": "London",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Atelier Brume",
+        "source": "creator",
+        "city": {
+          "value": "Paris",
+          "source": "creator"
+        },
+        "country": {
+          "value": "France",
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Caffè Sestante",
+        "source": "creator",
+        "city": {
+          "value": "Rome",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Italy",
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

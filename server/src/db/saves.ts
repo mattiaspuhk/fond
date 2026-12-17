@@ -6,7 +6,7 @@ import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { Share, SharedPost } from '../instagram/shares.ts';
 import { newId } from '../lib/ids.ts';
 import type { Db } from './client.ts';
-import { extractions, postKeys, posts, saves, users } from './schema.ts';
+import { extractions, postKeys, posts, saves, usageEvents, users } from './schema.ts';
 
 type Post = typeof posts.$inferSelect;
 
@@ -107,9 +107,11 @@ async function mergePost(tx: Db, keepId: string, dropId: string): Promise<void> 
   const current = (postId: string) => tx.select().from(extractions).where(and(eq(extractions.postId, postId), eq(extractions.isCurrent, true)));
   const [ours] = await current(keepId);
   const [theirs] = await current(dropId);
-  const useTheirs = theirs !== undefined && (!ours || (!ours.title && !!theirs.title));
+  const worth = (e: typeof ours) => (e ? 1 + (e.title ? 1 : 0) + (e.status === 'done' ? 2 : 0) + (e.data ? 4 : 0) : 0);
+  const useTheirs = worth(theirs) > worth(ours);
   await tx.update(extractions).set({ isCurrent: false }).where(eq(extractions.postId, useTheirs ? keepId : dropId));
   await tx.update(extractions).set({ postId: keepId, contentVersion: 0 }).where(eq(extractions.postId, dropId));
+  await tx.update(usageEvents).set({ postId: keepId }).where(eq(usageEvents.postId, dropId));
   await tx.update(postKeys).set({ postId: keepId }).where(eq(postKeys.postId, dropId));
   await tx.delete(posts).where(eq(posts.id, dropId));
 }

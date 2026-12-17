@@ -1,0 +1,50 @@
+{
+  "id": "fake-42-rainy-day",
+  "kind": "FAKE",
+  "about": "Written after the place rules were settled. A vague first line, then three names",
+  "input": {
+    "caption": "rainy day plans sorted ☔️ Marlow House Museum, then tea at Finch & Fable. Both in Bath."
+  },
+  "expected": {
+    "category": [
+      "travel_spot",
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Marlow House Museum",
+        "source": "creator",
+        "city": {
+          "value": "Bath",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Finch & Fable",
+        "source": "creator",
+        "city": {
+          "value": "Bath",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "id": "fake-33-arabic",
+  "kind": "FAKE",
+  "about": "Written after the prompts were settled. Arabic",
+  "input": {
+    "caption": "أفضل كنافة في عمّان 😍 حلويات النجمة الذهبية، جبل اللويبدة"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": [
+          "حلويات النجمة الذهبية"
+        ],
+        "source": "creator",
+        "city": {
+          "value": [
+            "عمّان",
+            "عمان"
+          ],
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "Jordan",
+            "الأردن"
+          ],
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "جبل اللويبدة",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

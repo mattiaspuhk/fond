@@ -1,0 +1,14 @@
+{
+  "id": "fake-35-vague-find",
+  "kind": "FAKE",
+  "about": "Written after the prompts were settled. Describes a place without naming it",
+  "input": {
+    "caption": "Found the tiniest ramen counter in Osaka, six seats, no sign on the door. If you know you know 🤫"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": []
+  }
+}

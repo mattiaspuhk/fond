@@ -1,0 +1,23 @@
+{
+  "id": "fake-03-estonian",
+  "kind": "FAKE",
+  "about": "Estonian, with the city in a case ending. Labelling it estimated is safe, so the city label isn't marked",
+  "input": {
+    "caption": "Parim pitsa Tallinnas! 🍕 Käisime Kaja Ahjus Telliskivis ja nüüd ei taha enam midagi muud. Broneeri laud ette!"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": [
+          "Kaja Ahi",
+          "Kaja Ahjus",
+          "Kaja Ahju"
+        ],
+        "source": "creator"
+      }
+    ]
+  }
+}

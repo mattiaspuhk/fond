@@ -10,6 +10,7 @@ import { placeholderExtractor, type Extractor } from '../src/jobs/extractPost.ts
 import { createBoss, ensureQueues, jobQueue } from '../src/jobs/queue.ts';
 import { startWorkers } from '../src/jobs/workers.ts';
 import { signBody } from '../src/meta/signature.ts';
+import type { ClaimedPlace } from '../src/pipeline/places.ts';
 
 export const TEST_SECRET = 'test-app-secret-not-real';
 export const TEST_VERIFY = 'test-verify-token';
@@ -63,3 +64,31 @@ export async function testServer() {
     },
   };
 }
+
+interface ClaudeRequest { model: string; system: string; messages: { content: string }[]; output_config: { effort: string; format: { type: string } } }
+type Reply = object | { stop: string; text: string } | { status: number; message: string } | 'hang';
+
+/** Stands in for Claude's API under the real SDK. Gives these replies in order; a plain object is a normal answer. */
+export function fakeClaude(...replies: Reply[]) {
+  const requests: ClaudeRequest[] = [];
+  const signals: AbortSignal[] = [];
+  const json = (body: object, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'request-id': 'req_FAKE', 'x-should-retry': 'false' } });
+  const fetch = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    requests.push(JSON.parse(String(init!.body)) as ClaudeRequest);
+    signals.push(init!.signal!);
+    const reply = replies.shift();
+    if (!reply) throw new Error('Asked Claude more often than expected');
+    if (reply === 'hang') return new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+    if (typeof reply === 'object' && 'status' in reply) return json({ type: 'error', error: { type: 'invalid_request_error', message: reply.message } }, reply.status);
+    const { stop, text } = typeof reply === 'object' && 'stop' in reply ? reply : { stop: 'end_turn', text: JSON.stringify(reply) };
+    return json({ id: 'msg_FAKE', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'thinking', thinking: '', signature: 'FAKE' }, { type: 'text', text }], stop_reason: stop, stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 200, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } });
+  };
+  return { fetch, requests, signals };
+}
+
+export const foodPlace = { category: 'food_place', title: 'Bao', summary: 'Bao buns in Soho', tags: ['bao', 'london'], confidence: 'high' };
+
+export const placeClaim = (over: Partial<ClaimedPlace> = {}): ClaimedPlace => ({
+  name: 'Bao', source: 'creator', evidence: 'Bao, Soho', city: { value: 'London', source: 'estimated' },
+  country: { value: 'United Kingdom', source: 'estimated' }, area_hint: { value: 'Soho', source: 'creator' }, ...over,
+});

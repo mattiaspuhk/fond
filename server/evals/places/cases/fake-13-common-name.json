@@ -1,0 +1,22 @@
+{
+  "id": "fake-13-common-name",
+  "kind": "FAKE",
+  "about": "Could be in any town, so the city can't be known",
+  "input": {
+    "caption": "The Crown. Best Sunday roast, log fire, dogs welcome. That's the post. 🍺"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "The Crown",
+        "source": "creator",
+        "city": null,
+        "country": null,
+        "area_hint": null
+      }
+    ]
+  }
+}

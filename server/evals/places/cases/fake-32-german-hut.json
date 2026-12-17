@@ -1,0 +1,41 @@
+{
+  "id": "fake-32-german-hut",
+  "kind": "FAKE",
+  "about": "Written after the prompts were settled. German, a hut and a lake with a region",
+  "input": {
+    "caption": "Wanderung zur Falkenblickhütte im Allgäu 🥾 Danach Abkühlung im Schwarzgrünsee. 11 km, 700 hm, jede Minute wert."
+  },
+  "expected": {
+    "category": [
+      "travel_spot"
+    ],
+    "places": [
+      {
+        "name": "Falkenblickhütte",
+        "source": "creator",
+        "city": null,
+        "country": {
+          "value": "Germany",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Allgäu",
+          "source": "creator"
+        }
+      },
+      {
+        "name": "Schwarzgrünsee",
+        "source": "creator",
+        "city": null,
+        "country": {
+          "value": "Germany",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Allgäu",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

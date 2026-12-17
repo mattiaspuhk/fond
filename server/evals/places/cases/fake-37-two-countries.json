@@ -1,0 +1,55 @@
+{
+  "id": "fake-37-two-countries",
+  "kind": "FAKE",
+  "about": "Written after the prompts were settled. Sights in two countries",
+  "input": {
+    "caption": "Balkan road trip stops we'd do again 🚗 Blue Heron Canyon (Montenegro) ➡️ Old Mill Bridge, Mostar ➡️ Kamena Beach near Budva"
+  },
+  "expected": {
+    "category": [
+      "travel_spot"
+    ],
+    "places": [
+      {
+        "name": "Blue Heron Canyon",
+        "source": "creator",
+        "city": null,
+        "country": {
+          "value": "Montenegro",
+          "source": "creator"
+        }
+      },
+      {
+        "name": "Old Mill Bridge",
+        "source": "creator",
+        "city": {
+          "value": "Mostar",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "Bosnia and Herzegovina",
+            "Bosnia"
+          ],
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Kamena Beach",
+        "source": "creator",
+        "city": {
+          "value": "Budva",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Montenegro",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Budva",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

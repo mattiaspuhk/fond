@@ -1,0 +1,39 @@
+{
+  "id": "fake-06-spanish",
+  "kind": "FAKE",
+  "about": "Spanish, two beaches and an island",
+  "input": {
+    "caption": "Dos calas secretas en Menorca 🤫\nCala Mirlona y Cala del Faro Viejo. Llega antes de las 9 y lleva agua 💦"
+  },
+  "expected": {
+    "category": [
+      "travel_spot"
+    ],
+    "places": [
+      {
+        "name": "Cala Mirlona",
+        "source": "creator",
+        "country": {
+          "value": "Spain",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Menorca",
+          "source": "creator"
+        }
+      },
+      {
+        "name": "Cala del Faro Viejo",
+        "source": "creator",
+        "country": {
+          "value": "Spain",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Menorca",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

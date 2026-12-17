@@ -1,0 +1,14 @@
+{
+  "id": "fake-20-other",
+  "kind": "FAKE",
+  "about": "Advice, none of our kinds",
+  "input": {
+    "caption": "Reminder: rest is productive. Drink water, call your mum, go to bed. 💛"
+  },
+  "expected": {
+    "category": [
+      "other"
+    ],
+    "places": []
+  }
+}

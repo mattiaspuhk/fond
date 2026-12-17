@@ -1,0 +1,23 @@
+{
+  "id": "fake-04-japanese",
+  "kind": "FAKE",
+  "about": "Japanese, no spaces between words",
+  "input": {
+    "caption": "渋谷の「麺屋はるかぜ」に行ってきた🍜 スープが最高すぎる！また行きたい #渋谷グルメ #ラーメン"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "麺屋はるかぜ",
+        "source": "creator",
+        "area_hint": {
+          "value": "渋谷",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "id": "fake-12-city-implied-landmark",
+  "kind": "FAKE",
+  "about": "A landmark gives the city away",
+  "input": {
+    "caption": "Hidden courtyard café five minutes from the Sagrada Família 🌿 It's called Pati Blau and the cortado is perfect"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Pati Blau",
+        "source": "creator",
+        "city": {
+          "value": "Barcelona",
+          "source": "estimated"
+        },
+        "country": {
+          "value": "Spain",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": [
+            "Sagrada Família"
+          ],
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}
