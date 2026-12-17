@@ -1,0 +1,31 @@
+{
+  "id": "fake-30-hotel",
+  "kind": "FAKE",
+  "about": "Somewhere to stay, with the region but no town",
+  "input": {
+    "caption": "Woke up above the clouds at Hotel Alpenruh in the Dolomites ☁️🏔️ rooms from €180, sauna included"
+  },
+  "expected": {
+    "category": [
+      "travel_spot"
+    ],
+    "places": [
+      {
+        "name": [
+          "Hotel Alpenruh",
+          "Alpenruh"
+        ],
+        "source": "creator",
+        "city": null,
+        "country": {
+          "value": "Italy",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Dolomites",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "id": "fake-05-polish",
+  "kind": "FAKE",
+  "about": "Polish, with letters that plain accent stripping misses",
+  "input": {
+    "caption": "Najlepsze pierogi w życiu 🥟 Bar Mleczny Żółta Łyżka, ul. Piotrkowska, Łódź"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": [
+          "Bar Mleczny Żółta Łyżka",
+          "Żółta Łyżka"
+        ],
+        "source": "creator",
+        "city": {
+          "value": [
+            "Łódź",
+            "Lodz"
+          ],
+          "source": "creator"
+        },
+        "country": {
+          "value": "Poland",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Piotrkowska",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

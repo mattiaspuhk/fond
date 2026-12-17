@@ -36,4 +36,7 @@ export function loadAppConfig(): AppConfig {
 /** Shared by web and worker. Error tracking is off without SENTRY_DSN. */
 export const loadErrorConfig = () => ({ dsn: optional('SENTRY_DSN'), release: gitCommit() });
 
+/** Read by the worker and by pnpm eval:places. Prices are in src/lib/prices.ts. */
+export const loadClaudeConfig = () => ({ apiKey: required('ANTHROPIC_API_KEY'), model: optional('CLAUDE_MODEL_FAST') ?? 'claude-haiku-5-5' });
+
 export const env = { optional, required };

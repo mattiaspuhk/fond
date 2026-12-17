@@ -1,0 +1,31 @@
+{
+  "id": "fake-44-danish",
+  "kind": "FAKE",
+  "about": "Written after the place rules were settled. Danish, with letters that plain accent stripping misses",
+  "input": {
+    "caption": "Weekendens bedste smørrebrød får du hos Café Rødgrød på Nørrebro 🇩🇰 København, vi elsker dig"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Café Rødgrød",
+        "source": "creator",
+        "city": {
+          "value": "København",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Denmark",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Nørrebro",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

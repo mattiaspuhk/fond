@@ -1,0 +1,53 @@
+{
+  "id": "fake-39-exhibition",
+  "kind": "FAKE",
+  "about": "Written after the prompts were settled. An event inside a museum",
+  "input": {
+    "caption": "Last chance to see Light Rooms at the Hallworth Gallery in Leeds, closes 12 January ✨ free entry"
+  },
+  "expected": {
+    "category": [
+      "travel_spot"
+    ],
+    "places": [
+      {
+        "name": [
+          "Hallworth Gallery",
+          "The Hallworth Gallery"
+        ],
+        "source": "creator",
+        "city": {
+          "value": "Leeds",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Light Rooms",
+        "source": "creator",
+        "city": {
+          "value": "Leeds",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        },
+        "optional": true
+      }
+    ]
+  }
+}

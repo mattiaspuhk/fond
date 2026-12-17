@@ -1,0 +1,28 @@
+{
+  "id": "fake-24-nice",
+  "kind": "FAKE",
+  "about": "A city's name used as an ordinary word",
+  "input": {
+    "caption": "What a nice view from Villa Corvina 😍 the prettiest garden on the Côte d'Azur"
+  },
+  "expected": {
+    "category": [
+      "travel_spot"
+    ],
+    "places": [
+      {
+        "name": "Villa Corvina",
+        "source": "creator",
+        "city": null,
+        "country": {
+          "value": "France",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Côte d'Azur",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

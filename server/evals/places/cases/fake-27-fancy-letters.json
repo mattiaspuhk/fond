@@ -1,0 +1,32 @@
+{
+  "id": "fake-27-fancy-letters",
+  "kind": "FAKE",
+  "about": "Decorative letters and a curly apostrophe",
+  "input": {
+    "caption": "📍 𝗡𝗼𝗻𝗻𝗮’𝘀 𝗧𝗮𝗯𝗹𝗲, 𝗠𝗮𝗻𝗰𝗵𝗲𝘀𝘁𝗲𝗿\nFresh pasta made in the window every morning 🍝"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Nonna's Table",
+        "source": "creator",
+        "city": {
+          "value": "Manchester",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

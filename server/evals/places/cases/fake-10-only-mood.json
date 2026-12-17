@@ -1,0 +1,14 @@
+{
+  "id": "fake-10-only-mood",
+  "kind": "FAKE",
+  "about": "Nothing to go on",
+  "input": {
+    "caption": "Take me back 😍✨"
+  },
+  "expected": {
+    "category": [
+      "other"
+    ],
+    "places": []
+  }
+}

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, numeric, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -108,7 +108,10 @@ export const saves = pgTable('saves', {
   check('saves_source_check', sql`${t.source} in ('ig_dm', 'share_sheet', 'import')`),
 ]);
 
-/** What was found in a post. History is kept; one row per post is current. */
+/**
+ * What was found in a post. History is kept; one row per post is current, and that is the one to show.
+ * "pending" holds the steps finished so far. A current row can be "failed" when only a later step failed.
+ */
 export const extractions = pgTable('extractions', {
   id: uuid('id').primaryKey(),
   postId: uuid('post_id').notNull().references(() => posts.id),
@@ -121,7 +124,7 @@ export const extractions = pgTable('extractions', {
   title: text('title'),
   summary: text('summary'),
   tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
-  /** Place or recipe detail, each value with its source. */
+  /** Place or recipe detail, each value with its source. See CaptionData in src/pipeline/captionExtractor.ts. */
   data: jsonb('data'),
   error: text('error'),
   createdAt: at('created_at').notNull().defaultNow(),
@@ -131,3 +134,19 @@ export const extractions = pgTable('extractions', {
   index('extractions_post_id').on(t.postId),
   check('extractions_status_check', sql`${t.status} in ('pending', 'done', 'failed')`),
 ]);
+
+/** What each paid call cost (piece 3): Claude now, Apple, Google and search later. */
+export const usageEvents = pgTable('usage_events', {
+  id: uuid('id').primaryKey(),
+  /** Null when the call wasn't for one post, or the post is gone. */
+  postId: uuid('post_id').references(() => posts.id, { onDelete: 'set null' }),
+  provider: text('provider').notNull(),
+  step: text('step').notNull(),
+  model: text('model'),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  cacheReadTokens: integer('cache_read_tokens').notNull().default(0),
+  requests: integer('requests').notNull().default(1),
+  costUsd: numeric('cost_usd', { precision: 10, scale: 6, mode: 'number' }).notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [index('usage_events_post_id').on(t.postId)]);

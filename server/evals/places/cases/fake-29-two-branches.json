@@ -1,0 +1,47 @@
+{
+  "id": "fake-29-two-branches",
+  "kind": "FAKE",
+  "about": "Same name in two cities",
+  "input": {
+    "caption": "Lumo Bakery now has two homes 🥐 the original in Hamburg and a brand new one in Berlin Kreuzberg"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": [
+          "Lumo Bakery"
+        ],
+        "source": "creator",
+        "city": {
+          "value": "Hamburg",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Germany",
+          "source": "estimated"
+        }
+      },
+      {
+        "name": [
+          "Lumo Bakery"
+        ],
+        "source": "creator",
+        "city": {
+          "value": "Berlin",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Germany",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Kreuzberg",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

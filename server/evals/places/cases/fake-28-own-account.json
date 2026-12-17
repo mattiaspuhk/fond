@@ -1,0 +1,16 @@
+{
+  "id": "fake-28-own-account",
+  "kind": "FAKE",
+  "about": "A restaurant's own post. The handle isn't the caption, so no place",
+  "input": {
+    "author": "osteria.lumina",
+    "platform": "tiktok",
+    "caption": "Our new autumn menu is here 🍂 Pumpkin tortelli, chestnut soup and a very good tiramisu. Book your table, link in bio."
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": []
+  }
+}

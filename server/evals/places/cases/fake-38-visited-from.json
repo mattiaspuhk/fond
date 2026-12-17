@@ -1,0 +1,32 @@
+{
+  "id": "fake-38-visited-from",
+  "kind": "FAKE",
+  "about": "Written after the prompts were settled. Mentions where the writer is from",
+  "input": {
+    "caption": "Flew in from Dublin just for this 😅 Sunday lunch at The Copper Hen, Margate. Order the crab."
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "The Copper Hen",
+        "source": "creator",
+        "city": {
+          "value": "Margate",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

@@ -13,6 +13,7 @@
     "openapi": "tsx scripts/openapi.ts",
     "report:dm": "tsx scripts/report-dm.ts",
     "report:tiktok": "tsx scripts/report-tiktok.ts",
+    "eval:places": "tsx scripts/eval-places.ts",
     "replay:fake": "tsx scripts/replay-fake.ts",
     "meta:subscribe": "tsx scripts/meta-subscribe.ts"
   },

@@ -10,11 +10,11 @@ export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor): 
   const queue = jobQueue(boss);
 
   // Without burstWhenBatchFull, pg-boss waits two seconds after every job, however many are queued.
-  const work = <T extends object>(name: string, atOnce: number, run: (data: T) => Promise<unknown>) =>
+  const work = <T extends object>(name: string, atOnce: number, run: (data: T, signal: AbortSignal) => Promise<unknown>) =>
     boss.work<T>(name, { burstWhenBatchFull: true, localConcurrency: atOnce }, async (jobs) => {
       for (const job of jobs) {
         try {
-          await inTime(run(job.data), job.signal);
+          await inTime(run(job.data, job.signal), job.signal);
         } catch (err) {
           console.warn(`[job failed] ${name}: ${describeError(err)}`);
           throw new Error(describeError(err)); // pg-boss stores this, so keep it free of captions
@@ -32,7 +32,7 @@ export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor): 
     }
   });
   await work<ProcessWebhookJob>(PROCESS_WEBHOOK, 2, (d) => processWebhook(db, queue, d.eventId, extractor));
-  await work<ExtractPostJob>(EXTRACT_POST, 4, (d) => extractPost(db, d.postId, extractor));
+  await work<ExtractPostJob>(EXTRACT_POST, 4, (d, signal) => extractPost(db, d.postId, extractor, signal));
   await work(SWEEP_WEBHOOKS, 1, () => sweepWebhooks(db, queue));
   await boss.schedule(SWEEP_WEBHOOKS, '* * * * *');
 }

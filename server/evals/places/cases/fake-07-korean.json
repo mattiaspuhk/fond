@@ -1,0 +1,42 @@
+{
+  "id": "fake-07-korean",
+  "kind": "FAKE",
+  "about": "Korean, with an ending joined to the district",
+  "input": {
+    "caption": "성수동에 있는 카페 온무드 다녀왔어요 ☕️ 크림라떼 꼭 드세요!"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": [
+          "카페 온무드",
+          "온무드"
+        ],
+        "source": "creator",
+        "city": {
+          "value": [
+            "Seoul",
+            "서울"
+          ],
+          "source": "estimated"
+        },
+        "country": {
+          "value": [
+            "South Korea",
+            "Korea",
+            "대한민국",
+            "한국"
+          ],
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "성수동",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

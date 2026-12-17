@@ -1,0 +1,70 @@
+{
+  "id": "fake-41-shops",
+  "kind": "FAKE",
+  "about": "Written after the place rules were settled. Shops, with the city only in the hashtags",
+  "input": {
+    "caption": "where I actually find good vintage 👀\nHoney & Rust\nSecond Moon\nThe Wardrobe Dept.\n#glasgow #vintageshopping"
+  },
+  "expected": {
+    "category": [
+      "travel_spot",
+      "outfit"
+    ],
+    "places": [
+      {
+        "name": "Honey & Rust",
+        "source": "creator",
+        "city": {
+          "value": "Glasgow",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        },
+        "optional": true
+      },
+      {
+        "name": "Second Moon",
+        "source": "creator",
+        "city": {
+          "value": "Glasgow",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        },
+        "optional": true
+      },
+      {
+        "name": "The Wardrobe Dept.",
+        "source": "creator",
+        "city": {
+          "value": "Glasgow",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        },
+        "optional": true
+      }
+    ]
+  }
+}

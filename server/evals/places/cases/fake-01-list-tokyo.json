@@ -1,0 +1,95 @@
+{
+  "id": "fake-01-list-tokyo",
+  "kind": "FAKE",
+  "about": "List with keycap numbers and an area each",
+  "input": {
+    "caption": "5 ramen spots in Tokyo you can't miss 🍜🇯🇵\n\n1️⃣ Menya Harukaze – Shimokitazawa\n2️⃣ Ramen Tsukikage, Ebisu\n3️⃣ Kumo no Soba (Nakameguro)\n4️⃣ Torishio Minato – right by Asakusa station\n5️⃣ Iekei Goro, Koenji\n\nSave this for your trip! #tokyo #ramen"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Menya Harukaze",
+        "source": "creator",
+        "city": {
+          "value": "Tokyo",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Japan",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Shimokitazawa",
+          "source": "creator"
+        }
+      },
+      {
+        "name": "Ramen Tsukikage",
+        "source": "creator",
+        "city": {
+          "value": "Tokyo",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Japan",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Ebisu",
+          "source": "creator"
+        }
+      },
+      {
+        "name": "Kumo no Soba",
+        "source": "creator",
+        "city": {
+          "value": "Tokyo",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Japan",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Nakameguro",
+          "source": "creator"
+        }
+      },
+      {
+        "name": "Torishio Minato",
+        "source": "creator",
+        "city": {
+          "value": "Tokyo",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Japan",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Asakusa station",
+          "source": "creator"
+        }
+      },
+      {
+        "name": "Iekei Goro",
+        "source": "creator",
+        "city": {
+          "value": "Tokyo",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Japan",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Koenji",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

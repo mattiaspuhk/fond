@@ -1,0 +1,35 @@
+{
+  "id": "fake-22-handle-only",
+  "kind": "FAKE",
+  "about": "The place is only a handle",
+  "input": {
+    "caption": "The best focaccia in Rome, hands down 🤌 @forno.bellaluna in Trastevere"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": [
+          "Forno Bellaluna",
+          "Forno Bella Luna",
+          "forno.bellaluna"
+        ],
+        "source": "creator",
+        "city": {
+          "value": "Rome",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Italy",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Trastevere",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

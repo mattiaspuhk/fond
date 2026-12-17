@@ -1,0 +1,14 @@
+{
+  "id": "fake-34-city-dish",
+  "kind": "FAKE",
+  "about": "Written after the prompts were settled. A dish named after a city, made at home",
+  "input": {
+    "caption": "Chicago-style deep dish at home 🍕 400g flour, 7g yeast, 450g mozzarella. Bake 35 min at 220C. Better than anything I had in Chicago."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "places": []
+  }
+}

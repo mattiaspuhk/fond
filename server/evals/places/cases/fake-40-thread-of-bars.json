@@ -1,0 +1,134 @@
+{
+  "id": "fake-40-thread-of-bars",
+  "kind": "FAKE",
+  "about": "Written after the prompts were settled. Seven short lines, one city in a hashtag",
+  "input": {
+    "caption": "date night ideas 💘\n- Bar Sirocco\n- The Velvet Pear\n- Salt & Ember\n- Juno's\n- No. 12 Cellar\n- Little Mosswood\n- Canto\n#bristol #datenight"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Bar Sirocco",
+        "source": "creator",
+        "city": {
+          "value": "Bristol",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "The Velvet Pear",
+        "source": "creator",
+        "city": {
+          "value": "Bristol",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Salt & Ember",
+        "source": "creator",
+        "city": {
+          "value": "Bristol",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Juno's",
+        "source": "creator",
+        "city": {
+          "value": "Bristol",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "No. 12 Cellar",
+        "source": "creator",
+        "city": {
+          "value": "Bristol",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Little Mosswood",
+        "source": "creator",
+        "city": {
+          "value": "Bristol",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Canto",
+        "source": "creator",
+        "city": {
+          "value": "Bristol",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

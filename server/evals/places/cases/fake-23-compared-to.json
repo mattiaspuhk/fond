@@ -1,0 +1,31 @@
+{
+  "id": "fake-23-compared-to",
+  "kind": "FAKE",
+  "about": "Two famous places named only to compare or give directions",
+  "input": {
+    "caption": "Forget Café de Flore. Walk two streets behind the Panthéon to Café Miremont: same croissants, half the price, no queue 🥐 Paris locals know"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Café Miremont",
+        "source": "creator",
+        "city": {
+          "value": "Paris",
+          "source": "creator"
+        },
+        "country": {
+          "value": "France",
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Panthéon",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

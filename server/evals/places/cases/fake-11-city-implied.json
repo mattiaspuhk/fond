@@ -1,0 +1,36 @@
+{
+  "id": "fake-11-city-implied",
+  "kind": "FAKE",
+  "about": "A street everyone knows, city not named",
+  "input": {
+    "caption": "2am on Brick Lane and Kolm Bagels still has a queue out the door 🥯 worth every minute"
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Kolm Bagels",
+        "source": "creator",
+        "city": {
+          "value": "London",
+          "source": "estimated"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Brick Lane",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

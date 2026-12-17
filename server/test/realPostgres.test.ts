@@ -56,13 +56,13 @@ describe.skipIf(!server)('on a real Postgres', () => {
   it.each([['the first extraction', false], ['one with nothing left to do', true]])('a save that lands while %s is waiting is not missed', async (_name, extractedBefore) => {
     const id = newId();
     await sql`insert into posts (id, platform, media_url) values (${id}, 'instagram', 'https://example.com')`;
-    if (extractedBefore) await extractPost(db, id, placeholderExtractor);
+    if (extractedBefore) await extractPost(db, id, placeholderExtractor, new AbortController().signal);
     let job: Promise<void> | undefined;
     await sql.begin(async (tx) => {
       // What a save does: lock the post, add to it, and skip adding a job because one is waiting. That job starts now.
       await tx`select 1 from posts where id = ${id} for update`;
       await tx`update posts set caption = 'FAKE caption', content_version = 2 where id = ${id}`;
-      job = extractPost(db, id, placeholderExtractor);
+      job = extractPost(db, id, placeholderExtractor, new AbortController().signal);
       await new Promise((r) => setTimeout(r, 200));
     });
     await job;
@@ -74,7 +74,7 @@ describe.skipIf(!server)('on a real Postgres', () => {
     await boss.start();
     await ensureQueues(boss);
     const ids = Array.from({ length: 5 }, newId); // one more than run at once
-    const run: Extractor['run'] = (post) => (post.id === ids[4] ? placeholderExtractor.run(post) : new Promise(() => {}));
+    const run: Extractor['run'] = (post, job) => (post.id === ids[4] ? placeholderExtractor.run(post, job) : new Promise(() => {}));
     for (const id of ids) {
       await sql`insert into posts (id, platform) values (${id}, 'instagram')`;
       await boss.send(EXTRACT_POST, { postId: id }, { singletonKey: id, retryLimit: 0, expireInSeconds: 1 });
