@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import type { EventStore } from '../db/store.ts';
 import { verifySignature } from '../meta/signature.ts';
+import { reportError } from '../lib/errors.ts';
+import { parseForJsonb } from '../lib/json.ts';
 import { safeEqual } from '../lib/tokens.ts';
 import { safeHeaders } from './headers.ts';
 
@@ -9,7 +11,7 @@ export interface WebhookSecret {
   value: string;
 }
 
-export function metaWebhookRoutes(deps: { store: EventStore; secrets: WebhookSecret[]; verifyToken: string }) {
+export function metaWebhookRoutes(deps: { store: EventStore; enqueue?: ((eventId: string) => Promise<void>) | undefined; secrets: WebhookSecret[]; verifyToken: string }) {
   const app = new Hono();
 
   // Meta's setup check.
@@ -24,7 +26,7 @@ export function metaWebhookRoutes(deps: { store: EventStore; secrets: WebhookSec
   });
 
   // Deliveries. Read the raw bytes before any JSON parsing, check the signature,
-  // store the delivery whatever the result, and do nothing else.
+  // store the delivery, queue it if it's valid, and do nothing else.
   app.post('/webhooks/meta', async (c) => {
     const bytes = new Uint8Array(await c.req.arrayBuffer());
     const header = c.req.header('x-hub-signature-256');
@@ -32,20 +34,23 @@ export function metaWebhookRoutes(deps: { store: EventStore; secrets: WebhookSec
     // Instagram Login webhooks, so we accept either and record which one matched.
     const matched = deps.secrets.find((s) => verifySignature(bytes, header, s.value));
     const valid = matched !== undefined;
-    const rawBody = new TextDecoder().decode(bytes);
+    // Anyone can post here. Note a delivery that Meta didn't sign, but don't fill the database with it.
+    const rawBody = valid ? new TextDecoder().decode(bytes) : '';
 
-    let payload: unknown;
-    try {
-      payload = JSON.parse(rawBody);
-    } catch {
-      payload = { _unparseable_body: true };
+    let payload: unknown = { _not_kept: 'bad signature', bytes: bytes.length };
+    if (valid) {
+      try {
+        payload = parseForJsonb(rawBody);
+      } catch {
+        payload = { _unparseable_body: true };
+      }
     }
     const object =
       payload && typeof payload === 'object' && typeof (payload as { object?: unknown }).object === 'string'
         ? (payload as { object: string }).object
         : null;
 
-    await deps.store.insertWebhookEvent({
+    const eventId = await deps.store.insertWebhookEvent({
       signatureValid: valid,
       signedWith: matched?.name ?? null,
       object,
@@ -53,6 +58,11 @@ export function metaWebhookRoutes(deps: { store: EventStore; secrets: WebhookSec
       headers: safeHeaders(c.req.raw.headers),
       rawBody,
     });
+
+    if (valid && deps.enqueue) {
+      // The delivery is already stored, so a queue problem must not make Meta send it again.
+      await deps.enqueue(eventId).catch((err) => reportError(err, { source: 'enqueue webhook', eventId }));
+    }
 
     return valid ? c.text('OK', 200) : c.text('Invalid signature', 401);
   });

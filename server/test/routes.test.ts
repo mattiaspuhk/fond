@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { inspect } from 'node:util';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { shareEvents, webhookEvents } from '../src/db/schema.ts';
 import { signBody } from '../src/meta/signature.ts';
 import { TEST_SECRET, TEST_SHARE_TOKEN, TEST_VERIFY, testApp } from './helpers.ts';
@@ -67,6 +68,7 @@ describe('POST /webhooks/meta', () => {
     const rows = await t.db.select().from(webhookEvents);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.signatureValid).toBe(false);
+    expect(rows[0]!.rawBody).toBe(''); // anyone can send these, so what they sent isn't kept
   });
 
   it('treats a missing signature header as invalid', async () => {
@@ -94,6 +96,27 @@ describe('POST /webhooks/meta', () => {
     });
     expect(res.status).toBe(200);
     expect((await t.db.select().from(webhookEvents))[0]!.rawBody).toBe(body);
+  });
+
+  it('stores a delivery with characters that Postgres refuses in jsonb', async () => {
+    const body = delivery.replace('"hi"', '"a\\u0000b\\ud83d"');
+    const res = await t.app.request('/webhooks/meta', { method: 'POST', headers: { 'x-hub-signature-256': signBody(body, TEST_SECRET) }, body });
+    expect(res.status).toBe(200);
+    const [row] = await t.db.select().from(webhookEvents);
+    expect(JSON.stringify(row!.payload)).toContain('ab\ufffd');
+    expect(row!.rawBody).toBe(body);
+  });
+
+  it('answers 500 when it cannot store a delivery, without printing the message', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await t.close();
+    const res = await t.app.request('/webhooks/meta', { method: 'POST', headers: { 'x-hub-signature-256': signBody(delivery, TEST_SECRET) }, body: delivery });
+    expect(res.status).toBe(500);
+    expect(log).toHaveBeenCalledOnce();
+    expect(inspect(log.mock.calls)).toMatch(/Database query failed/);
+    expect(inspect(log.mock.calls, { depth: 9 })).not.toContain('FAKE');
+    log.mockRestore();
+    t = await testApp();
   });
 
   it('stores a body that is not JSON', async () => {
@@ -174,6 +197,6 @@ describe('GET /privacy', () => {
   it('serves the placeholder privacy page', async () => {
     const res = await t.app.request('/privacy');
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain('Stash privacy notice');
+    expect(await res.text()).toContain('Fond privacy notice');
   });
 });

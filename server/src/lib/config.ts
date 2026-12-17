@@ -20,15 +20,20 @@ export interface AppConfig {
   contactEmail: string | undefined;
 }
 
+const gitCommit = (): string => optional('RAILWAY_GIT_COMMIT_SHA') ?? optional('GIT_COMMIT') ?? 'unknown';
+
 export function loadAppConfig(): AppConfig {
   return {
     metaAppSecret: required('META_APP_SECRET'),
     instagramAppSecret: optional('INSTAGRAM_APP_SECRET'),
     metaVerifyToken: required('META_VERIFY_TOKEN'),
     shareCaptureToken: required('SHARE_CAPTURE_TOKEN'),
-    contactEmail: optional('STASH_CONTACT_EMAIL'),
-    gitCommit: optional('RAILWAY_GIT_COMMIT_SHA') ?? optional('GIT_COMMIT') ?? 'unknown',
+    contactEmail: optional('FOND_CONTACT_EMAIL'),
+    gitCommit: gitCommit(),
   };
 }
+
+/** Shared by web and worker. Error tracking is off without SENTRY_DSN. */
+export const loadErrorConfig = () => ({ dsn: optional('SENTRY_DSN'), release: gitCommit() });
 
 export const env = { optional, required };

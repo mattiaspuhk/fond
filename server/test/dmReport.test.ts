@@ -10,7 +10,7 @@ describe('extractItems on the FAKE deliveries', () => {
   const items = extractItems(rows);
 
   it('gives one row per message or attachment, including several messages in one delivery', () => {
-    expect(items.map((i) => i.kind)).toEqual(['ig_reel', 'ig_reel', 'ig_post', 'text', 'text', 'no text or attachment', 'ig_reel', 'text']);
+    expect(items.map((i) => i.kind)).toEqual(['ig_reel', 'ig_reel', 'ig_post', 'text', 'text', 'no text or attachment', 'ig_reel', 'text', 'unsupported_type', 'ig_reel']);
   });
 
   it('reads the reel fields', () => {

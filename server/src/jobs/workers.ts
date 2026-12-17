@@ -1,0 +1,45 @@
+import type { PgBoss, WorkOptions } from 'pg-boss';
+import type { Db } from '../db/client.ts';
+import { describeError, reportError } from '../lib/errors.ts';
+import { extractPost, recordFailedExtraction, type Extractor } from './extractPost.ts';
+import { markWebhookFailed, processWebhook } from './processWebhook.ts';
+import { EXTRACT_POST, GAVE_UP, jobQueue, PROCESS_WEBHOOK, SWEEP_WEBHOOKS, type ExtractPostJob, type ProcessWebhookJob } from './queue.ts';
+import { sweepWebhooks } from './sweepWebhooks.ts';
+
+export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor): Promise<void> {
+  const queue = jobQueue(boss);
+
+  // Without burstWhenBatchFull, pg-boss waits two seconds after every job, however many are queued.
+  const work = <T extends object>(name: string, atOnce: number, run: (data: T) => Promise<unknown>) =>
+    boss.work<T>(name, { burstWhenBatchFull: true, localConcurrency: atOnce }, async (jobs) => {
+      for (const job of jobs) {
+        try {
+          await inTime(run(job.data), job.signal);
+        } catch (err) {
+          console.warn(`[job failed] ${name}: ${describeError(err)}`);
+          throw new Error(describeError(err)); // pg-boss stores this, so keep it free of captions
+        }
+      }
+    });
+
+  // First, so that nothing can fail before there is something to record it.
+  await boss.work<Partial<ProcessWebhookJob & ExtractPostJob>, void, WorkOptions & { includeMetadata: true }>(GAVE_UP, { includeMetadata: true, burstWhenBatchFull: true }, async (jobs) => {
+    for (const { data, sourceName, sourceOutput } of jobs) {
+      const error = (sourceOutput as { message?: string } | null)?.message ?? 'Stopped without an error';
+      reportError(new Error(error), { job: sourceName ?? 'unknown', ...data });
+      if (data.eventId) await markWebhookFailed(db, data.eventId, error);
+      if (data.postId) await recordFailedExtraction(db, data.postId, error, extractor);
+    }
+  });
+  await work<ProcessWebhookJob>(PROCESS_WEBHOOK, 2, (d) => processWebhook(db, queue, d.eventId, extractor));
+  await work<ExtractPostJob>(EXTRACT_POST, 4, (d) => extractPost(db, d.postId, extractor));
+  await work(SWEEP_WEBHOOKS, 1, () => sweepWebhooks(db, queue));
+  await boss.schedule(SWEEP_WEBHOOKS, '* * * * *');
+}
+
+/** Stops waiting when pg-boss says time is up. Otherwise one call that never answers would block its queue. */
+function inTime<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return Promise.race([work, new Promise<never>((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('Ran out of time')), { once: true });
+  })]);
+}

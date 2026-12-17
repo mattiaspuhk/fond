@@ -25,10 +25,24 @@ export interface TikTokLink {
   queryKeys: string[];
 }
 
-const URL_RE = /https?:\/\/[^\s"'<>]+/gi;
+const URL_RE = /https?:\/\/[^\s"<>]+/gi;
 
 export function findUrls(text: string): string[] {
-  return (text.match(URL_RE) ?? []).map((u) => u.replace(/[).,!?:;]+$/, ''));
+  return (text.match(URL_RE) ?? []).map(trimEnd);
+}
+
+/** Drops punctuation that belongs to the sentence, and a closing bracket the link itself never opened. */
+function trimEnd(url: string): string {
+  for (;;) {
+    let next = url.replace(/[.,!?:;'*…‘’“”。，！？、]+$/u, '');
+    if (/[)\]}]$/.test(next)) {
+      const close = next.at(-1)!;
+      const open = { ')': '(', ']': '[', '}': '{' }[close]!;
+      if (next.split(close).length > next.split(open).length) next = next.slice(0, -1);
+    }
+    if (next === url) return url;
+    url = next;
+  }
 }
 
 export function isTikTokHost(host: string): boolean {
@@ -58,15 +72,24 @@ export function parseTikTokLink(raw: string): TikTokLink {
   let m = /^\/t\/([A-Za-z0-9_-]+)$/.exec(path);
   if (m) return { ...base, kind: 'short', handle: null, videoId: null, shortCode: m[1]!, shape: `${host}/t/<code>` };
 
-  m = /^\/@([^/]+)\/(video|photo)\/(\d{8,25})$/.exec(path);
+  m = /^\/@([^/]*)\/(video|photo)\/(\d{8,25})$/.exec(path);
   if (m) {
     const kind = m[2] === 'video' ? 'video' : 'photo';
-    return { ...base, kind, handle: decodeURIComponent(m[1]!), videoId: m[3]!, shortCode: null, shape: `${host}/@<handle>/${m[2]}/<id>` };
+    return { ...base, kind, handle: decoded(m[1]!) || null, videoId: m[3]!, shortCode: null, shape: `${host}/@<handle>/${m[2]}/<id>` };
   }
-  m = /^\/v\/(\d{8,25})(\.html)?$/.exec(path);
-  if (m) return { ...base, kind: 'id_only', handle: null, videoId: m[1]!, shortCode: null, shape: `${host}/v/<id>${m[2] ?? ''}` };
+  m = /^\/(?:v|embed|embed\/v\d|player\/v\d|share\/video)\/(\d{8,25})(\.html)?$/.exec(path);
+  if (m) return { ...base, kind: 'id_only', handle: null, videoId: m[1]!, shortCode: null, shape: `${host}${path.replace(m[1]!, '<id>')}` };
 
   return { ...base, kind: 'other_tiktok', handle: null, videoId: null, shortCode: null, shape: `${host}${path.replace(/\d{8,}/g, '<n>')}` };
+}
+
+/** A link cut off in the middle of a %-code can't be decoded. Keep it as it is. */
+function decoded(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 /** The numeric video ID in a TikTok URL, or null. Used to decide whether a search result is the same post. */

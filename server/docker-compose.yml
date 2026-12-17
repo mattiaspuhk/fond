@@ -3,12 +3,12 @@ services:
   postgres:
     image: postgres:17
     environment:
-      POSTGRES_USER: stash
-      POSTGRES_PASSWORD: stash
-      POSTGRES_DB: stash
+      POSTGRES_USER: fond
+      POSTGRES_PASSWORD: fond
+      POSTGRES_DB: fond
     ports:
       - "5433:5432"
     volumes:
-      - stash-pg:/var/lib/postgresql/data
+      - fond-pg:/var/lib/postgresql/data
 volumes:
-  stash-pg:
+  fond-pg:

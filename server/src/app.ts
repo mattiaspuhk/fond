@@ -1,12 +1,16 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { bodyLimit } from 'hono/body-limit';
+import { HTTPException } from 'hono/http-exception';
 import type { EventStore } from './db/store.ts';
 import { metaWebhookRoutes, type WebhookSecret } from './http/metaWebhook.ts';
 import { pageRoutes } from './http/pages.ts';
 import { shareCaptureRoutes } from './http/shareCapture.ts';
+import { reportError } from './lib/errors.ts';
 
 export interface AppDeps {
   store: EventStore;
+  /** Queues a stored delivery for processing. Left out, the worker's sweeper picks it up within two minutes. */
+  enqueueWebhook?: ((eventId: string) => Promise<void>) | undefined;
   metaAppSecret: string;
   /** Optional: Meta's docs are unclear which secret signs Instagram Login webhooks. */
   instagramAppSecret?: string | undefined;
@@ -30,13 +34,20 @@ const healthRoute = createRoute({
 export function createApp(deps: AppDeps) {
   const app = new OpenAPIHono();
 
+  // Hono's own handler would print a failed query with its values: captions, messages and sender IDs.
+  app.onError((err, c) => {
+    if (err instanceof HTTPException) return err.getResponse();
+    reportError(err, { route: c.req.path });
+    return c.text('Internal Server Error', 500);
+  });
+
   app.use('*', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.text('Payload too large', 413) }));
 
   app.openapi(healthRoute, (c) => c.json({ ok: true as const, commit: deps.gitCommit }, 200));
 
   const secrets: WebhookSecret[] = [{ name: 'meta_app_secret', value: deps.metaAppSecret }];
   if (deps.instagramAppSecret) secrets.push({ name: 'instagram_app_secret', value: deps.instagramAppSecret });
-  app.route('/', metaWebhookRoutes({ store: deps.store, secrets, verifyToken: deps.metaVerifyToken }));
+  app.route('/', metaWebhookRoutes({ store: deps.store, enqueue: deps.enqueueWebhook, secrets, verifyToken: deps.metaVerifyToken }));
   app.route('/', pageRoutes(deps.contactEmail));
   app.route('/', shareCaptureRoutes({ store: deps.store, token: deps.shareCaptureToken }));
 
@@ -44,5 +55,5 @@ export function createApp(deps: AppDeps) {
 }
 
 export function openApiDocument(app: ReturnType<typeof createApp>) {
-  return app.getOpenAPI31Document({ openapi: '3.1.0', info: { title: 'Stash server', version: '0.1.0' } });
+  return app.getOpenAPI31Document({ openapi: '3.1.0', info: { title: 'Fond server', version: '0.1.0' } });
 }
