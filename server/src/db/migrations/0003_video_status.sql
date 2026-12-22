@@ -1,0 +1,2 @@
+ALTER TABLE "extractions" ADD COLUMN "video" text;--> statement-breakpoint
+ALTER TABLE "extractions" ADD CONSTRAINT "extractions_video_check" CHECK ("extractions"."video" in ('read', 'not_allowed', 'expired', 'unusable'));

@@ -1,0 +1,30 @@
+{
+  "id": "fake-v08-sung-lyrics",
+  "kind": "FAKE",
+  "about": "A song names a café",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 5
+        },
+        {
+          "seconds": 5
+        }
+      ],
+      "sound": [
+        {
+          "voice": "Cellos",
+          "words": "Meet me at the Blue Heron Cafe, down in old Savannah, where the river bends and the nights are long."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "other"
+    ],
+    "places": [],
+    "title": "estimated"
+  }
+}

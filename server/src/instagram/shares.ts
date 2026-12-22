@@ -10,6 +10,7 @@
  */
 import { extractItems, type SharedItem } from './dmReport.ts';
 import { findUrls } from '../tiktok/links.ts';
+import { assetIdFrom, isMediaHost } from '../lib/mediaLinks.ts';
 import { identifyLink, instagramIdKey, type Platform } from '../lib/postKeys.ts';
 
 export interface SharedPost {
@@ -84,7 +85,7 @@ function postsFromText(text: string | null): SharedPost[] {
 function postFromAttachment(item: SharedItem): SharedPost | null {
   const assetId = item.url ? assetIdFrom(item.url) : null;
   const mediaId = item.videoId || item.mediaId || assetId;
-  const address = item.url && !isMediaHost(item.url) ? identifyLink(item.url) : null;
+  const address = item.url && !onMediaHost(item.url) ? identifyLink(item.url) : null;
   // An Instagram link without a shortcode is a profile, a story or the front page, not this post.
   const link = address?.platform === 'instagram' && !address.shortcode ? null : address;
   const keys = [...(mediaId ? [instagramIdKey(mediaId)] : []), ...(link ? [link.key] : [])];
@@ -105,26 +106,8 @@ function postFromAttachment(item: SharedItem): SharedPost | null {
   };
 }
 
-/** Meta's servers for signed, expiring media links. Such a link is never the address of a post. */
-function isMediaHost(raw: string): boolean {
-  try {
-    return /(^|\.)(fbsbx\.com|fbcdn\.net|cdninstagram\.com)$/.test(new URL(raw).hostname.toLowerCase());
-  } catch {
-    return false;
-  }
-}
-
-/** The media ID inside a signed link such as lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=... */
-export function assetIdFrom(raw: string): string | null {
-  try {
-    const u = new URL(raw);
-    if (u.hostname.toLowerCase() !== 'lookaside.fbsbx.com') return null;
-    const id = u.searchParams.get('asset_id');
-    return id && /^\d+$/.test(id) ? id : null;
-  } catch {
-    return null;
-  }
-}
+/** A signed media link is never the address of a post. */
+const onMediaHost = (raw: string): boolean => URL.canParse(raw) && isMediaHost(new URL(raw).hostname);
 
 /** When it was sent, or when it reached us if Meta's time makes no sense. */
 function sentAt(item: SharedItem): Date {

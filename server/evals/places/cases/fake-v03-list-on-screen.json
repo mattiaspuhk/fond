@@ -1,0 +1,121 @@
+{
+  "id": "fake-v03-list-on-screen",
+  "kind": "FAKE",
+  "about": "Five places, each on screen for a second",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 2,
+          "lines": [
+            "5 spots in Porto",
+            "you can't miss"
+          ]
+        },
+        {
+          "seconds": 1,
+          "lines": [
+            "1. Café Aurora"
+          ]
+        },
+        {
+          "seconds": 1,
+          "lines": [
+            "2. Padaria Lumen"
+          ]
+        },
+        {
+          "seconds": 1,
+          "lines": [
+            "3. Livraria Solene"
+          ]
+        },
+        {
+          "seconds": 1,
+          "lines": [
+            "4. Jardim do Vento"
+          ]
+        },
+        {
+          "seconds": 1,
+          "lines": [
+            "5. Bar Maré Alta"
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "travel_spot",
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Café Aurora",
+        "source": "creator",
+        "from": "screen",
+        "city": {
+          "value": "Porto",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Portugal",
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Padaria Lumen",
+        "source": "creator",
+        "from": "screen",
+        "city": {
+          "value": "Porto",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Portugal",
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Livraria Solene",
+        "source": "creator",
+        "from": "screen",
+        "city": {
+          "value": "Porto",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Portugal",
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Jardim do Vento",
+        "source": "creator",
+        "from": "screen",
+        "city": {
+          "value": "Porto",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Portugal",
+          "source": "estimated"
+        }
+      },
+      {
+        "name": "Bar Maré Alta",
+        "source": "creator",
+        "from": "screen",
+        "city": {
+          "value": "Porto",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Portugal",
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

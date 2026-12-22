@@ -1,10 +1,17 @@
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { extractions, posts, usageEvents } from '../db/schema.ts';
+import { worth } from '../db/saves.ts';
+import { extractions, posts, saves, usageEvents, users } from '../db/schema.ts';
 import type { Category } from '../lib/categories.ts';
 import { reportError } from '../lib/errors.ts';
 import { newId } from '../lib/ids.ts';
 import type { Usage } from '../pipeline/claude.ts';
+
+/**
+ * What became of the post's video. "not_allowed": nobody whose videos may be read has saved it. "expired": the
+ * link no longer worked. "unusable": not a video, or one that is too big or broken.
+ */
+export type VideoStatus = 'read' | 'not_allowed' | 'expired' | 'unusable';
 
 export interface ExtractionResult {
   category: Category;
@@ -14,6 +21,10 @@ export interface ExtractionResult {
   data: object | null;
   /** Set when a step failed in a way that trying again won't fix. The rest of the result still counts. */
   error?: string;
+  /** What became of the video this time. Null when the post came without a video link. */
+  video?: VideoStatus | null;
+  /** Reading the post again could find more, so do that at the next save. That can also bring a link that works. */
+  tryAgain?: boolean;
 }
 
 /** What an extractor gets from the job it runs in. */
@@ -26,11 +37,17 @@ export interface ExtractionJob {
   earlier: ExtractionResult | null;
   /** Saves finished steps, for the next try, and to show if every try fails. */
   keep(partial: ExtractionResult): Promise<void>;
+  /** True only when someone on the extractor's videoSenders list has saved this post. */
+  mayReadVideo: boolean;
+  /** The last result that was made from the video, in case it can't be read again. */
+  fromVideo: ExtractionResult | null;
 }
 
 export interface Extractor {
   /** Change it when the output would change. Posts are extracted again the next time someone saves them. */
   version: string;
+  /** Instagram sender IDs. A post's video is read only if one of these people has saved it. */
+  videoSenders?: readonly string[];
   run(post: typeof posts.$inferSelect, job: ExtractionJob): Promise<ExtractionResult>;
 }
 
@@ -44,11 +61,24 @@ export const placeholderExtractor: Extractor = {
   },
 };
 
-/** True unless the current extraction was made from everything we now know about the post. */
-export async function needsExtraction(db: Db, postId: string, extractor: Pick<Extractor, 'version'>): Promise<boolean> {
-  const [row] = await db.select({ have: extractions.contentVersion, want: posts.contentVersion, version: extractions.pipelineVersion })
+/** True unless the current extraction was made from everything we now know about the post and may read of it. */
+export async function needsExtraction(db: Db, postId: string, extractor: Pick<Extractor, 'version' | 'videoSenders'>): Promise<boolean> {
+  const [row] = await db.select({ have: extractions.contentVersion, want: posts.contentVersion, version: extractions.pipelineVersion, video: extractions.video })
     .from(posts).leftJoin(extractions, and(eq(extractions.postId, posts.id), eq(extractions.isCurrent, true))).where(eq(posts.id, postId));
-  return row !== undefined && (row.have === null || row.have < row.want || row.version !== extractor.version);
+  if (!row) return false;
+  if (row.have === null || row.have < row.want || row.version !== extractor.version) return true;
+  return row.video === 'not_allowed' && mayReadVideo(db, postId, extractor);
+}
+
+/**
+ * Posts are shared by everyone who saves them, so this asks who saved it now, not who sent it first. A
+ * deleted save doesn't count.
+ */
+async function mayReadVideo(db: Db, postId: string, { videoSenders = [] }: Pick<Extractor, 'videoSenders'>): Promise<boolean> {
+  if (!videoSenders.length) return false;
+  const [save] = await db.select({ id: saves.id }).from(saves).innerJoin(users, eq(users.id, saves.userId))
+    .where(and(eq(saves.postId, postId), isNull(saves.deletedAt), inArray(users.igSenderId, [...videoSenders]))).limit(1);
+  return save !== undefined;
 }
 
 export async function extractPost(db: Db, postId: string, extractor: Extractor, signal: AbortSignal): Promise<void> {
@@ -60,22 +90,30 @@ export async function extractPost(db: Db, postId: string, extractor: Extractor, 
 
   const made = { pipelineVersion: extractor.version, contentVersion: post.contentVersion };
   const [kept] = await db.select().from(extractions).where(keptFor(postId, made));
+  const read = await db.select().from(extractions)
+    .where(and(eq(extractions.postId, postId), eq(extractions.video, 'read'), ne(extractions.status, 'pending'))).orderBy(desc(extractions.createdAt));
+  const fromVideo = read.filter((e) => e.data).sort((a, b) => worth(b) - worth(a))[0];
 
-  const result = await extractor.run(post, {
+  const { tryAgain, ...result } = await extractor.run(post, {
     signal,
     recordUsage: (usage) => recordUsage(db, postId, usage),
-    earlier: kept ? { category: kept.category as Category, title: kept.title, summary: kept.summary, tags: kept.tags, data: kept.data as object | null } : null,
+    earlier: kept ? asResult(kept) : null,
+    fromVideo: fromVideo ? asResult(fromVideo) : null,
+    mayReadVideo: await mayReadVideo(db, postId, extractor),
     keep: (partial) => store(db, postId, { status: 'pending', ...made, ...partial }, signal),
   });
-  await store(db, postId, { status: result.error ? 'failed' : 'done', isCurrent: true, ...made, ...result, completedAt: new Date() }, signal);
+  await store(db, postId, { status: result.error ? 'failed' : 'done', isCurrent: true, ...made, ...(tryAgain && { contentVersion: 0 }), ...result, completedAt: new Date() }, signal);
 }
+
+const asResult = ({ category, title, summary, tags, data }: typeof extractions.$inferSelect): ExtractionResult =>
+  ({ category: category as Category, title, summary, tags, data: data as object | null });
 
 const keptFor = (postId: string, made: { pipelineVersion: string; contentVersion: number }) =>
   and(eq(extractions.postId, postId), eq(extractions.status, 'pending'), eq(extractions.pipelineVersion, made.pipelineVersion), eq(extractions.contentVersion, made.contentVersion));
 
 /**
  * Adds a row in place of any kept steps. Does nothing if the post was merged into another meanwhile.
- * A failed row never takes over from one that found something.
+ * A failed row never takes over from one that found more.
  */
 async function store(db: Db, postId: string, row: Omit<typeof extractions.$inferInsert, 'id' | 'postId'>, signal?: AbortSignal): Promise<void> {
   await db.transaction(async (tx) => {
@@ -84,8 +122,8 @@ async function store(db: Db, postId: string, row: Omit<typeof extractions.$infer
     signal?.throwIfAborted(); // after waiting for the lock: the job may have been given up on, and be running again
     await tx.delete(extractions).where(and(eq(extractions.postId, postId), eq(extractions.status, 'pending')));
     const isCurrent = and(eq(extractions.postId, postId), eq(extractions.isCurrent, true));
-    const [current] = await tx.select({ data: extractions.data }).from(extractions).where(isCurrent);
-    const show = row.isCurrent === true && (row.status === 'done' || !current?.data);
+    const [current] = await tx.select().from(extractions).where(isCurrent);
+    const show = row.isCurrent === true && (row.status === 'done' || !current?.data || worth(row) > worth(current));
     if (show) await tx.update(extractions).set({ isCurrent: false }).where(isCurrent);
     await tx.insert(extractions).values({ id: newId(), postId, ...row, isCurrent: show });
   });
@@ -111,9 +149,9 @@ export async function recordFailedExtraction(db: Db, postId: string, error: stri
   if (!post) return;
   const made = { pipelineVersion: extractor.version, contentVersion: post.contentVersion };
   const [kept] = await db.select().from(extractions).where(keptFor(postId, made));
-  const { category, title, summary, tags, data } = kept ?? {};
+  const { category, title, summary, tags, data, video } = kept ?? {};
   await store(db, postId, {
     status: 'failed', ...made, error, completedAt: new Date(),
-    ...(kept && { category, title, summary, tags, data, isCurrent: true, contentVersion: 0 }),
+    ...(kept && { category, title, summary, tags, data, video, isCurrent: true, contentVersion: 0 }),
   });
 }

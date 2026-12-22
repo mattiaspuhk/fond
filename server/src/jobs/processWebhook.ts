@@ -11,7 +11,7 @@ import type { JobQueue } from './queue.ts';
  * Turns one stored delivery into saves. Everything happens in one transaction, so a delivery is
  * either fully handled or not at all, and handling it twice changes nothing.
  */
-export async function processWebhook(db: Db, queue: Pick<JobQueue, 'extractPost'>, eventId: string, extractor: Pick<Extractor, 'version'>): Promise<{ saves: number }> {
+export async function processWebhook(db: Db, queue: Pick<JobQueue, 'extractPost'>, eventId: string, extractor: Pick<Extractor, 'version' | 'videoSenders'>): Promise<{ saves: number }> {
   return db.transaction(async (tx) => {
     const [event] = await tx.select().from(webhookEvents).where(eq(webhookEvents.id, eventId)).for('update');
     if (!event || !event.signatureValid || event.processedAt) return { saves: 0 };

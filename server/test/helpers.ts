@@ -50,7 +50,7 @@ export async function testServer() {
     queue,
     asDb: t.db as unknown as Db,
     setEnqueue: (fn: (id: string) => Promise<void>) => { enqueue = fn; },
-    setExtractor: (run: Extractor['run'], version = extractor.version) => { Object.assign(extractor, { run, version }); },
+    setExtractor: (run: Extractor['run'], version = extractor.version, videoSenders: readonly string[] = []) => { Object.assign(extractor, { run, version, videoSenders }); },
     /** Posts a delivery to the real webhook route, signed like Meta's. */
     deliver: (payload: unknown) => {
       const body = typeof payload === 'string' ? payload : JSON.stringify(payload);
@@ -65,7 +65,8 @@ export async function testServer() {
   };
 }
 
-interface ClaudeRequest { model: string; system: string; messages: { content: string }[]; output_config: { effort: string; format: { type: string } } }
+type ContentBlock = { type: 'text'; text: string } | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } };
+interface ClaudeRequest { model: string; system: string; messages: { content: string | ContentBlock[] }[]; output_config: { effort: string; format: { type: string } } }
 type Reply = object | { stop: string; text: string } | { status: number; message: string } | 'hang';
 
 /** Stands in for Claude's API under the real SDK. Gives these replies in order; a plain object is a normal answer. */
@@ -85,6 +86,12 @@ export function fakeClaude(...replies: Reply[]) {
   };
   return { fetch, requests, signals };
 }
+
+/** Everything Claude was told in a request, without the pictures. */
+export const textOf = ({ messages }: ClaudeRequest): string =>
+  messages.map(({ content }) => (typeof content === 'string' ? content : content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n'))).join('\n');
+export const picturesIn = ({ messages }: ClaudeRequest): number =>
+  messages.reduce((n, { content }) => n + (typeof content === 'string' ? 0 : content.filter((b) => b.type === 'image').length), 0);
 
 export const foodPlace = { category: 'food_place', title: 'Bao', summary: 'Bao buns in Soho', tags: ['bao', 'london'], confidence: 'high' };
 

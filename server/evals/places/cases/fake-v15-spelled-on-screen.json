@@ -1,0 +1,55 @@
+{
+  "id": "fake-v15-spelled-on-screen",
+  "kind": "FAKE",
+  "about": "An unusual name that is said and shown. The spelling on screen is the right one",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 3,
+          "lines": [
+            "Qolm Bagels"
+          ]
+        },
+        {
+          "seconds": 4
+        }
+      ],
+      "sound": [
+        {
+          "voice": "Daniel",
+          "words": "Come with me to Qolm Bagels in Hackney. The salt beef bagel is huge."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Qolm Bagels",
+        "source": "creator",
+        "from": "screen",
+        "city": {
+          "value": "London",
+          "source": "estimated"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Hackney",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

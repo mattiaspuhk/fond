@@ -1,0 +1,23 @@
+{
+  "id": "fake-v10-nothing",
+  "kind": "FAKE",
+  "about": "No words, no speech, nothing to see",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 2
+        },
+        {
+          "seconds": 2
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "other"
+    ],
+    "places": []
+  }
+}

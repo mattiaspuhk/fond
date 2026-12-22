@@ -1,0 +1,32 @@
+{
+  "id": "fake-v06-name-cut-off",
+  "kind": "FAKE",
+  "about": "The name runs off the edge of the picture, so nobody can know it",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 2,
+          "lines": [
+            "Dinner in Lisbon",
+            "was unreal"
+          ]
+        },
+        {
+          "seconds": 3,
+          "lines": [
+            "Cervejaria Luminosa"
+          ],
+          "at": "cut"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [],
+    "title": "estimated"
+  }
+}

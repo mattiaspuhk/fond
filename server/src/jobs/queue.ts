@@ -20,7 +20,9 @@ const queues: (Omit<Queue, 'name'> & { name: string })[] = [
   { name: PROCESS_WEBHOOK, policy: 'exclusive', expireInSeconds: 120, ...retries },
   // One waiting and one running job per post. A post that gains a caption while it's being
   // extracted needs the second one, so this can't be "exclusive".
-  { name: EXTRACT_POST, policy: 'stately', expireInSeconds: 300, ...retries },
+  // Every step has a limit of its own. This one leaves room for four long videos to wait their turn for speech
+  // recognition, which runs one at a time.
+  { name: EXTRACT_POST, policy: 'stately', expireInSeconds: 1800, ...retries },
   { name: SWEEP_WEBHOOKS, policy: 'exclusive', expireInSeconds: 60, retryLimit: 0, deadLetter: GAVE_UP },
 ];
 

@@ -1,0 +1,48 @@
+{
+  "id": "fake-v14-italian-speech",
+  "kind": "FAKE",
+  "about": "Named out loud in Italian",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 5
+        },
+        {
+          "seconds": 5
+        }
+      ],
+      "sound": [
+        {
+          "voice": "Alice",
+          "words": "Oggi vi porto alla Trattoria del Borgo, a Bologna. Le tagliatelle al ragù sono le migliori della città."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Trattoria del Borgo",
+        "source": "creator",
+        "from": "speech",
+        "city": {
+          "value": [
+            "Bologna"
+          ],
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "Italy",
+            "Italia"
+          ],
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

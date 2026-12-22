@@ -1,0 +1,54 @@
+{
+  "id": "fake-v11-caption-and-video",
+  "kind": "FAKE",
+  "about": "The caption has the city, the video has the name",
+  "input": {
+    "caption": "Sunday roast of dreams 🥩 #london",
+    "author": "roast.diaries",
+    "video": {
+      "scenes": [
+        {
+          "seconds": 2,
+          "lines": [
+            "The Marlow Arms"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "Clerkenwell"
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "The Marlow Arms",
+        "source": "creator",
+        "from": "screen",
+        "city": {
+          "value": "London",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Clerkenwell",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

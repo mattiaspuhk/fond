@@ -1,0 +1,56 @@
+{
+  "id": "fake-v13-handle-on-screen",
+  "kind": "FAKE",
+  "about": "The handle on screen is a reviewer's, not a place",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 2,
+          "lines": [
+            "@northern.bites"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "The Copper Kettle",
+            "Whitby"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "follow @northern.bites",
+            "for more"
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "The Copper Kettle",
+        "source": "creator",
+        "from": "screen",
+        "city": {
+          "value": "Whitby",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

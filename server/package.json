@@ -14,6 +14,7 @@
     "report:dm": "tsx scripts/report-dm.ts",
     "report:tiktok": "tsx scripts/report-tiktok.ts",
     "eval:places": "tsx scripts/eval-places.ts",
+    "models": "tsx scripts/get-models.ts",
     "replay:fake": "tsx scripts/replay-fake.ts",
     "meta:subscribe": "tsx scripts/meta-subscribe.ts"
   },
@@ -36,6 +37,7 @@
     "hono": "^5.0.3",
     "pg-boss": "^12.42.1",
     "postgres": "^4.3.0",
+    "sherpa-onnx-node": "2.0.4",
     "uuid": "^14.0.3",
     "zod": "^4.6.7"
   },

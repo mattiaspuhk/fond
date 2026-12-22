@@ -1,11 +1,11 @@
-/** The caption extractor inside the real job: queue, database and a stand-in for Claude. */
+/** Reading a post inside the real job: queue, database and a stand-in for Claude. */
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { extractions, posts, saves, usageEvents } from '../src/db/schema.ts';
 import { EXTRACT_POST } from '../src/jobs/queue.ts';
 import { effectiveCategory } from '../src/lib/categories.ts';
-import { captionExtractor, type CaptionData } from '../src/pipeline/captionExtractor.ts';
 import { askClaude } from '../src/pipeline/claude.ts';
+import { postExtractor, type PostData } from '../src/pipeline/postExtractor.ts';
 import { fakeClaude, foodPlace, placeClaim, testServer } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof testServer>>;
@@ -32,7 +32,8 @@ const pastedLink = (sender: string) => t.deliver({
 });
 
 function use(claude: ReturnType<typeof fakeClaude>, version = 'caption-1') {
-  t.setExtractor(captionExtractor(askClaude({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch: claude.fetch })).run, version);
+  const ask = askClaude({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch: claude.fetch });
+  t.setExtractor(postExtractor({ ask, askAboutVideo: ask }).run, version);
   return claude;
 }
 const rows = () => t.db.select().from(extractions).orderBy(extractions.createdAt);
@@ -49,7 +50,7 @@ describe('reading a saved post', () => {
     const all = await rows();
     expect(all).toHaveLength(1); // the kept first step is gone
     expect(all[0]).toMatchObject({ status: 'done', isCurrent: true, pipelineVersion: 'caption-1', category: 'food_place', title: 'Bao', error: null });
-    expect((all[0]!.data as CaptionData).places).toMatchObject([{ name: 'Bao', source: 'creator', evidence: 'Bao, Soho' }]);
+    expect((all[0]!.data as PostData).places).toMatchObject([{ name: 'Bao', source: 'creator', evidence: 'Bao, Soho' }]);
     expect(await spend()).toMatchObject(['categorise', 'places'].map((step) => ({ postId: all[0]!.postId, provider: 'anthropic', step, model: 'claude-haiku-5-5', inputTokens: 1000, outputTokens: 200, requests: 1, costUsd: 0.0002 })));
   });
 
@@ -62,7 +63,7 @@ describe('reading a saved post', () => {
     expect(logs).toContain('usage_events');
   });
 
-  it('a collection save costs nothing, and is read once its caption arrives', async () => {
+  it('a collection save costs nothing while videos are off, and is read once its caption arrives', async () => {
     const claude = use(fakeClaude(foodPlace, { places: [placeClaim()] }));
     await collectionSave('FAKE_A');
     await t.drain();
@@ -84,14 +85,14 @@ describe('when Claude is down', () => {
     await dmShare('FAKE_A');
     await t.drain();
     expect(await rows()).toMatchObject([{ status: 'failed', isCurrent: true, category: 'food_place', title: 'Bao', error: 'Claude call failed in places: 529 invalid_request_error req_FAKE' }]);
-    expect(((await current())!.data as CaptionData).places).toBeNull();
+    expect(((await current())!.data as PostData).places).toBeNull();
     expect(await spend()).toHaveLength(1); // the call that worked was paid for
 
     use(fakeClaude(foodPlace, { places: [placeClaim()] }));
     await dmShare('FAKE_B');
     await t.drain();
     expect(await current()).toMatchObject({ status: 'done' });
-    expect(((await current())!.data as CaptionData).places).toHaveLength(1);
+    expect(((await current())!.data as PostData).places).toHaveLength(1);
   });
 
   it('a retry does not pay for the first step again', async () => {
@@ -190,7 +191,7 @@ describe('a post that is joined with another', () => {
     await dmShare('FAKE_A'); // shows the two are one post
     await t.drain();
     expect(await t.db.select().from(posts)).toHaveLength(1);
-    expect(((await current())!.data as CaptionData).places).toHaveLength(1);
+    expect(((await current())!.data as PostData).places).toHaveLength(1);
   });
 
   it('shows what was read from the caption, not the empty result from a save without one', async () => {
@@ -212,7 +213,7 @@ describe('a post that is joined with another', () => {
   it('records the cost even if the post was joined away while Claude was answering', async () => {
     const claude = fakeClaude({ ...foodPlace, category: 'recipe' });
     const ask = askClaude({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch: async (...a) => { await t.db.delete(extractions); await t.client.exec('delete from saves; delete from posts'); return claude.fetch(...a); } });
-    t.setExtractor(captionExtractor(ask).run);
+    t.setExtractor(postExtractor({ ask, askAboutVideo: ask }).run);
     await dmShare('FAKE_A');
     await t.drain();
     expect(await spend()).toMatchObject([{ postId: null, step: 'categorise' }]);

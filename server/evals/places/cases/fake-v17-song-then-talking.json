@@ -1,0 +1,52 @@
+{
+  "id": "fake-v17-song-then-talking",
+  "kind": "FAKE",
+  "about": "A song first, then someone talking",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 8
+        },
+        {
+          "seconds": 6
+        }
+      ],
+      "sound": [
+        {
+          "voice": "Cellos",
+          "words": "Meet me at the Blue Heron Cafe, down in old Savannah, where the river bends and the nights are long."
+        },
+        {
+          "voice": "Daniel",
+          "words": "I have lived here for ten years, and this is the bakery I keep going back to. The Crooked Spoon, in Bristol, has the best cardamom buns."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": ["The Crooked Spoon", "Crooked Spoon"],
+        "source": "creator",
+        "from": "speech",
+        "city": {
+          "value": "Bristol",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

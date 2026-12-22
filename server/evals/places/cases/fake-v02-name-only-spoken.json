@@ -1,0 +1,48 @@
+{
+  "id": "fake-v02-name-only-spoken",
+  "kind": "FAKE",
+  "about": "The name and city are only said out loud",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 5
+        },
+        {
+          "seconds": 5
+        }
+      ],
+      "sound": [
+        {
+          "voice": "Daniel",
+          "words": "This is my favourite bakery in the whole of Bristol. It is called The Crooked Spoon, and you have to try the cardamom buns."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": ["The Crooked Spoon", "Crooked Spoon"],
+        "source": "creator",
+        "from": "speech",
+        "city": {
+          "value": "Bristol",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}
