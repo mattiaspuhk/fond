@@ -37,6 +37,14 @@ export function loadAppConfig(): AppConfig {
 export const loadErrorConfig = () => ({ dsn: optional('SENTRY_DSN'), release: gitCommit() });
 
 /** Read by the worker and by pnpm eval:places. Prices are in src/lib/prices.ts. */
-export const loadClaudeConfig = () => ({ apiKey: required('ANTHROPIC_API_KEY'), model: optional('CLAUDE_MODEL_FAST') ?? 'claude-haiku-5-5' });
+export const loadClaudeConfig = () => ({
+  apiKey: required('ANTHROPIC_API_KEY'),
+  model: optional('CLAUDE_MODEL_FAST') ?? 'claude-haiku-5-5',
+  /** Finds the places in a video. */
+  videoModel: optional('CLAUDE_MODEL_VIDEO') ?? 'claude-haiku-5-5',
+});
+
+/** Off unless sender IDs are listed. Only list people who agreed to have the videos they save read. */
+export const loadVideoConfig = () => ({ videoSenders: (optional('FOND_VIDEO_SENDERS') ?? '').split(/[\s,]+/).filter(Boolean) });
 
 export const env = { optional, required };

@@ -3,3 +3,4 @@
 !.env.example
 private/
 node_modules/
+models/

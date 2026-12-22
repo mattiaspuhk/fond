@@ -1,0 +1,59 @@
+{
+  "id": "fake-v01-name-on-screen",
+  "kind": "FAKE",
+  "about": "The name and town are only on screen",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 2,
+          "lines": [
+            "The best breakfast",
+            "on the coast"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "The Copper Kettle"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "Whitby, Yorkshire"
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "The Copper Kettle",
+        "source": "creator",
+        "from": "screen",
+        "city": {
+          "value": "Whitby",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        },
+        "area_hint": {
+          "value": "Yorkshire",
+          "source": "creator"
+        }
+      }
+    ]
+  }
+}

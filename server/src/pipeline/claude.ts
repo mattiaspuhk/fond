@@ -5,9 +5,10 @@ import type { z } from 'zod';
 import { parseForJsonb } from '../lib/json.ts';
 import { costUsd } from '../lib/prices.ts';
 
-/** One paid call, as it goes into usage_events. */
+/** One paid step, as it goes into usage_events. */
 export interface Usage {
-  provider: 'anthropic';
+  /** "railway" is work done on our own server, priced at what the server costs. */
+  provider: 'anthropic' | 'railway';
   step: string;
   model: string;
   inputTokens: number;
@@ -19,7 +20,7 @@ export interface Usage {
 export interface Question<T> {
   step: string;
   system: string;
-  user: string;
+  user: string | Anthropic.ContentBlockParam[];
   schema: z.ZodType<T>;
   effort: 'low' | 'medium' | 'high';
   signal: AbortSignal;
@@ -37,7 +38,7 @@ export class NoUsableAnswer extends Error {}
 export function askClaude(options: { model: string; apiKey?: string | undefined; fetch?: typeof fetch }): AskClaude {
   const { model, ...client } = options;
   costUsd(model, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }); // fail at startup, not after the first paid call
-  // Two steps of two one-minute tries fit inside extract-post's five minutes. The queue retries after that.
+  // Three steps of two one-minute tries fit inside extract-post's time. The queue retries after that.
   const anthropic = new Anthropic({ ...client, timeout: 60_000, maxRetries: 1 });
 
   return async ({ step, system, user, schema, effort, signal, recordUsage }) => {

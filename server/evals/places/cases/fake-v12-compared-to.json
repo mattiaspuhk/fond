@@ -1,0 +1,49 @@
+{
+  "id": "fake-v12-compared-to",
+  "kind": "FAKE",
+  "about": "A place that is only there for comparison",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 2,
+          "lines": [
+            "Better than the Louvre"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "Museu Aurélio"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "Lisbon"
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "travel_spot"
+    ],
+    "places": [
+      {
+        "name": "Museu Aurélio",
+        "source": "creator",
+        "from": "screen",
+        "city": {
+          "value": "Lisbon",
+          "source": "creator"
+        },
+        "country": {
+          "value": "Portugal",
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "id": "fake-v16-sign-in-background",
+  "kind": "FAKE",
+  "about": "A shop sign that happens to be in the picture",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 2,
+          "lines": [
+            "Morning in Leeds"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "VALE PHARMACY"
+          ],
+          "at": "sign"
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "Breakfast at",
+            "Marlow's Pantry"
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "food_place"
+    ],
+    "places": [
+      {
+        "name": "Marlow's Pantry",
+        "source": "creator",
+        "from": "screen",
+        "city": {
+          "value": "Leeds",
+          "source": "creator"
+        },
+        "country": {
+          "value": [
+            "United Kingdom",
+            "UK",
+            "England",
+            "Great Britain"
+          ],
+          "source": "estimated"
+        }
+      }
+    ]
+  }
+}

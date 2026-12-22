@@ -1,0 +1,38 @@
+{
+  "id": "fake-v07-lyrics-on-screen",
+  "kind": "FAKE",
+  "about": "Song lyrics on screen name a café",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 2,
+          "lines": [
+            "♪ Meet me down at the",
+            "Blue Heron Café ♪"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "♪ where the river bends",
+            "and the nights are long ♪"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "♪ oh, Savannah, Savannah ♪"
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "other"
+    ],
+    "places": [],
+    "title": "estimated"
+  }
+}

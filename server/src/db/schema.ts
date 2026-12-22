@@ -66,7 +66,7 @@ export const posts = pgTable('posts', {
   caption: text('caption'),
   captionComplete: boolean('caption_complete'),
   mediaKind: text('media_kind'),
-  /** Latest signed media link Meta sent, and when. These links expire. Never downloaded here. */
+  /** Latest signed media link Meta sent, and when. These links expire. src/video/ may read the video, for a few people only. */
   mediaUrl: text('media_url'),
   mediaUrlAt: at('media_url_at'),
   /** Goes up when the post gains something worth extracting again: a caption, a first media link. */
@@ -124,8 +124,10 @@ export const extractions = pgTable('extractions', {
   title: text('title'),
   summary: text('summary'),
   tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
-  /** Place or recipe detail, each value with its source. See CaptionData in src/pipeline/captionExtractor.ts. */
+  /** Place or recipe detail, each value with its source. See PostData in src/pipeline/postExtractor.ts. */
   data: jsonb('data'),
+  /** What became of the post's video this time. Null when it came without one. */
+  video: text('video', { enum: ['read', 'not_allowed', 'expired', 'unusable'] }),
   error: text('error'),
   createdAt: at('created_at').notNull().defaultNow(),
   completedAt: at('completed_at'),
@@ -133,9 +135,10 @@ export const extractions = pgTable('extractions', {
   uniqueIndex('extractions_one_current').on(t.postId).where(sql`${t.isCurrent}`),
   index('extractions_post_id').on(t.postId),
   check('extractions_status_check', sql`${t.status} in ('pending', 'done', 'failed')`),
+  check('extractions_video_check', sql`${t.video} in ('read', 'not_allowed', 'expired', 'unusable')`),
 ]);
 
-/** What each paid call cost (piece 3): Claude now, Apple, Google and search later. */
+/** What each paid step cost (piece 3): Claude and our own server now, Apple, Google and search later. */
 export const usageEvents = pgTable('usage_events', {
   id: uuid('id').primaryKey(),
   /** Null when the call wasn't for one post, or the post is gone. */

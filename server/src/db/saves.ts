@@ -83,6 +83,13 @@ async function fillIn(tx: Db, post: Post, extras: Extra[]): Promise<void> {
  * Two rows turned out to be the same post: say a pasted link knew only the shortcode and a collection
  * save only the media ID, until a DM share carried both. Everything moves to the older row.
  */
+/** How much a result tells someone. Places count most, then anything at all, then whether every step worked. */
+export function worth(e: Pick<typeof extractions.$inferInsert, 'status' | 'title' | 'data'> | undefined): number {
+  if (!e) return 0;
+  const { places } = (e.data ?? {}) as { places?: unknown[] | null };
+  return 1 + (e.title ? 1 : 0) + (e.status === 'done' ? 2 : 0) + (e.data ? 4 : 0) + (places?.length ? 8 : 0);
+}
+
 async function mergePost(tx: Db, keepId: string, dropId: string): Promise<void> {
   for (const dup of await tx.select().from(saves).where(eq(saves.postId, dropId))) {
     const [kept] = await tx.select().from(saves).where(and(eq(saves.postId, keepId), eq(saves.userId, dup.userId)));
@@ -107,7 +114,6 @@ async function mergePost(tx: Db, keepId: string, dropId: string): Promise<void> 
   const current = (postId: string) => tx.select().from(extractions).where(and(eq(extractions.postId, postId), eq(extractions.isCurrent, true)));
   const [ours] = await current(keepId);
   const [theirs] = await current(dropId);
-  const worth = (e: typeof ours) => (e ? 1 + (e.title ? 1 : 0) + (e.status === 'done' ? 2 : 0) + (e.data ? 4 : 0) : 0);
   const useTheirs = worth(theirs) > worth(ours);
   await tx.update(extractions).set({ isCurrent: false }).where(eq(extractions.postId, useTheirs ? keepId : dropId));
   await tx.update(extractions).set({ postId: keepId, contentVersion: 0 }).where(eq(extractions.postId, dropId));

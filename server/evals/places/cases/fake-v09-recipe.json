@@ -1,0 +1,38 @@
+{
+  "id": "fake-v09-recipe",
+  "kind": "FAKE",
+  "about": "A recipe, with ingredients on screen and no place",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 2,
+          "lines": [
+            "Creamy tomato orzo"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "250 g orzo",
+            "1 tin tomatoes",
+            "2 cloves garlic"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "Simmer for 12 minutes",
+            "and stir in the cream"
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "places": []
+  }
+}

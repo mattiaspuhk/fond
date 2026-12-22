@@ -1,15 +1,22 @@
 import { connect } from './db/client.ts';
 import { createBoss, ensureQueues } from './jobs/queue.ts';
 import { startWorkers } from './jobs/workers.ts';
-import { loadClaudeConfig, loadErrorConfig, required } from './lib/config.ts';
+import { loadClaudeConfig, loadErrorConfig, loadVideoConfig, required } from './lib/config.ts';
 import { flushErrors, initErrorTracking } from './lib/errors.ts';
-import { captionExtractor } from './pipeline/captionExtractor.ts';
 import { askClaude } from './pipeline/claude.ts';
+import { postExtractor } from './pipeline/postExtractor.ts';
+import { checkVideoTools, readVideo } from './video/readVideo.ts';
+import { clearLeftovers } from './video/tempFiles.ts';
 
 initErrorTracking('worker', loadErrorConfig());
 
 const url = required('DATABASE_URL');
-const extractor = captionExtractor(askClaude(loadClaudeConfig())); // before connecting, so a missing key fails at once
+const { apiKey, model, videoModel } = loadClaudeConfig(); // before connecting, so a missing key fails at once
+const { videoSenders } = loadVideoConfig();
+const extractor = postExtractor({ ask: askClaude({ apiKey, model }), askAboutVideo: askClaude({ apiKey, model: videoModel }), readVideo, videoSenders });
+clearLeftovers();
+if (videoSenders.length) await checkVideoTools();
+console.log(`Reading videos: ${videoSenders.length ? `on, for ${videoSenders.length} sender(s)` : 'off'}`);
 const { db, close } = connect(url);
 const boss = createBoss({ connectionString: url, max: 4, instanceName: 'worker' });
 await boss.start({ attempts: 5 });
