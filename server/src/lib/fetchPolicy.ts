@@ -2,9 +2,11 @@
  * The one place that decides which URLs the server may request (see specs/00-architecture.md).
  *
  * Instagram, TikTok, Facebook and Threads domains, and their short-link domains, are blocked.
- * The only exception is a media URL that an official API response (for example Meta's webhook)
- * handed us, and then only for a HEAD request to read its Content-Type. We never download it here.
+ * There are two exceptions, both for a media URL that Meta's webhook handed us:
+ *   - a HEAD request, to read its Content-Type
+ *   - a GET of the video itself, only from src/video/download.ts, which also checks who saved the post
  */
+import { assetIdFrom, isMediaHost } from './mediaLinks.ts';
 
 const BLOCKED_SUFFIXES = [
   // Instagram / Meta
@@ -31,6 +33,8 @@ export function isBlockedHost(host: string): boolean {
 export type FetchPurpose =
   /** HEAD on a media URL taken from an official API payload. */
   | { kind: 'official-api-media-head' }
+  /** GET of the video behind a signed link from a webhook. redirectedFrom is the URL that sent us on, if any. */
+  | { kind: 'webhook-video'; redirectedFrom?: string }
   /** A call to an approved API host, such as a search API. */
   | { kind: 'api'; allowedHosts: string[] };
 
@@ -46,8 +50,16 @@ export function checkFetch(rawUrl: string, method: string, purpose: FetchPurpose
   if (url.protocol !== 'https:') return { allowed: false, reason: 'only https is allowed' };
   const host = url.hostname.toLowerCase();
 
+  if (purpose.kind === 'webhook-video') {
+    if (method.toUpperCase() !== 'GET') return { allowed: false, reason: 'a webhook video may only be read with GET' };
+    if (url.port || url.username || url.password) return { allowed: false, reason: 'a media link has no port or login' };
+    // Hosts are listed, not blocked: anything we don't know, a page or a private address included, is refused.
+    if (purpose.redirectedFrom === undefined) return assetIdFrom(rawUrl) ? { allowed: true } : { allowed: false, reason: 'not a signed media link from a webhook' };
+    return isMediaHost(host) ? { allowed: true } : { allowed: false, reason: 'redirects away from the media servers' };
+  }
+
   if (purpose.kind === 'official-api-media-head') {
-    if (method.toUpperCase() !== 'HEAD') return { allowed: false, reason: 'official media URLs may only be HEAD-requested in piece 1' };
+    if (method.toUpperCase() !== 'HEAD') return { allowed: false, reason: 'official media URLs may only be HEAD-requested' };
     if (isPageUrl(url)) return { allowed: false, reason: 'never request an Instagram, TikTok or Facebook page' };
     return { allowed: true };
   }
@@ -70,8 +82,10 @@ export class FetchBlockedError extends Error {}
 /** fetch() that enforces the policy and sends the FondBot user agent. */
 export async function policyFetch(url: string, init: RequestInit & { method: string }, purpose: FetchPurpose): Promise<Response> {
   const decision = checkFetch(url, init.method, purpose);
-  if (!decision.allowed) throw new FetchBlockedError(`${decision.reason} (${url})`);
+  if (!decision.allowed) throw new FetchBlockedError(`${decision.reason} (${hostOf(url)})`); // never the whole link: it may be signed
   const headers = new Headers(init.headers);
   headers.set('user-agent', userAgent());
-  return fetch(url, { ...init, headers, redirect: purpose.kind === 'official-api-media-head' ? 'manual' : 'follow' });
+  return fetch(url, { ...init, headers, redirect: purpose.kind === 'api' ? 'follow' : 'manual' });
 }
+
+const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).hostname : 'no host');
