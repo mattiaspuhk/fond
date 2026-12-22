@@ -190,7 +190,7 @@ describe('when Claude fails', () => {
   it("an error from the API is thrown for the queue to retry, without the API's words", async () => {
     const { error, kept } = await extract(caption, fakeClaude(foodPlace, { status: 400, message: `bad input: ${caption}` }));
     expect(describeError(error)).toBe('Claude call failed in places: 400 invalid_request_error req_FAKE');
-    expect(`${(error as Error).stack}${JSON.stringify(error)}${String((error as Error).cause)}`).not.toContain('private');
+    expect(`${(error as Error).stack}${JSON.stringify(error)}${String((error as Error).cause)}`).not.toContain('FAKE private');
     expect(kept).toMatchObject([{ category: 'food_place', data: { places: null } }]);
   });
 

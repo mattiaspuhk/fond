@@ -72,6 +72,7 @@ async function save(res: Response, file: string, maxBytes: number): Promise<void
 }
 
 function codeOf(err: unknown): string {
-  const { cause, message } = err as { cause?: { code?: string }; message?: string };
+  const { cause, code, message } = err as { cause?: { code?: string }; code?: unknown; message?: string };
+  if (typeof code === 'string') return code; // our own disk, say when it's full
   return cause?.code ?? (/^status \d+$/.test(message ?? '') ? message! : 'no connection');
 }

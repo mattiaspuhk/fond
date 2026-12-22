@@ -40,7 +40,7 @@ const onScreen = (...stills: (string | { text: string; complete?: boolean; lyric
 const seen = (over: Partial<ClaimedPlace> = {}, sure = 'certain') => ({ ...placeClaim(over), sure });
 const askWith = (claude: ReturnType<typeof fakeClaude>, model = 'claude-haiku-5-5') => askClaude({ model, apiKey: 'FAKE', fetch: claude.fetch });
 
-async function extract(video: Footage, claude: ReturnType<typeof fakeClaude>, over: { caption?: string; author?: string } & Partial<ExtractionJob> = {}) {
+async function extract(video: Footage | Error, claude: ReturnType<typeof fakeClaude>, over: { caption?: string; author?: string } & Partial<ExtractionJob> = {}) {
   const { caption = null, author = null, ...job } = over;
   const kept: ExtractionResult[] = [];
   const usage: Usage[] = [];
@@ -106,6 +106,14 @@ describe('where a place comes from', () => {
     expect(data!.places).toMatchObject([{ name: 'Kolm Coffee', source: 'creator', city: { source: 'estimated' } }]);
     expect(data!.possible).toMatchObject([{ name: 'Atelier Brume' }]);
   });
+  it.each([
+    ['Japanese', '水谷茶屋は奈良にあります。次はカフェ青空に行きます。', '水谷茶屋', 'カフェ青空', '奈良'],
+    ['Chinese', '老王面馆在成都！然后我们去小满咖啡。', '老王面馆', '小满咖啡', '成都'],
+  ])('a city said about one place says nothing about the next, also in %s, which has no spaces', async (_language, said, first, second, city) => {
+    const claim = (name: string) => seen({ name, evidence: name, city: { value: city, source: 'creator' }, country: null, area_hint: null });
+    const { data } = await extract(footage({ speech: [said] }), fakeClaude(onScreen(), foodPlace, { places: [claim(first), claim(second)] }));
+    expect(data!.places!.map((p) => [p.name, p.source, p.city?.source])).toEqual([[first, 'creator', 'creator'], [second, 'creator', 'estimated']]);
+  });
   it('a landmark that only says where a place is does not count as another place', async () => {
     const louvre = { value: 'next to the Louvre', source: 'creator' as const };
     const claude = fakeClaude(onScreen(['Café Kitsuné', 'next to the Louvre']), foodPlace, {
@@ -139,6 +147,18 @@ describe('where a place comes from', () => {
     const { result, data } = await extract(footage(), fakeClaude(onScreen(), { ...foodPlace, category: 'travel_spot', confidence: 'low' }, { places: [tower] }));
     expect(result.category).toBe('other');
     expect(data).toMatchObject({ maybe: 'travel_spot', places: null, possible: [{ name: 'Eiffel Tower' }] });
+  });
+  it('a place that was only possible is no longer listed as possible once a caption names it', async () => {
+    const possible = [seen({ source: 'estimated', evidence: null }, 'likely'), seen({ name: 'Kolm Coffee', source: 'estimated', evidence: null }, 'likely')];
+    const { result: before } = await extract(footage(), fakeClaude(onScreen(), foodPlace, { places: possible }));
+    const { data } = await extract(new NoVideo('expired', 'FAKE'), fakeClaude(foodPlace, { places: [placeClaim()] }), { caption: 'Bao, Soho', fromVideo: before });
+    expect(data!.places).toMatchObject([{ name: 'Bao', source: 'creator' }]);
+    expect(data!.possible.map((p) => p.name)).toEqual(['Kolm Coffee']);
+  });
+  it('a video that is too much for one request still gets a category, and is not read again and again', async () => {
+    const { result, data } = await extract(footage(), fakeClaude(onScreen(['Bao']), foodPlace, { status: 413, message: 'FAKE' }));
+    expect(result).toMatchObject({ category: 'food_place', title: 'Bao', error: 'Too much to send to Claude in places' });
+    expect(data!.places).toBeNull();
   });
   it('a title taken from the video is the creator\'s only if they said it', async () => {
     const title = async (words: string) => (await extract(footage(), fakeClaude(onScreen([words]), { ...foodPlace, category: 'recipe', title: 'Creamy orzo' }))).data!.sources.title;

@@ -26,13 +26,14 @@ export function runProgram(name: string, args: string[], options: { signal: Abor
     const child = spawn(name, args, { env: { PATH: process.env.PATH }, stdio: ['ignore', 'pipe', 'ignore'], signal: options.signal, timeout: options.timeoutMs, killSignal: 'SIGKILL' });
     running.add(child);
     const out: Buffer[] = [];
-    let missing = false;
+    let notStarted: string | undefined;
     child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
-    child.on('error', (err: NodeJS.ErrnoException) => { missing = err.code === 'ENOENT'; }); // "close" follows
+    child.on('error', (err: NodeJS.ErrnoException) => { notStarted = err.code ?? 'unknown'; }); // "close" follows
     child.on('close', (code, killedBy) => {
       running.delete(child);
       if (options.signal.aborted) reject(new Error('Reading the video was cancelled'));
-      else if (missing) reject(new Error(`${name} is not installed`));
+      // Our server's fault, not the file's, so never a ProgramFailed.
+      else if (notStarted) reject(new Error(notStarted === 'ENOENT' ? `${name} is not installed` : `${name} could not start: ${notStarted}`));
       else if (code !== 0) reject(new ProgramFailed(`${name} stopped with ${killedBy ?? `code ${code}`}`, killedBy !== null || code === STOPPED));
       else resolve(Buffer.concat(out));
     });
