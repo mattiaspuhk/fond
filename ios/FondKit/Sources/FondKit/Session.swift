@@ -1,0 +1,93 @@
+import CryptoKit
+import Foundation
+import Observation
+import OpenAPIRuntime
+import OpenAPIURLSession
+
+/// Who is signed in, and everything the app asks the server.
+@MainActor @Observable
+public final class Session {
+    public private(set) var isSignedIn: Bool
+    /// nil until the server has answered for the first time.
+    public private(set) var me: Me?
+
+    private let client: Client
+    private let tokens: any TokenStore
+
+    public init(server: URL, tokens: any TokenStore = KeychainTokenStore(), transport: any ClientTransport = URLSessionTransport()) {
+        self.tokens = tokens
+        isSignedIn = tokens.read() != nil
+        // The server writes milliseconds, which the default format refuses.
+        client = Client(serverURL: server, configuration: .init(dateTranscoder: .iso8601WithFractionalSeconds), transport: transport, middlewares: [SessionMiddleware(tokens: tokens)])
+    }
+
+    public func signIn(identityToken: String, authorizationCode: String, nonce: SignInNonce) async throws {
+        let signedIn = try await asFondError {
+            try await client.signIn(body: .json(.init(identityToken: identityToken, authorizationCode: authorizationCode, nonce: nonce.secret))).ok.body.json
+        }
+        try tokens.write(signedIn.sessionToken)
+        (me, isSignedIn) = (signedIn.me, true)
+    }
+
+    /// Always signs this phone out. When the server can't be reached, it keeps a session that nobody has the token of.
+    public func signOut() async {
+        _ = try? await client.signOut()
+        forget()
+    }
+
+    public func refresh() async throws {
+        me = try await signedIn { try await client.getMe().ok.body.json }
+    }
+
+    /// Whose Instagram a link is for. Changes nothing.
+    public func preview(_ code: LinkCode) async throws -> LinkPreview {
+        try await signedIn { try await client.previewLink(body: .json(.init(code: code.value))).ok.body.json }
+    }
+
+    public func claim(_ code: LinkCode) async throws {
+        me = try await signedIn { try await client.claimLink(body: .json(.init(code: code.value))).ok.body.json }
+    }
+
+    public func saves(after: String? = nil) async throws -> (saves: [Save], next: String?) {
+        let page = try await signedIn { try await client.listSaves(query: .init(after: after)).ok.body.json }
+        return (page.saves, page.next)
+    }
+
+    private func signedIn<T>(_ call: () async throws -> T) async throws -> T {
+        do {
+            return try await asFondError(call)
+        } catch FondError.refused(.signedOut) {
+            forget()
+            throw FondError.refused(.signedOut)
+        }
+    }
+
+    private func forget() {
+        try? tokens.write(nil)
+        (me, isSignedIn) = (nil, false)
+    }
+}
+
+/// Ties a sign-in to this app: Apple gets the hash, our server gets the secret and compares.
+public struct SignInNonce: Sendable {
+    public let secret: String
+    public var hash: String { SHA256.hash(data: Data(secret.utf8)).hex }
+
+    public init() { secret = SymmetricKey(size: .bits256).withUnsafeBytes { $0.hex } }
+}
+
+private extension Sequence<UInt8> {
+    var hex: String { map { String(format: "%02x", $0) }.joined() }
+}
+
+/// The code in a link that Fond sent on Instagram, https://<server>/l/<code>.
+public struct LinkCode: Identifiable, Hashable, Sendable {
+    public let value: String
+    public var id: String { value }
+
+    public init?(_ url: URL) {
+        let parts = url.pathComponents
+        guard parts.count == 3, parts[1] == "l", !parts[2].isEmpty else { return nil }
+        value = parts[2]
+    }
+}

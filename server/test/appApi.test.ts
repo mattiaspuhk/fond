@@ -248,8 +248,8 @@ it('openapi.json never lets a field be null, because a null is lost next to a na
   expect(JSON.stringify(openApiDocument(t.app))).not.toContain('null');
 });
 
-it('openapi.json is up to date. If not: pnpm openapi', () => {
-  expect(JSON.parse(readFileSync(new URL('../openapi.json', import.meta.url), 'utf8'))).toEqual(JSON.parse(JSON.stringify(openApiDocument(t.app))));
+it.each(['../openapi.json', '../../ios/FondKit/Sources/FondKit/openapi.json'])('%s is up to date. If not: pnpm openapi', (file) => {
+  expect(JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'))).toEqual(JSON.parse(JSON.stringify(openApiDocument(t.app))));
 });
 
 it('an encrypted token reads back only with the right key and untouched', () => {
