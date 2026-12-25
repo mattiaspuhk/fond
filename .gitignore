@@ -6,3 +6,7 @@ server/private/
 .DS_Store
 *.log
 server/models/
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
