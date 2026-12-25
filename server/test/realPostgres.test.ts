@@ -6,6 +6,7 @@
  */
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { claimLink, newLinkCode } from '../src/accounts/accounts.ts';
 import { connect, runMigrations, type Db } from '../src/db/client.ts';
 import { drizzleStore } from '../src/db/store.ts';
 import { extractPost, placeholderExtractor, type Extractor } from '../src/jobs/extractPost.ts';
@@ -67,6 +68,18 @@ describe.skipIf(!server)('on a real Postgres', () => {
     });
     await job;
     expect(await sql`select content_version, title from extractions where post_id = ${id} and is_current`).toEqual([{ content_version: 2, title: 'FAKE caption' }]);
+  });
+
+  it('two people who open the same link at the same moment do not both get the account', async () => {
+    for (let round = 0; round < 10; round++) {
+      const [instagram, ann, bob] = [newId(), newId(), newId()];
+      await sql`insert into users ${sql([{ id: instagram, ig_sender_id: `FAKE_LINK_${round}`, apple_sub: null }, { id: ann, ig_sender_id: null, apple_sub: `FAKE_ANN_${round}` }, { id: bob, ig_sender_id: null, apple_sub: `FAKE_BOB_${round}` }])}`;
+      const code = await newLinkCode(db, instagram);
+      const got = await Promise.all([claimLink(db, ann, code), claimLink(db, bob, code)]);
+      expect(got.filter((g) => typeof g !== 'string')).toHaveLength(1);
+      expect(got).toContain('instagram_taken');
+      expect(await sql`select count(*)::int n from users where id in ${sql([instagram, ann, bob])}`).toEqual([{ n: 2 }]);
+    }
   });
 
   it('extractions that never answer do not hold up the next one', async () => {

@@ -1,12 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { inboundMessages, outboundMessages, posts, saves, users, webhookEvents } from '../src/db/schema.ts';
+import { inboundMessages, linkCodes, outboundMessages, posts, saves, users, webhookEvents } from '../src/db/schema.ts';
 import type { ExtractionResult } from '../src/jobs/extractPost.ts';
 import { processWebhook } from '../src/jobs/processWebhook.ts';
 import { EXTRACT_POST, SEND_REPLY } from '../src/jobs/queue.ts';
 import { queueReplies, repliesTo, sendReply } from '../src/jobs/sendReply.ts';
 import type { SendResult } from '../src/meta/sendMessage.ts';
-import { HELP, OPTED_IN, OPTED_OUT, UNSUPPORTED, WELCOME } from '../src/replies/messages.ts';
+import { hashToken } from '../src/lib/tokens.ts';
+import { CONNECTED, HELP, HELP_CONNECT, OPTED_IN, OPTED_OUT, UNSUPPORTED, WELCOME } from '../src/replies/messages.ts';
 import { testServer } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof testServer>>;
@@ -172,7 +173,7 @@ describe('answering a save', () => {
     t.setReplies({ mayAnswer: () => true });
     t.setExtractor(async (post) => {
       // The other post is read first, and its job asks for the answer.
-      if (post.platformPostId === '10000000000000001') await t.db.transaction(async (tx) => { await sendReply(tx as never, { mayAnswer: () => true, send: async (to, text) => { said.push([to, text]); return { outcome: 'sent', messageId: 'FAKE_EARLY' }; } }, 'FAKE_TWO', { version: 'placeholder-1' }); });
+      if (post.platformPostId === '10000000000000001') await t.db.transaction(async (tx) => { await sendReply(tx as never, { mayAnswer: () => true, send: async (to, text) => { said.push([to, text]); return { outcome: 'sent', messageId: 'FAKE_EARLY' }; }, app: null }, 'FAKE_TWO', { version: 'placeholder-1' }); });
       return bao;
     });
     await get('FAKE_A', { attachments: [reel(2), reel(1)] }, { id: 'FAKE_TWO' });
@@ -274,6 +275,84 @@ describe('other messages', () => {
     await welcomed('FAKE_A');
     for (let i = 0; i < 3; i++) await get('FAKE_A', { attachments: [{ type: 'image', payload: {} }] });
     expect(texts()).toEqual([UNSUPPORTED]);
+  });
+});
+
+describe('"connect"', () => {
+  const app = { linkFor: (code: string) => `https://fond.example/l/${code}`, usernameOf: async (): Promise<string | null> => 'fake_a' };
+  const codeIn = (text: string) => /https:\/\/fond\.example\/l\/([0-9a-f]{20})$/.exec(text)?.[1];
+
+  it('is a word like any other while there is no app', async () => {
+    await welcomed('FAKE_A');
+    await get('FAKE_A', { text: 'connect' });
+    expect(texts()).toEqual([HELP]);
+    expect(repliesTo({ senders: [], from: { accessToken: 'x', accountId: 'x', graphVersion: 'x' } }).app).toBeNull();
+    expect(repliesTo({ senders: [], from: { accessToken: 'x', accountId: 'x', graphVersion: 'x' }, appUrl: 'https://fond.example' }).app!.linkFor('c0de')).toBe('https://fond.example/l/c0de');
+  });
+
+  it('gets a link for 15 minutes, after the welcome, and notes whose Instagram it is', async () => {
+    t.setReplies({ app });
+    await get('FAKE_A', { text: 'Connect!' });
+    expect(texts()[0]).toBe(WELCOME);
+    expect(said).toHaveLength(2);
+    const [row] = await t.db.select().from(linkCodes);
+    expect(row!.codeHash).toBe(hashToken(codeIn(texts()[1]!)!));
+    expect(Math.round((+row!.expiresAt - Date.now()) / 60_000)).toBe(15);
+    expect(await t.db.select().from(users)).toMatchObject([{ id: row!.userId, igSenderId: 'FAKE_A', igUsername: 'fake_a' }]);
+  });
+
+  it('a new link replaces the one before', async () => {
+    t.setReplies({ app });
+    await welcomed('FAKE_A');
+    await get('FAKE_A', { text: 'connect' });
+    await get('FAKE_A', { text: 'connect' });
+    const codes = texts().map((text) => hashToken(codeIn(text)!));
+    expect(codes[0]).not.toBe(codes[1]);
+    expect((await t.db.select().from(linkCodes)).map((c) => c.codeHash)).toEqual([codes[1]]);
+  });
+
+  it('a message Meta repeats does not break the link that was sent', async () => {
+    t.setReplies({ app });
+    await welcomed('FAKE_A');
+    await get('FAKE_A', { text: 'connect' }, { id: 'FAKE_SAME' });
+    await t.queue.sendReply('FAKE_SAME', t.asDb); // as when a worker died after sending
+    await t.drain();
+    expect(said).toHaveLength(1);
+    expect((await t.db.select().from(linkCodes))[0]!.codeHash).toBe(hashToken(codeIn(texts()[0]!)!));
+  });
+
+  it('keeps the name it knew when Instagram does not tell', async () => {
+    await welcomed('FAKE_A');
+    t.setReplies({ app });
+    await get('FAKE_A', { text: 'connect' });
+    t.setReplies({ app: { ...app, usernameOf: async () => null } });
+    await get('FAKE_A', { text: 'connect' });
+    expect((await t.db.select().from(users))[0]!.igUsername).toBe('fake_a');
+  });
+
+  it('someone who is connected hears that, and gets no link', async () => {
+    t.setReplies({ app });
+    await t.db.insert(users).values({ id: crypto.randomUUID(), igSenderId: 'FAKE_A', appleSub: 'FAKE_SUB', welcomedAt: new Date() });
+    await get('FAKE_A', { text: 'connect' });
+    await get('FAKE_A', { text: 'hi' });
+    expect(texts()).toEqual([CONNECTED, HELP]);
+    expect(await t.db.select().from(linkCodes)).toEqual([]);
+  });
+
+  it('the help mentions it once there is an app', async () => {
+    t.setReplies({ app });
+    await welcomed('FAKE_A');
+    await get('FAKE_A', { text: 'hi' });
+    expect(texts()).toEqual([`${HELP}\n${HELP_CONNECT}`]);
+  });
+
+  it('sends nothing after "stop"', async () => {
+    t.setReplies({ app });
+    await welcomed('FAKE_A');
+    await get('FAKE_A', { text: 'stop' });
+    await get('FAKE_A', { text: 'connect' });
+    expect(texts()).toEqual([OPTED_OUT]);
+    expect(await t.db.select().from(linkCodes)).toEqual([]);
   });
 });
 
