@@ -5,7 +5,7 @@ import { extractions, postKeys, posts, saves, users, webhookEvents } from '../sr
 import { placeholderExtractor } from '../src/jobs/extractPost.ts';
 import { processWebhook } from '../src/jobs/processWebhook.ts';
 import { EXTRACT_POST, PROCESS_WEBHOOK } from '../src/jobs/queue.ts';
-import { parseDelivery } from '../src/instagram/shares.ts';
+import { readMessages } from '../src/instagram/messages.ts';
 import { sweepWebhooks } from '../src/jobs/sweepWebhooks.ts';
 import { effectiveCategory } from '../src/lib/categories.ts';
 import { testServer } from './helpers.ts';
@@ -226,7 +226,7 @@ describe('messages with more than one thing in them', () => {
 
   it('reports an attachment type it does not know instead of dropping it silently', () => {
     const payload = message('FAKE_A', { attachments: [{ type: 'ig_new_thing', payload: { url: 'https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=9&signature=FAKE' } }] });
-    expect(parseDelivery({ id: 'x', receivedAt: new Date(), payload })).toEqual({ shares: [], unidentified: ['ig_new_thing'] });
+    expect(readMessages({ id: 'x', receivedAt: new Date(), payload })).toMatchObject([{ kind: 'unsupported', shares: [], unidentified: ['ig_new_thing'] }]);
   });
 });
 
@@ -237,7 +237,7 @@ describe('what is not a save', () => {
     await t.deliver(message('FAKE_A', { attachments: [{ type: 'image', payload: { url: 'https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=10000000000000009&signature=FAKE' } }] }));
     await t.drain();
     const s = await state();
-    expect([s.users.length, s.posts.length, s.saves.length]).toEqual([0, 0, 0]);
+    expect([s.users.length, s.posts.length, s.saves.length]).toEqual([1, 0, 0]);
     expect((await t.db.select().from(webhookEvents)).every((e) => e.processedAt)).toBe(true);
   });
 
@@ -281,7 +281,7 @@ describe('when something breaks', () => {
     t.setEnqueue(async () => {});
     await t.deliver(dmShare('FAKE_A'));
     const [event] = await t.db.select().from(webhookEvents);
-    await expect(processWebhook(t.asDb, { extractPost: async () => { throw new Error('queue down'); } }, event!.id, placeholderExtractor)).rejects.toThrow('queue down');
+    await expect(processWebhook(t.asDb, { ...t.queue, extractPost: async () => { throw new Error('queue down'); } }, event!.id, placeholderExtractor)).rejects.toThrow('queue down');
     expect((await state()).saves).toHaveLength(0);
     expect(await processWebhook(t.asDb, t.queue, event!.id, placeholderExtractor)).toEqual({ saves: 1 });
   });
