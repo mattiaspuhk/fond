@@ -20,27 +20,44 @@ const MAX_VALUE = 60;
 const GUESS = 'probably ';
 const GUESS_NOTE = '"Probably" means that part is my guess.';
 
-export function saveReply({ category, title, data }: Saved): string {
+/** One answer for everything saved with one message. Nearly always that's a single post. */
+export function answerTo(saved: Saved[]): string {
+  if (saved.length === 1) return saveReply(saved[0]!);
+  return fitted(`Saved ${saved.length} posts:`, saved.map((s) => {
+    const { emoji, name } = CATEGORY_LABELS[s.category];
+    const what = s.data ? foundIn(s) : "I couldn't read this one";
+    return `${emoji} ${name}${what ? `: ${what}` : ''}`;
+  }));
+}
+
+export function saveReply(saved: Saved): string {
+  const { category, title, data } = saved;
   const { emoji, name } = CATEGORY_LABELS[category];
   if (!data) return `${emoji} Saved, but I couldn't read this post. It's under ${name} for now.`;
 
-  const saved = `${emoji} Saved ${category === 'other' ? 'under' : 'to'} ${name}`;
+  const what = foundIn(saved);
+  const first = `${emoji} Saved ${category === 'other' ? 'under' : 'to'} ${name}${what ? `: ${what}` : '.'}`;
   const places = data.places ?? [];
-  if (places.length > 1) return listed(saved, places);
-  if (places[0]) return withNote([`${saved}: ${describe(places[0])}`]);
-
-  const what = title ? `${saved}: ${plain(title)}` : `${saved}.`;
-  if (category === 'food_place' || category === 'travel_spot') return `${what}\nI couldn't find a specific place in it.`;
-  return category === 'other' && !title ? `${what}\nI couldn't tell what it is.` : what;
+  if (places.length > 1) return fitted(first, places.map((p) => `• ${describe(p, !sharedCity(places))}`));
+  if (places.length === 1) return withNote([first]);
+  if (category === 'food_place' || category === 'travel_spot') return `${first}\nI couldn't find a specific place in it.`;
+  return category === 'other' && !title ? `${first}\nI couldn't tell what it is.` : first;
 }
 
-/** As many places as fit in one message, and how many were left out. */
-function listed(saved: string, places: Place[]): string {
+/** The place, how many places, or else the title. */
+function foundIn({ title, data }: Saved): string | null {
+  const places = data?.places ?? [];
+  if (places.length === 1) return describe(places[0]!);
+  if (!places.length) return title && plain(title);
   const city = sharedCity(places);
-  const where = !city ? '' : city.source === 'estimated' ? `, ${GUESS}in ${plain(city.value)}` : ` in ${plain(city.value)}`;
-  for (let shown = Math.min(places.length, MAX_LISTED); ; shown--) {
-    const left = places.length - shown;
-    const text = withNote([`${saved}: ${places.length} places${where}`, ...places.slice(0, shown).map((p) => `• ${describe(p, !city)}`), ...(left ? [`and ${left} more`] : [])]);
+  return `${places.length} places${!city ? '' : city.source === 'estimated' ? `, ${GUESS}in ${plain(city.value)}` : ` in ${plain(city.value)}`}`;
+}
+
+/** As many lines as fit in one message, and how many were left out. */
+function fitted(first: string, lines: string[]): string {
+  for (let shown = Math.min(lines.length, MAX_LISTED); ; shown--) {
+    const left = lines.length - shown;
+    const text = withNote([first, ...lines.slice(0, shown), ...(left ? [`and ${left} more`] : [])]);
     if (byteLength(text) <= MAX_TEXT_BYTES || shown === 0) return text;
   }
 }

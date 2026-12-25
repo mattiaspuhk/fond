@@ -15,4 +15,4 @@ export const UNSUPPORTED = `I couldn't save that. I can only keep Instagram post
 
 export const OPTED_OUT = `OK, I won't message you again. I'll still keep what you save. Reply "start" to hear from me again.`;
 
-export const OPTED_IN = `Welcome back. I'll tell you what I find in the posts you save.`;
+export const OPTED_IN = `Messages are on. I'll tell you what I find in the posts you save.`;

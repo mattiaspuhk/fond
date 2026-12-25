@@ -6,12 +6,15 @@ import { reportError } from '../lib/errors.ts';
 
 export const PROCESS_WEBHOOK = 'process-webhook';
 export const EXTRACT_POST = 'extract-post';
+export const SEND_REPLY = 'send-reply';
 export const SWEEP_WEBHOOKS = 'sweep-webhooks';
 /** Where pg-boss puts a job that used up its tries, whether it threw, ran out of time or died with the worker. */
 export const GAVE_UP = 'gave-up';
 
 export interface ProcessWebhookJob { eventId: string }
 export interface ExtractPostJob { postId: string }
+/** The message to answer, by Meta's ID. */
+export interface SendReplyJob { mid: string }
 
 const retries = { deadLetter: GAVE_UP, retryLimit: 5, retryDelay: 5, retryBackoff: true, retryDelayMax: 600 };
 const queues: (Omit<Queue, 'name'> & { name: string })[] = [
@@ -23,6 +26,9 @@ const queues: (Omit<Queue, 'name'> & { name: string })[] = [
   // Every step has a limit of its own. This one leaves room for four long videos to wait their turn for speech
   // recognition, which runs one at a time.
   { name: EXTRACT_POST, policy: 'stately', expireInSeconds: 1800, ...retries },
+  // One waiting and one running per message. With several posts in it, the last one to be read may come in while
+  // the job for the one before is running.
+  { name: SEND_REPLY, policy: 'stately', expireInSeconds: 60, ...retries },
   { name: SWEEP_WEBHOOKS, policy: 'exclusive', expireInSeconds: 60, retryLimit: 0, deadLetter: GAVE_UP },
 ];
 
@@ -31,6 +37,8 @@ export interface JobQueue {
   processWebhook(eventId: string): Promise<void>;
   /** Pass the open transaction, so the job exists if and only if the save does. */
   extractPost(postId: string, tx: Db): Promise<void>;
+  /** Adds a job that answers this message if everything it needs is known by then. The same goes for tx. */
+  sendReply(mid: string, tx: Db): Promise<void>;
 }
 
 export function createBoss(options: ConstructorOptions): PgBoss {
@@ -56,6 +64,10 @@ export function jobQueue(boss: PgBoss): JobQueue {
     async extractPost(postId, tx) {
       const db = fromDrizzle(tx as unknown as DrizzleTransactionLike, sql);
       await boss.send(EXTRACT_POST, { postId } satisfies ExtractPostJob, { singletonKey: postId, db });
+    },
+    async sendReply(mid, tx) {
+      const db = fromDrizzle(tx as unknown as DrizzleTransactionLike, sql);
+      await boss.send(SEND_REPLY, { mid } satisfies SendReplyJob, { singletonKey: mid, db });
     },
   };
 }

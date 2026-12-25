@@ -23,7 +23,7 @@ export async function recordShare(tx: Db, share: Share, source: 'ig_dm' | 'share
   return { userId, postId };
 }
 
-async function upsertUser(tx: Db, igSenderId: string): Promise<string> {
+export async function upsertUser(tx: Db, igSenderId: string): Promise<string> {
   await tx.insert(users).values({ id: newId(), igSenderId }).onConflictDoNothing({ target: users.igSenderId });
   const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.igSenderId, igSenderId));
   return user!.id;
@@ -104,6 +104,7 @@ async function mergePost(tx: Db, keepId: string, dropId: string): Promise<void> 
       note: notes.length ? notes.join('\n') : null,
       doneAt: kept.doneAt ?? dup.doneAt,
       savedAt: older.savedAt,
+      replyTo: newer.replyTo ?? older.replyTo,
       // Still saved if either was. Otherwise the later deletion counts, so an old message can't undo it.
       deletedAt: kept.deletedAt && dup.deletedAt ? new Date(Math.max(+kept.deletedAt, +dup.deletedAt)) : null,
     }).where(eq(saves.id, kept.id));

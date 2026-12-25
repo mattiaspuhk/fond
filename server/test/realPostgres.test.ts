@@ -47,7 +47,7 @@ describe.skipIf(!server)('on a real Postgres', () => {
       const payload = { object: 'instagram', entry: [{ id: 'FAKE_ACCOUNT', messaging: [{ sender: { id: `FAKE_${person}` }, timestamp: Date.now(), message: { mid: `FAKE_${i}`, ...content } }] }] };
       return drizzleStore(db).insertWebhookEvent({ signatureValid: true, signedWith: null, object: 'instagram', payload, headers: {}, rawBody: '' });
     }));
-    const queue = { extractPost: async () => {} };
+    const queue = { extractPost: async () => {}, sendReply: async () => {} };
     await Promise.all(ids.map((id) => processWebhook(db, queue, id, placeholderExtractor)));
     const [n] = await sql`select (select count(*)::int from posts) posts, (select count(*)::int from saves) saves, (select count(*)::int from users) users, (select count(*)::int from post_keys) keys`;
     expect(n).toEqual({ posts: 10, saves: 120, users: 12, keys: 20 });

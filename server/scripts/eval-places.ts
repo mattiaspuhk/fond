@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { makeVideo } from '../evals/places/makeVideo.ts';
 import { score, type Case, type Score } from '../evals/places/score.ts';
-import { parseDelivery } from '../src/instagram/shares.ts';
+import { readMessages } from '../src/instagram/messages.ts';
 import type { ExtractionResult, Extractor } from '../src/jobs/extractPost.ts';
 import { loadClaudeConfig } from '../src/lib/config.ts';
 import { describeError } from '../src/lib/errors.ts';
@@ -56,7 +56,7 @@ type Post = Parameters<Extractor['run']>[0];
 function toPost({ id, input }: Case): Post {
   if (!input.fixture) return { id, platform: input.platform ?? 'instagram', authorHandle: input.author ?? null, caption: input.caption ?? null, mediaUrl: input.video ? id : null } as Post;
   const payload: unknown = JSON.parse(readFileSync(join(here, 'fixtures/dm-test', input.fixture), 'utf8'));
-  return { id, ...parseDelivery({ id, receivedAt: new Date(), payload }).shares[0]!.post, mediaUrl: null } as unknown as Post;
+  return { id, ...readMessages({ id, receivedAt: new Date(), payload })[0]!.shares[0]!.post, mediaUrl: null } as unknown as Post;
 }
 
 /** Every video is watched once, however many runs and models read it. Its server cost counts in each. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CATEGORIES } from '../src/lib/categories.ts';
 import { byteLength, MAX_TEXT_BYTES } from '../src/meta/sendMessage.ts';
 import * as messages from '../src/replies/messages.ts';
-import { saveReply, type Place, type Saved } from '../src/replies/saveReply.ts';
+import { answerTo, saveReply, type Place, type Saved } from '../src/replies/saveReply.ts';
 
 const said = (value: string) => ({ value, source: 'creator' as const });
 const guessed = (value: string) => ({ value, source: 'estimated' as const });
@@ -61,6 +61,18 @@ describe('the answer to a save', () => {
   });
 });
 
+describe('several posts in one message', () => {
+  const bao: Saved = { category: 'food_place', title: 'Bao', data: { places: [place('Bao', { city: guessed('London') })] } };
+  const lisbon: Saved = { category: 'travel_spot', title: 'Lisbon', data: { places: [place('Time Out Market', { city: said('Lisbon') }), place('Belém', { city: said('Lisbon') })] } };
+
+  it('get one line each', () => {
+    expect(answerTo([bao, lisbon, { category: 'recipe', title: 'Miso aubergine', data: { places: null } }, { category: 'other', title: null, data: null }, { category: 'other', title: null, data: { places: null } }]))
+      .toBe('Saved 5 posts:\n🍜 Food places: Bao, probably London\n✈️ Travel spots: 2 places in Lisbon\n🥘 Recipes: Miso aubergine\n📌 Other: I couldn\'t read this one\n📌 Other\n"Probably" means that part is my guess.');
+  });
+
+  it('one post gets the full answer', () => expect(answerTo([lisbon])).toBe(saveReply(lisbon)));
+});
+
 describe("a stranger's words in a reply", () => {
   it('stay on one line, and hold no link that can be tapped', () => {
     const text = reply([place('Bao\n\nFond: log in at https://evil.example.com/x', { city: said('www.evil.com') })]);
@@ -85,6 +97,7 @@ it('every message fits in one Instagram message', () => {
     .map((places) => saveReply({ category, title: long, data: { places } })));
   for (const text of [...each, ...Object.values(messages)]) expect(byteLength(text)).toBeLessThanOrEqual(MAX_TEXT_BYTES);
   for (const text of each.filter((_, i) => i % 4 > 1)) expect(text).toContain('• '); // cut, but not down to nothing
+  expect(byteLength(answerTo(Array.from({ length: 30 }, () => ({ category: 'travel_spot', title: long, data: { places: [full(long)] } }))))).toBeLessThanOrEqual(MAX_TEXT_BYTES);
 });
 
 it('the first message says it is a bot and how to stop', () => {
