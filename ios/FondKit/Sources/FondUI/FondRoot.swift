@@ -56,6 +56,23 @@ public struct FondRoot: View {
     }
 }
 
+/// Text that scrolls when it doesn't fit, as with large letters, above a button that stays in view.
+struct ScrollingPage<Content: View, Action: View>: View {
+    @ViewBuilder let content: Content
+    @ViewBuilder let action: Action
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .scenePadding(.horizontal)
+                .padding(.vertical)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaBar(edge: .bottom) { action.buttonStyle(.borderedProminent).controlSize(.large).scenePadding() }
+    }
+}
+
 extension View {
     func alert(for problem: Binding<String?>) -> some View {
         alert("That didn't work", isPresented: Binding { problem.wrappedValue != nil } set: { if !$0 { problem.wrappedValue = nil } }) {

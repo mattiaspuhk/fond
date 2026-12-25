@@ -28,11 +28,12 @@ struct WelcomeView: View {
             .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
             .id(colorScheme) // the button keeps its first colour otherwise
             .frame(height: 50)
+            .clipShape(.capsule)
             .disabled(isSigningIn)
             .overlay { if isSigningIn { ProgressView().controlSize(.large) } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(24)
+        .scenePadding()
         .alert(for: $problem)
     }
 

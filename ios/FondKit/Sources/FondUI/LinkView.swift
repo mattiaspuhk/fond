@@ -12,24 +12,19 @@ struct LinkView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
+            ScrollingPage {
                 if let preview {
                     Text(verbatim: preview.username.map { "Connect @\($0)?" } ?? "Connect this Instagram account?").font(.title2.bold())
                     Text("^[\(preview.saveCount) save](inflect: true) will show up here.").foregroundStyle(.secondary)
                     if preview.username == nil { Text("Instagram didn't tell us its name.") }
                     Text("Only continue if this is your account and you asked Fond for this link.").foregroundStyle(.secondary)
                 } else if problem == nil {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ProgressView().frame(maxWidth: .infinity)
                 }
                 if let problem { Text(verbatim: problem) }
-                Spacer()
-                if preview != nil {
-                    Button { Task { await claim() } } label: { Text("Connect").frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent).controlSize(.large).disabled(isClaiming)
-                }
+            } action: {
+                if preview != nil { Button { Task { await claim() } } label: { Text("Connect").frame(maxWidth: .infinity) }.disabled(isClaiming) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(24)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(isClaiming) } }
         }
         .presentationDetents([.medium, .large])

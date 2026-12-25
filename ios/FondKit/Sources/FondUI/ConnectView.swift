@@ -9,18 +9,13 @@ struct ConnectView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 20) {
+            ScrollingPage {
                 Text("Connect your Instagram to see what you've saved.").font(.title3)
                 Label("Send \"connect\" to Fond on Instagram.", systemImage: "1.circle")
                 Label("Open the link Fond sends back, on this iPhone.", systemImage: "2.circle")
-                Spacer()
-                if let instagram {
-                    Button { openURL(instagram) } label: { Text("Open Instagram").frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                }
+            } action: {
+                if let instagram { Button { openURL(instagram) } label: { Text("Open Instagram").frame(maxWidth: .infinity) } }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(24)
             .navigationTitle("Almost there")
             .toolbar { SettingsButton() }
         }
