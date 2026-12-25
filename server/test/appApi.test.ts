@@ -1,0 +1,277 @@
+import { readFileSync } from 'node:fs';
+import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { claimLink, newLinkCode } from '../src/accounts/accounts.ts';
+import { SignInRefused } from '../src/accounts/apple.ts';
+import { PAGE_SIZE } from '../src/accounts/savesList.ts';
+import { openApiDocument } from '../src/app.ts';
+import type { Db } from '../src/db/client.ts';
+import { extractions, linkCodes, posts, saves, sessions, users } from '../src/db/schema.ts';
+import { loadIphoneAppConfig } from '../src/lib/config.ts';
+import { decrypt, encrypt } from '../src/lib/encrypt.ts';
+import { newId } from '../src/lib/ids.ts';
+import { TEST_KEY, testApp } from './helpers.ts';
+
+let t: Awaited<ReturnType<typeof testApp>>;
+let db: Db;
+/** Apple gives a new refresh token at every sign-in. */
+let signIns: number;
+// The identity token stands for the person. Checking real ones is in appleSignIn.test.ts.
+beforeEach(async () => {
+  signIns = 0;
+  t = await testApp({ checkSignIn: async ({ identityToken }) => {
+    if (identityToken === 'FAKE_REFUSED') throw new SignInRefused('No');
+    if (identityToken === 'FAKE_OUTAGE') throw new Error('Apple answered 500');
+    return { sub: identityToken, refreshToken: `FAKE_REFRESH_${++signIns}` };
+  } });
+  db = t.db as unknown as Db;
+});
+afterEach(async () => { vi.restoreAllMocks(); await t.close(); });
+
+const call = async (method: string, path: string, { token, body }: { token?: string; body?: unknown } = {}) => {
+  const res = await t.app.request(path, { method, headers: { ...(token && { authorization: `Bearer ${token}` }), ...(body !== undefined && { 'content-type': 'application/json' }) }, ...(body !== undefined && { body: JSON.stringify(body) }) });
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, body: (text && JSON.parse(text)) as any };
+};
+const askToSignIn = (person: string) => call('POST', '/v1/auth/apple', { body: { identity_token: person, authorization_code: 'FAKE_CODE', nonce: 'FAKE_NONCE_0123456789' } });
+const signIn = async (person: string): Promise<string> => (await askToSignIn(person)).body.session_token;
+const instagram = async (sender: string, more: Partial<typeof users.$inferInsert> = {}) => (await t.db.insert(users).values({ id: newId(), igSenderId: sender, igUsername: sender.toLowerCase(), ...more }).returning())[0]!;
+const savePost = async (userId: string, more: Partial<typeof saves.$inferInsert> = {}, post: Partial<typeof posts.$inferInsert> = {}) => {
+  const postId = newId();
+  await t.db.insert(posts).values({ id: postId, platform: 'instagram', ...post });
+  await t.db.insert(saves).values({ id: newId(), userId, postId, source: 'ig_dm', ...more });
+  return postId;
+};
+const read = (postId: string, more: Partial<typeof extractions.$inferInsert> = {}) => t.db.insert(extractions).values({ id: newId(), postId, status: 'done', isCurrent: true, pipelineVersion: 'FAKE', contentVersion: 1, ...more });
+
+describe('signing in', () => {
+  it('makes an account, and the same one the next time', async () => {
+    const first = await askToSignIn('FAKE_ANN');
+    expect(first).toMatchObject({ status: 200, body: { me: { save_count: 0 } } });
+    expect(await signIn('FAKE_ANN')).not.toBe(first.body.session_token);
+    expect(await t.db.select().from(users)).toHaveLength(1);
+    expect(await t.db.select().from(sessions)).toHaveLength(2);
+  });
+
+  it("keeps Apple's latest token, and neither that nor the session token readable", async () => {
+    await signIn('FAKE_ANN');
+    const token = await signIn('FAKE_ANN');
+    const [[user], kept] = [await t.db.select().from(users), await t.db.select().from(sessions)];
+    expect(JSON.stringify(kept)).not.toContain(token);
+    expect(user!.appleRefreshToken).not.toContain('FAKE_REFRESH');
+    expect(decrypt(user!.appleRefreshToken!, TEST_KEY)).toBe('FAKE_REFRESH_2');
+  });
+
+  it('says no when Apple does, and that something broke when it did', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await askToSignIn('FAKE_REFUSED')).toMatchObject({ status: 401, body: { error: 'sign_in_refused' } });
+    const res = await t.app.request('/v1/auth/apple', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identity_token: 'FAKE_OUTAGE', authorization_code: 'x', nonce: 'FAKE_NONCE_0123456789' }) });
+    expect(res.status).toBe(500);
+    expect(await t.db.select().from(users)).toEqual([]);
+  });
+
+  it('does not repeat a bad request back', async () => {
+    expect(await call('POST', '/v1/auth/apple', { body: { identity_token: 'FAKE_SECRET' } })).toMatchObject({ status: 400, body: { error: 'bad_request' } });
+  });
+});
+
+describe('without a session', () => {
+  it.each([['GET', '/v1/me'], ['GET', '/v1/saves'], ['DELETE', '/v1/session'], ['POST', '/v1/link/preview'], ['POST', '/v1/link/claim'], ['GET', '/v1/anything']])('%s %s is refused', async (method, path) => {
+    for (const token of [undefined, 'FAKE_WRONG']) expect(await call(method, path, { token, ...(method === 'POST' && { body: { code: 'x' } }) })).toMatchObject({ status: 401, body: { error: 'signed_out' } });
+  });
+
+  it('signing out ends this one only', async () => {
+    const [phone, tablet] = [await signIn('FAKE_ANN'), await signIn('FAKE_ANN')];
+    expect(await call('DELETE', '/v1/session', { token: phone })).toMatchObject({ status: 204 });
+    expect((await call('GET', '/v1/me', { token: phone })).status).toBe(401);
+    expect((await call('GET', '/v1/me', { token: tablet })).status).toBe(200);
+  });
+
+  it('nothing under /v1 is kept in a cache', async () => {
+    expect((await call('GET', '/v1/me', { token: await signIn('FAKE_ANN') })).headers.get('cache-control')).toBe('no-store');
+  });
+});
+
+describe('linking Instagram', () => {
+  const link = (token: string, code: string, step = 'claim') => call('POST', `/v1/link/${step}`, { token, body: { code } });
+
+  it('first shows whose it is, and changes nothing', async () => {
+    const bao = await instagram('FAKE_BAO');
+    await savePost(bao.id);
+    const [token, code] = [await signIn('FAKE_ANN'), await newLinkCode(db, bao.id)];
+    expect(await link(token, code, 'preview')).toMatchObject({ status: 200, body: { username: 'fake_bao', save_count: 1 } });
+    expect((await call('GET', '/v1/me', { token })).body).toEqual({ save_count: 0 });
+  });
+
+  it('then makes both one person, on every phone they are signed in on', async () => {
+    const bao = await instagram('FAKE_BAO', { welcomedAt: new Date() });
+    await savePost(bao.id);
+    const [phone, tablet] = [await signIn('FAKE_ANN'), await signIn('FAKE_ANN')];
+    const linked = { instagram: { username: 'fake_bao' }, save_count: 1 };
+    expect(await link(phone, await newLinkCode(db, bao.id))).toMatchObject({ status: 200, body: linked });
+    expect(decrypt((await t.db.select().from(users))[0]!.appleRefreshToken!, TEST_KEY)).toBe('FAKE_REFRESH_2');
+    for (const token of [phone, tablet, await signIn('FAKE_ANN')]) expect((await call('GET', '/v1/me', { token })).body).toEqual(linked);
+    const [user, ...others] = await t.db.select().from(users);
+    expect(others).toEqual([]);
+    expect(user).toMatchObject({ id: bao.id, igSenderId: 'FAKE_BAO', appleSub: 'FAKE_ANN', welcomedAt: bao.welcomedAt });
+  });
+
+  it('may be asked again by the same person, and by nobody else', async () => {
+    const bao = await instagram('FAKE_BAO');
+    const code = await newLinkCode(db, bao.id);
+    const [ann, bob] = [await signIn('FAKE_ANN'), await signIn('FAKE_BOB')];
+    for (let i = 0; i < 2; i++) expect((await link(ann, code)).status).toBe(200);
+    for (const step of ['preview', 'claim']) expect(await link(bob, code, step)).toMatchObject({ status: 409, body: { error: 'instagram_taken' } });
+    expect((await call('GET', '/v1/me', { token: bob })).body).toEqual({ save_count: 0 });
+  });
+
+  it('refuses a second Instagram account, and leaves both as they were', async () => {
+    const [bao, soho] = [await instagram('FAKE_BAO'), await instagram('FAKE_SOHO')];
+    const ann = await signIn('FAKE_ANN');
+    await link(ann, await newLinkCode(db, bao.id));
+    const code = await newLinkCode(db, soho.id);
+    for (const step of ['preview', 'claim']) expect(await link(ann, code, step)).toMatchObject({ status: 409, body: { error: 'already_linked' } });
+    expect((await t.db.select().from(users).where(eq(users.igSenderId, 'FAKE_SOHO')))[0]!.appleSub).toBeNull();
+  });
+
+  it.each(['preview', 'claim'])('%s refuses a code that is unknown, replaced or too old', async (step) => {
+    const bao = await instagram('FAKE_BAO');
+    const token = await signIn('FAKE_ANN');
+    const gone = { status: 410, body: { error: 'link_expired' } };
+    expect(await link(token, 'f'.repeat(20), step)).toMatchObject(gone);
+    const [old, code] = [await newLinkCode(db, bao.id), await newLinkCode(db, bao.id)];
+    expect(await link(token, old, step)).toMatchObject(gone);
+    await t.db.update(linkCodes).set({ expiresAt: new Date(Date.now() - 1000) });
+    expect(await link(token, code, step)).toMatchObject(gone);
+    expect(await t.db.select().from(users)).toHaveLength(2);
+  });
+
+  it('never throws saves away', async () => {
+    const [bao, token] = [await instagram('FAKE_BAO'), await signIn('FAKE_ANN')];
+    const [ann] = await t.db.select().from(users).where(eq(users.appleSub, 'FAKE_ANN'));
+    await savePost(ann!.id); // can't happen yet
+    await expect(claimLink(db, ann!.id, await newLinkCode(db, bao.id))).rejects.toThrow('Both accounts have saves');
+    expect((await call('GET', '/v1/me', { token })).body.save_count).toBe(1);
+  });
+});
+
+describe('the saves', () => {
+  let token: string, me: string;
+  beforeEach(async () => {
+    token = await signIn('FAKE_ANN');
+    me = (await t.db.select().from(users))[0]!.id;
+  });
+  const list = async (after?: string) => (await call('GET', `/v1/saves${after ? `?after=${after}` : ''}`, { token })).body as { saves: any[]; next?: string };
+
+  it('say what was found and who said it, and nothing we are not sure of', async () => {
+    const from = { from: 'caption' };
+    const postId = await savePost(me, { savedAt: new Date('2026-12-17T12:00:00Z') }, { url: 'https://www.instagram.com/reel/FAKE/', caption: 'FAKE caption', mediaUrl: 'https://lookaside.fbsbx.com/?signature=FAKE' });
+    const bao = { name: 'Bao', source: 'creator', evidence: 'FAKE words', ...from, city: { value: 'London', source: 'estimated', from: null }, country: null, area_hint: { value: 'Soho', source: 'creator', ...from } };
+    await read(postId, { category: 'food_place', title: 'Bao', data: { sources: { category: 'estimated', title: 'creator', summary: 'estimated', tags: 'estimated' }, maybe: null, places: [bao], possible: [{ ...bao, name: 'FAKE maybe' }] } });
+    expect(await list()).toEqual({ saves: [{
+      id: expect.any(String), saved_at: '2026-12-17T12:00:00.000Z', category: 'food_place', state: 'read', url: 'https://www.instagram.com/reel/FAKE/', title: { value: 'Bao', source: 'creator' },
+      places: [{ name: 'Bao', source: 'creator', area: { value: 'Soho', source: 'creator' }, city: { value: 'London', source: 'estimated' } }],
+    }] });
+  });
+
+  it('a title is a guess unless we know better', async () => {
+    await read(await savePost(me), { title: 'Bao', data: null });
+    expect((await list()).saves[0]).toMatchObject({ title: { value: 'Bao', source: 'estimated' }, state: 'unreadable' });
+  });
+
+  it('say how far along they are', async () => {
+    const data = { sources: {}, places: null, possible: [] };
+    const state = async (rows: Partial<typeof extractions.$inferInsert>[]) => {
+      await t.db.delete(extractions); await t.db.delete(saves);
+      const postId = await savePost(me);
+      for (const row of rows) await read(postId, row);
+      return (await list()).saves[0].state;
+    };
+    expect(await state([])).toBe('reading');
+    expect(await state([{ status: 'pending', data }])).toBe('reading');
+    expect(await state([{ data }])).toBe('read');
+    expect(await state([{ status: 'failed', data }])).toBe('read'); // a later step failed
+    expect(await state([{ data: null }])).toBe('unreadable');
+    expect(await state([{ status: 'failed', isCurrent: false }])).toBe('unreadable');
+  });
+
+  it("use the person's own category, and leave out deleted saves and other people's", async () => {
+    await read(await savePost(me, { category: 'recipe' }), { category: 'food_place' });
+    await savePost(me, { deletedAt: new Date() });
+    await savePost((await instagram('FAKE_BAO')).id);
+    expect((await list()).saves.map((s) => s.category)).toEqual(['recipe']);
+    expect((await call('GET', '/v1/me', { token })).body.save_count).toBe(1);
+  });
+
+  it('come in pages, newest first, each once, also when saved at the same moment', async () => {
+    const at = new Date('2026-12-17T12:00:00Z');
+    for (let i = 0; i < PAGE_SIZE + 3; i++) await savePost(me, { savedAt: i === 0 ? new Date(+at - 1000) : at }); // so the first page ends between two of the same moment
+    const first = await list();
+    const second = await list(first.next!);
+    expect([first.saves.length, second.saves.length, second.next]).toEqual([PAGE_SIZE, 3, undefined]);
+    const all = [...first.saves, ...second.saves];
+    expect(new Set(all.map((s) => s.id)).size).toBe(PAGE_SIZE + 3);
+    expect(all.map((s) => s.saved_at)).toEqual(all.map((s) => s.saved_at).sort().reverse());
+  });
+
+  it("cannot be paged from someone else's save", async () => {
+    await savePost(me, { savedAt: new Date(0) });
+    await savePost((await instagram('FAKE_BAO')).id);
+    const [theirs] = (await t.db.select().from(saves)).filter((s) => s.userId !== me);
+    expect(await list(theirs!.id)).toEqual({ saves: [] });
+    expect((await call('GET', '/v1/saves?after=nonsense', { token })).status).toBe(400);
+  });
+});
+
+describe('links that open the app', () => {
+  it('Apple can read which app they belong to', async () => {
+    const res = await t.app.request('/.well-known/apple-app-site-association');
+    expect(res.headers.get('content-type')).toMatch(/^application\/json/);
+    expect(await res.json()).toEqual({ applinks: { details: [{ appIDs: ['FAKETEAM01.example.fake.fond'], components: [{ '/': '/l/*' }] }] } });
+  });
+
+  it('without the app there is a page that does not repeat the code', async () => {
+    const res = await t.app.request('/l/FAKE_CODE');
+    expect([res.status, res.headers.get('referrer-policy')]).toEqual([200, 'no-referrer']);
+    expect(await res.text()).not.toContain('FAKE_CODE');
+  });
+});
+
+it('is off until there is an app', async () => {
+  const off = await testApp();
+  for (const path of ['/v1/me', '/l/x', '/.well-known/apple-app-site-association']) expect((await off.app.request(path)).status).toBe(404);
+  await off.close();
+});
+
+it('openapi.json never lets a field be null, because a null is lost next to a named schema', () => {
+  expect(JSON.stringify(openApiDocument(t.app))).not.toContain('null');
+});
+
+it('openapi.json is up to date. If not: pnpm openapi', () => {
+  expect(JSON.parse(readFileSync(new URL('../openapi.json', import.meta.url), 'utf8'))).toEqual(JSON.parse(JSON.stringify(openApiDocument(t.app))));
+});
+
+it('an encrypted token reads back only with the right key and untouched', () => {
+  const sealed = encrypt('FAKE_REFRESH', TEST_KEY);
+  expect(decrypt(sealed, TEST_KEY)).toBe('FAKE_REFRESH');
+  expect(encrypt('FAKE_REFRESH', TEST_KEY)).not.toBe(sealed);
+  expect(() => decrypt(sealed, Buffer.alloc(32, 8))).toThrow();
+  const changed = Buffer.from(sealed, 'base64');
+  changed[changed.length - 1]! ^= 1;
+  expect(() => decrypt(changed.toString('base64'), TEST_KEY)).toThrow();
+});
+
+describe('settings', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  const set = (more: Record<string, string> = {}) => {
+    for (const [name, value] of Object.entries({ APPLE_BUNDLE_ID: 'example.fake.fond', APPLE_TEAM_ID: 'FAKETEAM01', APPLE_SIWA_KEY_ID: 'FAKEKEY001', APPLE_SIWA_PRIVATE_KEY: 'line 1\\nline 2', TOKEN_ENCRYPTION_KEY: TEST_KEY.toString('base64'), ...more })) vi.stubEnv(name, value);
+    return loadIphoneAppConfig();
+  };
+  it('are all needed once the app has a bundle ID', () => {
+    expect(set({ APPLE_BUNDLE_ID: '' })).toBeNull();
+    expect(set()).toEqual({ bundleId: 'example.fake.fond', teamId: 'FAKETEAM01', keyId: 'FAKEKEY001', privateKey: 'line 1\nline 2', encryptionKey: TEST_KEY });
+    expect(() => set({ APPLE_TEAM_ID: '' })).toThrow('APPLE_TEAM_ID');
+    expect(() => set({ TOKEN_ENCRYPTION_KEY: 'c2hvcnQ=' })).toThrow('32 bytes');
+  });
+});

@@ -10,6 +10,15 @@ Reply "stop" at any time and I won't message you again.`;
 export const HELP = `I'm a bot, so I can't chat. Save a post to the collection you share with me, and I'll file it and look for the places in it.
 Reply "stop" if you don't want messages from me.`;
 
+/** Added to the help once there is an app. */
+export const HELP_CONNECT = `Send "connect" to see your saves in the Fond app.`;
+
+/** The link comes last, so nothing after it can end up in it. */
+export const connectWith = (link: string, minutes: number) => `Open this on your iPhone to see your saves in the Fond app. It works for ${minutes} minutes. Don't send it to anyone else.
+${link}`;
+
+export const CONNECTED = `You're already connected. Your saves are in the Fond app.`;
+
 /** Also for a post we couldn't identify, so it doesn't say what went wrong. */
 export const UNSUPPORTED = `I couldn't save that. I can only keep Instagram posts and reels, so try saving it to the collection you share with me.`;
 

@@ -44,12 +44,30 @@ export const users = pgTable('users', {
   /** Instagram-scoped ID from the webhook. The same for a DM share and a collection save. */
   igSenderId: text('ig_sender_id').unique(),
   igUsername: text('ig_username'),
+  /** Apple's ID for them in our apps. Set once they have signed in to the app. */
   appleSub: text('apple_sub').unique(),
+  /** Encrypted. Only needed to disconnect Fond from their Apple account when they delete theirs. */
+  appleRefreshToken: text('apple_refresh_token'),
   /** When Fond first wrote to them. That message says it's a bot. */
   welcomedAt: at('welcomed_at'),
   /** Set while they don't want messages. Saving still works. */
   dmOptedOutAt: at('dm_opted_out_at'),
   createdAt: at('created_at').notNull().defaultNow(),
+});
+
+/** A phone that is signed in. Signing out deletes the row. */
+export const sessions = pgTable('sessions', {
+  /** SHA-256 of the token. The token itself is only on the phone. */
+  tokenHash: text('token_hash').primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [index('sessions_user_id').on(t.userId)]);
+
+/** The last code sent to someone's Instagram chat, to link that Instagram account to the app. One each. */
+export const linkCodes = pgTable('link_codes', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  codeHash: text('code_hash').notNull().unique(),
+  expiresAt: at('expires_at').notNull(),
 });
 
 /** Every message someone sent us, so each is answered once. What it said is only in webhook_events. */
@@ -59,7 +77,7 @@ export const inboundMessages = pgTable('inbound_messages', {
   eventId: uuid('event_id').references(() => webhookEvents.id, { onDelete: 'set null' }),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   /** See MessageKind in src/instagram/messages.ts. */
-  kind: text('kind', { enum: ['shared_post', 'link', 'opt_out', 'opt_in', 'text', 'unsupported'] }).notNull(),
+  kind: text('kind', { enum: ['shared_post', 'link', 'opt_out', 'opt_in', 'connect', 'text', 'unsupported'] }).notNull(),
   sentAt: at('sent_at').notNull(),
   /** When we read it. A post that was looked at after this is ready to be told about. */
   readAt: at('read_at').notNull(),
@@ -74,7 +92,7 @@ export const outboundMessages = pgTable('outbound_messages', {
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   /** The message this answers. */
   inboundMid: text('inbound_mid').notNull().references(() => inboundMessages.mid, { onDelete: 'cascade' }),
-  kind: text('kind', { enum: ['welcome', 'save_reply', 'help', 'unsupported', 'opt_out', 'opt_in'] }).notNull(),
+  kind: text('kind', { enum: ['welcome', 'save_reply', 'help', 'unsupported', 'opt_out', 'opt_in', 'connect'] }).notNull(),
   status: text('status', { enum: ['sending', 'waiting', 'sent', 'refused', 'unknown'] }).notNull(),
   metaMessageId: text('meta_message_id'),
   /** Our own words and Meta's error codes, never what was said. */

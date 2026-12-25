@@ -1,0 +1,128 @@
+/** What the iPhone app calls, all under /v1. pnpm openapi writes it down in openapi.json. */
+import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
+import { claimLink, countSaves, previewLink, signedInUser, signIn, signOut, type LinkRefusal } from '../accounts/accounts.ts';
+import { SignInRefused, type CheckSignIn } from '../accounts/apple.ts';
+import { listSaves } from '../accounts/savesList.ts';
+import type { Db } from '../db/client.ts';
+import type { users } from '../db/schema.ts';
+import { CATEGORIES } from '../lib/categories.ts';
+import { encrypt } from '../lib/encrypt.ts';
+import { SOURCES } from '../pipeline/evidence.ts';
+
+export interface AppApiDeps {
+  db: Db;
+  checkSignIn: CheckSignIn;
+  /** 32 bytes. For Apple's refresh tokens. */
+  encryptionKey: Buffer;
+}
+
+type User = typeof users.$inferSelect;
+
+// What we don't know is left out, never null: next to a named schema, the generator drops "or null" from openapi.json,
+// and the app would then fail on it.
+const Me = z.object({
+  /** Left out until an Instagram account is linked. Its username is left out when Instagram didn't tell us. */
+  instagram: z.object({ username: z.string().optional() }).openapi('InstagramAccount').optional(),
+  save_count: z.int(),
+}).openapi('Me');
+const SignedIn = z.object({ session_token: z.string(), me: Me }).openapi('SignedIn');
+const LinkPreview = z.object({ username: z.string().optional(), save_count: z.int() }).openapi('LinkPreview');
+const LinkCode = z.object({ code: z.string().min(1).max(100) }).openapi('LinkCode');
+
+const Source = z.enum(SOURCES).openapi('Source');
+const Detail = z.object({ value: z.string(), source: Source }).openapi('Detail');
+const Place = z.object({ name: z.string(), source: Source, area: Detail.optional(), city: Detail.optional(), country: Detail.optional() }).openapi('Place');
+const Save = z.object({
+  id: z.uuid(), saved_at: z.iso.datetime(), category: z.enum(CATEGORIES).openapi('Category'), title: Detail.optional(), places: z.array(Place),
+  state: z.enum(['reading', 'read', 'unreadable']), url: z.string().optional(),
+}).openapi('Save');
+const SavesPage = z.object({ saves: z.array(Save), next: z.uuid().optional() }).openapi('SavesPage');
+
+const REFUSALS = ['link_expired', 'already_linked', 'instagram_taken'] as const satisfies readonly LinkRefusal[];
+const ApiError = z.object({ error: z.enum(['bad_request', 'signed_out', 'sign_in_refused', ...REFUSALS]) }).openapi('ApiError');
+
+const json = <T extends z.ZodType>(schema: T, description: string) => ({ description, content: { 'application/json': { schema } } });
+const body = <T extends z.ZodType>(schema: T) => ({ body: { required: true, content: { 'application/json': { schema } } } });
+const security = [{ session: [] }];
+const signedOut = { 401: json(ApiError, 'Signed out') };
+const badRequest = { 400: json(ApiError, 'Not a request the app makes') };
+const refusedLink = { 409: json(ApiError, 'One of the two accounts is linked to another one'), 410: json(ApiError, 'The code is unknown or too old') };
+
+const routes = {
+  signIn: createRoute({
+    method: 'post', path: '/v1/auth/apple', operationId: 'signIn',
+    request: body(z.object({ identity_token: z.string().max(10_000), authorization_code: z.string().max(2000), nonce: z.string().min(16).max(200) }).openapi('AppleSignIn')),
+    responses: { 200: json(SignedIn, 'Signed in'), 401: json(ApiError, 'Apple did not confirm it'), ...badRequest },
+  }),
+  signOut: createRoute({ method: 'delete', path: '/v1/session', operationId: 'signOut', security, responses: { 204: { description: 'Signed out' }, ...signedOut } }),
+  me: createRoute({ method: 'get', path: '/v1/me', operationId: 'getMe', security, responses: { 200: json(Me, 'The signed-in person'), ...signedOut } }),
+  saves: createRoute({
+    method: 'get', path: '/v1/saves', operationId: 'listSaves', security, request: { query: z.object({ after: z.uuid().optional() }) },
+    responses: { 200: json(SavesPage, 'Newest first. Pass next as after to get the page below'), ...signedOut, ...badRequest },
+  }),
+  // POST, so that the code stays out of access logs.
+  previewLink: createRoute({
+    method: 'post', path: '/v1/link/preview', operationId: 'previewLink', security, request: body(LinkCode),
+    responses: { 200: json(LinkPreview, 'Whose Instagram it is. Show this and ask before claiming'), ...signedOut, ...refusedLink, ...badRequest },
+  }),
+  claimLink: createRoute({
+    method: 'post', path: '/v1/link/claim', operationId: 'claimLink', security, request: body(LinkCode),
+    responses: { 200: json(Me, 'Linked'), ...signedOut, ...refusedLink, ...badRequest },
+  }),
+};
+
+export function appApiRoutes({ db, checkSignIn, encryptionKey }: AppApiDeps) {
+  const app = new OpenAPIHono<{ Variables: { user: User } }>({
+    // The default answer repeats what was sent.
+    defaultHook: (result, c) => (result.success ? undefined : c.json({ error: 'bad_request' as const }, 400)),
+  });
+  app.openAPIRegistry.registerComponent('securitySchemes', 'session', { type: 'http', scheme: 'bearer' });
+
+  app.use('/v1/*', async (c, next) => {
+    c.header('cache-control', 'no-store');
+    if (c.req.path === routes.signIn.path) return next();
+    const token = bearer(c);
+    const user = token && (await signedInUser(db, token));
+    if (!user) return c.json({ error: 'signed_out' as const }, 401);
+    c.set('user', user);
+    return next();
+  });
+
+  const meOf = async (user: User) => ({ instagram: user.igSenderId ? { username: user.igUsername ?? undefined } : undefined, save_count: await countSaves(db, user.id) });
+  const refuse = (c: Context, why: LinkRefusal) => c.json({ error: why }, why === 'link_expired' ? 410 : 409);
+
+  app.openapi(routes.signIn, async (c) => {
+    const { identity_token, authorization_code, nonce } = c.req.valid('json');
+    try {
+      const { sub, refreshToken } = await checkSignIn({ identityToken: identity_token, authorizationCode: authorization_code, nonce });
+      const token = await signIn(db, { appleSub: sub, appleRefreshToken: encrypt(refreshToken, encryptionKey) });
+      return c.json({ session_token: token, me: await meOf((await signedInUser(db, token))!) }, 200);
+    } catch (err) {
+      if (!(err instanceof SignInRefused)) throw err;
+      console.warn(`[sign-in refused] ${err.message}`);
+      return c.json({ error: 'sign_in_refused' as const }, 401);
+    }
+  });
+  app.openapi(routes.signOut, async (c) => {
+    await signOut(db, bearer(c)!);
+    return c.body(null, 204);
+  });
+  app.openapi(routes.me, async (c) => c.json(await meOf(c.get('user')), 200));
+  app.openapi(routes.saves, async (c) => {
+    const { saves, next } = await listSaves(db, c.get('user').id, c.req.valid('query').after);
+    return c.json({ saves: saves.map(({ savedAt, ...save }) => ({ ...save, saved_at: savedAt.toISOString() })), next }, 200);
+  });
+  app.openapi(routes.previewLink, async (c) => {
+    const found = await previewLink(db, c.get('user'), c.req.valid('json').code);
+    if (typeof found === 'string') return refuse(c, found);
+    return c.json({ username: found.igUsername ?? undefined, save_count: await countSaves(db, found.id) }, 200);
+  });
+  app.openapi(routes.claimLink, async (c) => {
+    const found = await claimLink(db, c.get('user').id, c.req.valid('json').code);
+    return typeof found === 'string' ? refuse(c, found) : c.json(await meOf(found), 200);
+  });
+  return app;
+}
+
+const bearer = (c: Context): string | null => /^Bearer (\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1] ?? null;

@@ -2,6 +2,8 @@ import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import type { EventStore } from './db/store.ts';
+import { appApiRoutes, type AppApiDeps } from './http/appApi.ts';
+import { appLinkRoutes } from './http/appLinks.ts';
 import { metaWebhookRoutes, type WebhookSecret } from './http/metaWebhook.ts';
 import { pageRoutes } from './http/pages.ts';
 import { shareCaptureRoutes } from './http/shareCapture.ts';
@@ -18,6 +20,8 @@ export interface AppDeps {
   shareCaptureToken: string;
   gitCommit: string;
   contactEmail?: string | undefined;
+  /** The iPhone app's API and links. Left out until there is an app to sign in with. */
+  iphoneApp?: (AppApiDeps & { teamId: string; bundleId: string }) | undefined;
 }
 
 const healthRoute = createRoute({
@@ -50,6 +54,11 @@ export function createApp(deps: AppDeps) {
   app.route('/', metaWebhookRoutes({ store: deps.store, enqueue: deps.enqueueWebhook, secrets, verifyToken: deps.metaVerifyToken }));
   app.route('/', pageRoutes(deps.contactEmail));
   app.route('/', shareCaptureRoutes({ store: deps.store, token: deps.shareCaptureToken }));
+
+  if (deps.iphoneApp) {
+    app.route('/', appApiRoutes(deps.iphoneApp));
+    app.route('/', appLinkRoutes(deps.iphoneApp));
+  }
 
   return app;
 }
