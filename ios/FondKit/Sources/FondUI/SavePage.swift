@@ -1,0 +1,285 @@
+import FondKit
+import SwiftUI
+
+/// One save: its name as a poster, what you can do with it, what Fond knows, then filing and notes.
+struct SavePage: View {
+    let opened: Save
+    let list: SavesList
+    @Binding var problem: String?
+    @State private var isMoving = false
+    @State private var isWriting = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    /// The list has the latest. A save that just left it stays readable until the page is closed.
+    private var save: Save { list.saves.first { $0.id == opened.id } ?? opened }
+    private var onlyPlace: Place? { save.places.count == 1 ? save.places[0] : nil }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Poster(save: save)
+                Group {
+                    if !save.places.isEmpty { actions }
+                    if save.isGuess { isThisThePlace }
+                    facts
+                    filing
+                    if let post { Link(destination: post) { Text(isOnInstagram ? "View on Instagram" : "Open the post").frame(maxWidth: .infinity) }.secondButton() }
+                    Text(verbatim: save.origin()).font(.subheadline).foregroundStyle(QuietText())
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.bottom, 26)
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu("More", systemImage: "ellipsis") {
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        dismiss()
+                        run { try await list.delete(save) }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $isMoving) { MoveSheet(current: save.category) { category in run { try await list.move(save, to: category) } } }
+        .sheet(isPresented: $isWriting) { NoteSheet(note: save.note ?? "") { note in run { try await list.setNote(save, note) } } }
+        .sensoryFeedback(.success, trigger: save.done) { $1 }
+    }
+
+    // MARK: Parts
+
+    private var actions: some View {
+        SideBySide {
+            if let onlyPlace {
+                Button { openURL(onlyPlace.mapsLink) } label: { Label("Open in Maps", systemImage: "arrow.triangle.turn.up.right.diamond.fill").frame(maxWidth: .infinity) }.mainButton()
+            }
+            Button { run { try await list.setDone(save, !save.done) } } label: {
+                Label("Been there", systemImage: save.done ? "checkmark.circle.fill" : "circle").frame(maxWidth: .infinity)
+            }
+            .secondButton()
+            .accessibilityAddTraits(save.done ? .isSelected : [])
+        }
+    }
+
+    private var isThisThePlace: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Is this the place?").font(.headline)
+                Text("Fond worked it out. Nobody says it in the post.").font(.subheadline).foregroundStyle(QuietText())
+            }
+            Button { run { try await list.confirmPlace(save) } } label: { Text("Yes, it is").frame(maxWidth: .infinity) }.secondButton()
+        }
+        .padding(16)
+        .background(.fill.quaternary, in: SaveCard.shape)
+    }
+
+    @ViewBuilder private var facts: some View {
+        if save.places.count > 1 {
+            RowGroup {
+                ForEach(Array(save.places.enumerated()), id: \.offset) { _, place in
+                    Button { openURL(place.mapsLink) } label: { Row(place.headline, value: place.whereItIs, symbol: "arrow.triangle.turn.up.right.diamond.fill") }
+                        .accessibilityHint("Opens Maps")
+                }
+            }
+        } else if !save.facts.isEmpty {
+            RowGroup { ForEach(Array(save.facts.enumerated()), id: \.offset) { _, fact in Row(fact.text, value: fact.source).accessibilityElement(children: .combine) } }
+        }
+    }
+
+    private var filing: some View {
+        RowGroup {
+            Button { isMoving = true } label: { Row(save.category.name, value: "Move", symbol: "chevron.right") }
+            Button { isWriting = true } label: { Row(save.note ?? "Add a note", value: save.note == nil ? nil : "Edit", symbol: "chevron.right") }
+        }
+    }
+
+    private var post: URL? { save.url.flatMap(URL.init).flatMap { $0.scheme == "https" ? $0 : nil } }
+    private var isOnInstagram: Bool { post?.host().map { $0 == "instagram.com" || $0.hasSuffix(".instagram.com") } ?? false }
+
+    /// The board shows what went wrong, because this page may be closed by then.
+    private func run(_ work: @escaping () async throws -> Void) {
+        Task { problem = await problemWith(work) ?? problem }
+    }
+}
+
+/// The name across the whole width, up to the top edge of the screen.
+private struct Poster: View {
+    let save: Save
+    @State private var width: CGFloat = 0
+    /// Room for the clock and the buttons.
+    private let above: CGFloat = 40
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if width > 0 { FittedName(fit: NameFitCache.fit(save.name, isGuess: save.isGuess, width: width, sizes: .poster(for: save.name))) }
+            if let detail = save.detail { Text(verbatim: detail).font(.title3.weight(.semibold)) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .padding(EdgeInsets(top: above, leading: 16, bottom: 20, trailing: 16))
+        .foregroundStyle(save.category.style(.text))
+        .background(alignment: .bottom) {
+            // Taller than the poster, so pulling the page down shows more of the colour.
+            Rectangle().fill(save.category.style(save.isGuess ? .guessedCard : .card)).padding(.top, -1000)
+        }
+        .overlay(alignment: .bottom) {
+            if save.isGuess { Line().stroke(save.category.style(.guessedEdge), style: StrokeStyle(lineWidth: 2, dash: [5, 4])).frame(height: 2) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [save.headline, save.detail].compactMap(\.self).joined(separator: ", ")))
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path { Path { $0.move(to: CGPoint(x: rect.minX, y: rect.midY)); $0.addLine(to: CGPoint(x: rect.maxX, y: rect.midY)) } }
+    }
+}
+
+struct MoveSheet: View {
+    let current: FondKit.Category
+    let move: (FondKit.Category) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(FondKit.Category.allCases, id: \.self) { category in
+                Button {
+                    move(category)
+                    dismiss()
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: category.symbol)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(category.style(.text))
+                            .frame(width: 34, height: 34)
+                            .background(category.style(.card), in: .rect(cornerRadius: 9, style: .continuous))
+                            .accessibilityHidden(true)
+                        Text(category.name).fontWeight(category == current ? .semibold : .regular)
+                        Spacer()
+                        if category == current { Image(systemName: "checkmark").fontWeight(.semibold).accessibilityHidden(true) }
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(category == current ? .isSelected : [])
+            }
+            .navigationTitle("Move to")
+            .smallTitle()
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
+        }
+        .presentationDetents([.fraction(0.62), .large])
+    }
+}
+
+struct NoteSheet: View {
+    @State var note: String
+    let keep: (String) -> Void
+    @FocusState private var isWriting: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    /// What the server takes.
+    private let longest = 2000
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                TextField("Note", text: $note, prompt: Text("What do you want to remember?"), axis: .vertical).focused($isWriting).padding(20)
+            }
+            .navigationTitle("Note")
+            .smallTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", systemImage: "checkmark") {
+                        keep(note)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .onAppear { isWriting = true }
+        .onChange(of: note) { if note.utf16.count > longest { note = String(decoding: note.utf16.prefix(longest), as: UTF16.self) } }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+// MARK: Pieces
+
+/// Rows on one grey card, with thin lines between them.
+private struct RowGroup<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group(subviews: content) { rows in
+                ForEach(rows) { row in
+                    if row.id != rows.first?.id { Divider().padding(.leading, 16) }
+                    row
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .background(.fill.quaternary, in: SaveCard.shape)
+    }
+}
+
+/// Left: the fact. Right: where it came from, or what you can do.
+private struct Row: View {
+    let text: String
+    let value: String?
+    let symbol: String?
+
+    init(_ text: String, value: String?, symbol: String? = nil) { (self.text, self.value, self.symbol) = (text, value, symbol) }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack { words; Spacer(minLength: 12); source }.lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) { words; source }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let symbol { Image(systemName: symbol).font(.footnote.weight(.semibold)).foregroundStyle(QuietText()).accessibilityHidden(true) }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(minHeight: 50)
+        .contentShape(.rect)
+    }
+
+    private var words: some View { Text(verbatim: text).multilineTextAlignment(.leading) }
+    @ViewBuilder private var source: some View { if let value { Text(verbatim: value).font(.subheadline).foregroundStyle(QuietText()) } }
+}
+
+/// Two buttons next to each other, or below each other when their words don't fit.
+private struct SideBySide<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { content }.lineLimit(1)
+            VStack(spacing: 8) { content }
+        }
+    }
+}
+
+/// "Deleted …" with Undo. Goes away by itself.
+struct UndoToast: View {
+    let undo: SavesList.Undo
+    let takeBack: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(verbatim: undo.message).lineLimit(2)
+            Spacer(minLength: 12)
+            Button("Undo", action: takeBack).fontWeight(.bold).padding(.horizontal, 12).frame(minHeight: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.background)
+        .padding(.leading, 22)
+        .padding(.trailing, 10)
+        .padding(.vertical, 5)
+        .background(.primary, in: .rect(cornerRadius: 27, style: .continuous))
+        .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+}

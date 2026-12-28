@@ -7,12 +7,39 @@ struct BoardView: View {
     @State private var problem: String?
     @State private var width: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+    @Namespace private var cards
 
     private let margin: CGFloat = 16, gap: CGFloat = 8
 
     init(session: Session) { _list = State(initialValue: SavesList(session: session)) }
 
     var body: some View {
+        NavigationStack {
+            board
+                .withoutBar()
+                .navigationDestination(for: Save.self) { save in
+                    SavePage(opened: save, list: list, problem: $problem).growing(from: save.id, in: cards, reduceMotion: reduceMotion)
+                }
+        }
+        .overlay(alignment: .bottom) {
+            if let undo = list.undo {
+                UndoToast(undo: undo) { run { try await list.takeBack() } }
+                    .id(undo.id)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.smooth(duration: 0.35), value: list.undo?.id)
+        .task(id: list.undo?.id) { await letUndoPass() }
+        .onChange(of: scenePhase) { if scenePhase == .background { run { try await list.finishUndo() } } }
+        // On the stack and not the board, so that coming back from a save doesn't load everything again and lose the place.
+        .task { await refresh() }
+        .alert(for: $problem)
+    }
+
+    private var board: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
                 VStack(spacing: 8) {
@@ -29,14 +56,13 @@ struct BoardView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .padding(.horizontal, margin)
             .padding(.bottom, 26)
+            .animation(.smooth(duration: 0.35), value: list.saves.map(\.id))
         }
         // Keeps the clock readable when cards pass under it.
         .safeAreaBar(edge: .top, spacing: 0) { Color.clear.frame(height: 0) }
         .scrollEdgeEffectStyle(.hard, for: .top)
         .overlay { if !list.hasLoaded, problem == nil { ProgressView() } }
         .refreshable { await refresh() }
-        .task { await refresh() }
-        .alert(for: $problem)
     }
 
     private func section(_ category: FondKit.Category, _ saves: [Save]) -> some View {
@@ -46,14 +72,58 @@ struct BoardView: View {
             Heading(category.name, size: 20, relativeTo: .title3)
             Masonry(columns: columns, gap: gap) {
                 ForEach(saves, id: \.id) { save in
-                    SaveCard(save: save, width: cardWidth)
-                        .task { problem = await problemWith { try await list.loadMore(at: save) } ?? problem }
+                    NavigationLink(value: save) { SaveCard(save: save, width: cardWidth) }
+                        .buttonStyle(.plain)
+                        .growthSource(save.id, in: cards)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
+                        // Again when another card has become the last one, for example because that was deleted.
+                        .task(id: list.saves.last?.id) { problem = await problemWith { try await list.loadMore(at: save) } ?? problem }
                 }
             }
         }
     }
 
+    /// Undo stays for 5 seconds, and longer when it has to be found by listening.
+    private func letUndoPass() async {
+        guard let undo = list.undo else { return }
+        AccessibilityNotification.Announcement(undo.message).post()
+        try? await Task.sleep(for: .seconds(isVoiceOverOn ? 20 : 5))
+        if !Task.isCancelled { run { try await list.finishUndo() } }
+    }
+
+    private func run(_ work: @escaping () async throws -> Void) {
+        Task { problem = await problemWith(work) ?? problem }
+    }
+
     private func refresh() async { problem = await problemWith { try await list.refresh() } }
+}
+
+private extension View {
+    /// The board has its own heading.
+    @ViewBuilder func withoutBar() -> some View {
+        #if os(iOS)
+        toolbarVisibility(.hidden, for: .navigationBar)
+        #else
+        self
+        #endif
+    }
+
+    /// A card that a save page grows out of.
+    @ViewBuilder func growthSource(_ id: Save.ID, in cards: Namespace.ID) -> some View {
+        #if os(iOS)
+        matchedTransitionSource(id: id, in: cards) { $0.clipShape(SaveCard.shape) }
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder func growing(from id: Save.ID, in cards: Namespace.ID, reduceMotion: Bool) -> some View {
+        #if os(iOS)
+        if reduceMotion { self } else { navigationTransition(.zoom(sourceID: id, in: cards)) }
+        #else
+        self
+        #endif
+    }
 }
 
 /// Saves Fond hasn't read yet. Above the sections, because they don't have a category to be found under.

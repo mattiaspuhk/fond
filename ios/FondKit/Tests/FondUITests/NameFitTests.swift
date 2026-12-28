@@ -15,11 +15,19 @@ struct NameFitTests {
 
     @Test(arguments: names) func everyLineFitsAndCanBeRead(name: String) {
         let lines = fit(name)
-        #expect(!lines.isEmpty && lines.count <= NameFit.mostLines)
+        #expect(!lines.isEmpty && lines.count <= NameFit.Sizes.card.mostLines)
         for line in lines {
             #expect(measured(line) <= width + 0.5, "\(line.text)")
             #expect(line.size >= 17, "\(line.text)")
         }
+    }
+
+    @Test func aPosterShowsTheWholeOfALongName() {
+        let name = "The tiny bakery behind the station that sells out of cardamom buns before nine every single morning"
+        let lines = NameFit(name, isGuess: true, width: 361, sizes: .poster(for: name)).lines
+        #expect(lines.map(\.text).joined(separator: " ") == "Probably " + name)
+        #expect(lines.map(\.size).reduce(0, +) < 480)
+        for line in lines { #expect(measured(line) <= 361.5, "\(line.text)") }
     }
 
     @Test func linesFillTheCard() {

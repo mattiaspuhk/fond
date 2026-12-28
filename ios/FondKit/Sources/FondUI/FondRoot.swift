@@ -101,6 +101,20 @@ extension View {
         buttonStyle(.borderedProminent).controlSize(.large).fontWeight(.semibold).tint(.primary).foregroundStyle(.background)
     }
 
+    /// Everything else a screen offers: grey.
+    func secondButton() -> some View {
+        buttonStyle(.bordered).controlSize(.large).fontWeight(.semibold).tint(.secondary).foregroundStyle(.primary)
+    }
+
+    /// A sheet's title, small and in the middle.
+    @ViewBuilder func smallTitle() -> some View {
+        #if os(iOS)
+        navigationBarTitleDisplayMode(.inline)
+        #else
+        self
+        #endif
+    }
+
     func alert(for problem: Binding<String?>) -> some View {
         alert("That didn't work", isPresented: Binding { problem.wrappedValue != nil } set: { if !$0 { problem.wrappedValue = nil } }) {
             Button("OK") {}

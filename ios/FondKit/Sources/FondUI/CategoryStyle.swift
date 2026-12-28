@@ -24,6 +24,17 @@ struct CategoryStyle: ShapeStyle {
 extension FondKit.Category {
     func style(_ part: CategoryStyle.Part) -> CategoryStyle { CategoryStyle(category: self, part: part) }
 
+    var symbol: String {
+        switch self {
+        case .foodPlace: "fork.knife"
+        case .recipe: "frying.pan.fill"
+        case .outfit: "tshirt.fill"
+        case .travelSpot: "mountain.2.fill"
+        case .homeTech: "lamp.desk.fill"
+        case .other: "tray.fill"
+        }
+    }
+
     fileprivate var lightColors: (card: UInt32, text: UInt32) {
         switch self {
         case .foodPlace: (0xFF6A45, 0x2C0A02)

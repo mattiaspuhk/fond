@@ -5,9 +5,13 @@ struct NameFit: Hashable {
     /// Sizes in points. Lines come out near `ideal`, and never outside `smallest...largest`.
     struct Sizes: Hashable {
         let ideal, smallest, largest: CGFloat
+        /// Whatever doesn't fit in these is cut off.
+        var mostLines = 6
         static let card = Sizes(ideal: 40, smallest: 21, largest: 56)
         /// One column, for the accessibility text sizes.
         static let wideCard = Sizes(ideal: 64, smallest: 48, largest: 84)
+        /// The save page, where the whole name has to be readable. A long one is smaller, so the buttons below stay in view.
+        static func poster(for name: String) -> Sizes { Sizes(ideal: min(104, max(48, 3200 / CGFloat(max(name.count, 1)))), smallest: 40, largest: 128, mostLines: 14) }
     }
 
     struct Line: Hashable {
@@ -17,7 +21,6 @@ struct NameFit: Hashable {
         var tail: CGFloat { text.contains(where: "gjpqy,;".contains) ? size * 0.09 : 0 }
     }
 
-    static let mostLines = 6
     private static let stretch: ClosedRange<CGFloat> = 75...125
     private static let bold: CGFloat = 850, thin: CGFloat = 300
 
@@ -46,10 +49,10 @@ struct NameFit: Hashable {
         return []
     }
 
-    /// The breaks whose lines come closest to the ideal size, or nil when the words don't fit in `mostLines`.
+    /// The breaks whose lines come closest to the ideal size, or nil when the words don't fit in `sizes.mostLines`.
     private static func bestLines(_ words: [String], width: CGFloat, widest: CGFloat, sizes: Sizes) -> [String]? {
         // best[lines][words]: the cheapest way to set the first `words` words in `lines` lines, and where its last line starts.
-        var best = [[(cost: CGFloat, start: Int)?]](repeating: Array(repeating: nil, count: words.count + 1), count: mostLines + 1)
+        var best = [[(cost: CGFloat, start: Int)?]](repeating: Array(repeating: nil, count: words.count + 1), count: sizes.mostLines + 1)
         best[0][0] = (0, 0)
         for start in words.indices {
             for end in start + 1...words.count {
@@ -57,7 +60,7 @@ struct NameFit: Hashable {
                 if ems > widest, end > start + 1 { break }
                 let size = width / ems
                 let cost = pow(log(size / sizes.ideal), 2) + (size > sizes.largest * 1.18 ? 0.5 : 0)
-                for count in 0..<mostLines {
+                for count in 0..<sizes.mostLines {
                     guard let before = best[count][start] else { continue }
                     if cost + before.cost < best[count + 1][end]?.cost ?? .infinity { best[count + 1][end] = (cost + before.cost, start) }
                 }
@@ -66,7 +69,7 @@ struct NameFit: Hashable {
         func total(_ count: Int) -> CGFloat? {
             best[count][words.count].map { $0.cost / CGFloat(count) + CGFloat(count) * 0.004 + (count == 1 && words.count > 1 ? 0.4 : 0) }
         }
-        guard var count = (1...mostLines).filter({ total($0) != nil }).min(by: { total($0)! < total($1)! }) else { return nil }
+        guard var count = (1...sizes.mostLines).filter({ total($0) != nil }).min(by: { total($0)! < total($1)! }) else { return nil }
         var lines: [String] = [], end = words.count
         while count > 0, let start = best[count][end]?.start {
             lines.insert(words[start..<end].joined(separator: " "), at: 0)
