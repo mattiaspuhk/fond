@@ -3,10 +3,14 @@ import SwiftUI
 
 /// The whole app. The app target only says which server it talks to.
 public struct FondRoot: View {
-    @State private var session: Session
+    @State private var real: Session
+    /// Made-up data, which only debug builds can start. Signing out of it goes back to the real session.
+    @State private var sample: Session?
     @State private var linkCode: LinkCode?
     @State private var problem: String?
     private let instagram: URL?
+
+    private var session: Session { if let sample, sample.isSignedIn { sample } else { real } }
 
     /// - Parameter instagramName: Fond's own Instagram account, without the @.
     public init(server: URL, instagramName: String?) {
@@ -14,7 +18,7 @@ public struct FondRoot: View {
     }
 
     init(session: Session, instagram: URL?) {
-        _session = State(initialValue: session)
+        _real = State(initialValue: session)
         self.instagram = instagram
     }
 
@@ -22,8 +26,11 @@ public struct FondRoot: View {
         Group {
             if !session.isSignedIn {
                 WelcomeView(isLinking: linkCode != nil)
+                #if DEBUG
+                    .safeAreaInset(edge: .bottom) { Button("Try with sample data") { sample = .sample() }.padding(.bottom) }
+                #endif
             } else if let me = session.me {
-                if me.instagram == nil { ConnectView(instagram: instagram) } else { SavesView(session: session) }
+                if me.instagram == nil { ConnectView(instagram: instagramLink) } else { SavesView(session: session) }
             } else if let problem {
                 ContentUnavailableView { Label("Fond isn't answering", systemImage: "wifi.slash") } description: { Text(problem) } actions: { Button("Try again") { Task { await load() } } }
             } else {
@@ -33,8 +40,23 @@ public struct FondRoot: View {
         .environment(session)
         .task(id: session.isSignedIn) { await load() }
         .onOpenURL { linkCode = LinkCode($0) ?? linkCode }
+        #if DEBUG
+        // Sample data has no Instagram to go to, so "Open Instagram" skips to the link Fond would send back.
+        .environment(\.openURL, OpenURLAction { url in
+            guard session === sample, let code = LinkCode(url) else { return .systemAction }
+            linkCode = code
+            return .handled
+        })
+        #endif
         // Signed out, the code waits until they have signed in.
         .sheet(item: Binding { session.isSignedIn ? linkCode : nil } set: { linkCode = $0 }) { LinkView(code: $0).environment(session) }
+    }
+
+    private var instagramLink: URL? {
+        #if DEBUG
+        if session === sample { return SampleServer.link }
+        #endif
+        return instagram
     }
 
     private func load() async {
