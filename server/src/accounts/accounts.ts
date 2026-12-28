@@ -1,0 +1,92 @@
+/**
+ * App accounts: who is signed in, and how someone's Instagram and Apple account become one Fond user.
+ * Saves come in under an Instagram sender. Signing in with Apple makes a second, empty user, until a link code
+ * sent to that Instagram chat shows that both are the same person.
+ */
+import { and, count, eq, gt, isNull } from 'drizzle-orm';
+import type { Db } from '../db/client.ts';
+import { linkCodes, saves, sessions, users } from '../db/schema.ts';
+import { newId } from '../lib/ids.ts';
+import { hashToken, newToken } from '../lib/tokens.ts';
+
+export const LINK_CODE_MINUTES = 15;
+
+type User = typeof users.$inferSelect;
+
+/** Returns a session token. Only its hash is kept, so this is the one time it can be read. */
+export async function signIn(db: Db, { appleSub, appleRefreshToken }: { appleSub: string; appleRefreshToken: string }): Promise<string> {
+  const token = newToken(32);
+  await db.transaction(async (tx) => {
+    const [user] = await tx.insert(users).values({ id: newId(), appleSub, appleRefreshToken }).onConflictDoUpdate({ target: users.appleSub, set: { appleRefreshToken } }).returning({ id: users.id });
+    await tx.insert(sessions).values({ tokenHash: hashToken(token), userId: user!.id });
+  });
+  return token;
+}
+
+export async function signedInUser(db: Db, token: string): Promise<User | null> {
+  const [row] = await db.select({ user: users }).from(sessions).innerJoin(users, eq(users.id, sessions.userId)).where(eq(sessions.tokenHash, hashToken(token)));
+  return row?.user ?? null;
+}
+
+export async function signOut(db: Db, token: string): Promise<void> {
+  await db.delete(sessions).where(eq(sessions.tokenHash, hashToken(token)));
+}
+
+export async function countSaves(db: Db, userId: string): Promise<number> {
+  const [row] = await db.select({ n: count() }).from(saves).where(and(eq(saves.userId, userId), isNull(saves.deletedAt)));
+  return row!.n;
+}
+
+/** A code to send to this person's Instagram chat. It replaces the one before. */
+export async function newLinkCode(db: Db, userId: string): Promise<string> {
+  const code = newToken(10);
+  const made = { codeHash: hashToken(code), expiresAt: new Date(Date.now() + LINK_CODE_MINUTES * 60_000) };
+  await db.insert(linkCodes).values({ userId, ...made }).onConflictDoUpdate({ target: linkCodes.userId, set: made });
+  return code;
+}
+
+export type LinkRefusal =
+  /** No such code, or too old. */
+  | 'link_expired'
+  /** This Fond account has another Instagram account already. */
+  | 'already_linked'
+  /** This Instagram account belongs to another Fond account. */
+  | 'instagram_taken';
+
+/** Whose Instagram a code is for, so the app can ask before linking it. Changes nothing. */
+export async function previewLink(db: Db, me: User, code: string): Promise<User | LinkRefusal> {
+  const [row] = await db.select({ user: users }).from(linkCodes).innerJoin(users, eq(users.id, linkCodes.userId)).where(and(eq(linkCodes.codeHash, hashToken(code)), gt(linkCodes.expiresAt, new Date())));
+  return row ? (refusal(me, row.user) ?? row.user) : 'link_expired';
+}
+
+/**
+ * Makes the signed-in Apple account and the code's Instagram account one user. The Instagram one stays, because
+ * it holds the saves, and nothing can be saved to an account before this. A code works for one account only,
+ * but that account may send it again, in case the answer got lost.
+ */
+export async function claimLink(db: Db, myId: string, code: string): Promise<User | LinkRefusal> {
+  return db.transaction(async (transaction) => {
+    const tx = transaction as unknown as Db;
+    const lock = async (id: string) => (await tx.select().from(users).where(eq(users.id, id)).for('update'))[0];
+    const me = await lock(myId);
+    if (!me) throw new Error('The account changed while it was being linked');
+    const found = await previewLink(tx, me, code);
+    if (typeof found === 'string' || found.id === me.id) return found;
+
+    const theirs = (await lock(found.id))!;
+    const refused = refusal(me, theirs); // again, because someone else may have been linking it
+    if (refused) return refused;
+    if (await countSaves(tx, me.id)) throw new Error('Both accounts have saves, and joining those is not built');
+
+    await tx.update(sessions).set({ userId: theirs.id }).where(eq(sessions.userId, me.id));
+    await tx.delete(users).where(eq(users.id, me.id));
+    const [linked] = await tx.update(users).set({ appleSub: me.appleSub, appleRefreshToken: me.appleRefreshToken }).where(eq(users.id, theirs.id)).returning();
+    return linked!;
+  });
+}
+
+function refusal(me: User, theirs: User): LinkRefusal | null {
+  if (me.id === theirs.id) return null;
+  if (me.igSenderId) return 'already_linked';
+  return theirs.appleSub ? 'instagram_taken' : null;
+}

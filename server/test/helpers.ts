@@ -6,6 +6,7 @@ import * as schema from '../src/db/schema.ts';
 import { migrationsFolder, type Db } from '../src/db/client.ts';
 import { drizzleStore } from '../src/db/store.ts';
 import { createApp } from '../src/app.ts';
+import type { CheckSignIn } from '../src/accounts/apple.ts';
 import { placeholderExtractor, type Extractor } from '../src/jobs/extractPost.ts';
 import { createBoss, ensureQueues, jobQueue } from '../src/jobs/queue.ts';
 import { noReplies, type Replies } from '../src/jobs/sendReply.ts';
@@ -16,9 +17,10 @@ import type { ClaimedPlace } from '../src/pipeline/places.ts';
 export const TEST_SECRET = 'test-app-secret-not-real';
 export const TEST_VERIFY = 'test-verify-token';
 export const TEST_SHARE_TOKEN = 'test-share-token';
+export const TEST_KEY = Buffer.alloc(32, 7);
 
 /** An in-memory Postgres (PGlite) with the real migrations applied, and the app wired to it. */
-export async function testApp(options: { enqueueWebhook?: (id: string) => Promise<void> } = {}) {
+export async function testApp(options: { enqueueWebhook?: (id: string) => Promise<void>; checkSignIn?: CheckSignIn } = {}) {
   const client = new PGlite();
   const db = drizzle(client, { schema });
   await migrate(db, { migrationsFolder });
@@ -29,6 +31,7 @@ export async function testApp(options: { enqueueWebhook?: (id: string) => Promis
     metaVerifyToken: TEST_VERIFY,
     shareCaptureToken: TEST_SHARE_TOKEN,
     gitCommit: 'testsha',
+    iphoneApp: options.checkSignIn && { db: db as unknown as Db, checkSignIn: options.checkSignIn, encryptionKey: TEST_KEY, teamId: 'FAKETEAM01', bundleId: 'example.fake.fond' },
   });
   return { app, client, db, close: () => client.close() };
 }

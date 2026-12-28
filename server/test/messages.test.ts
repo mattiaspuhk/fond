@@ -19,7 +19,8 @@ describe('what a message is', () => {
 
   it.each(['stop', 'STOP', ' Stop! ', 'Stop. 🛑', 'please stop', 'Unsubscribe', 'opt-out', 'Opt out'])('%j opts out', (text) => expect(kindOf({ text })).toBe('opt_out'));
   it.each(['start', 'START!', 'opt-in'])('%j opts in', (text) => expect(kindOf({ text })).toBe('opt_in'));
-  it.each(["don't stop", 'stop by this bar tomorrow', 'where do I start', 'hi', '❤️', 'non-stop'])('%j is only text', (text) => expect(kindOf({ text })).toBe('text'));
+  it.each(['connect', 'Connect.', 'LINK'])('%j asks for the app', (text) => expect(kindOf({ text })).toBe('connect'));
+  it.each(["don't stop", 'stop by this bar tomorrow', 'where do I start', 'hi', '❤️', 'non-stop', 'can you connect me'])('%j is only text', (text) => expect(kindOf({ text })).toBe('text'));
 
   it('a photo, a voice note, a post nobody can identify, or nothing at all', () => {
     for (const message of [attachment('image', { url: 'https://lookaside.fbsbx.com/x' }), attachment('audio'), attachment('ig_reel'), { is_unsupported: true }, { text: '  ' }]) expect(kindOf(message)).toBe('unsupported');

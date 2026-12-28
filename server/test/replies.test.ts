@@ -95,7 +95,7 @@ it('every message fits in one Instagram message', () => {
   const full = (city: string) => place(long, { source: 'creator', area_hint: said(long), city: guessed(city) });
   const each = CATEGORIES.flatMap((category) => [[], [full(long)], Array.from({ length: 20 }, () => full(long)), Array.from({ length: 20 }, (_, i) => full(`${i}${long}`))]
     .map((places) => saveReply({ category, title: long, data: { places } })));
-  for (const text of [...each, ...Object.values(messages)]) expect(byteLength(text)).toBeLessThanOrEqual(MAX_TEXT_BYTES);
+  for (const text of [...each, ...Object.values(messages).map((m) => (typeof m === 'string' ? m : m(`https://${'x'.repeat(200)}.example/l/${'f'.repeat(20)}`, 15)))]) expect(byteLength(text)).toBeLessThanOrEqual(MAX_TEXT_BYTES);
   for (const text of each.filter((_, i) => i % 4 > 1)) expect(text).toContain('• '); // cut, but not down to nothing
   expect(byteLength(answerTo(Array.from({ length: 30 }, () => ({ category: 'travel_spot', title: long, data: { places: [full(long)] } }))))).toBeLessThanOrEqual(MAX_TEXT_BYTES);
 });

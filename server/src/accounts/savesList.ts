@@ -1,0 +1,50 @@
+/** What the app shows of someone's saves, newest first. */
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import type { Db } from '../db/client.ts';
+import { extractions, posts, saves } from '../db/schema.ts';
+import { effectiveCategory, type Category } from '../lib/categories.ts';
+import type { Source } from '../pipeline/evidence.ts';
+import type { PostData } from '../pipeline/postExtractor.ts';
+
+export const PAGE_SIZE = 50;
+
+export interface Detail { value: string; source: Source }
+export interface ListedSave {
+  id: string;
+  savedAt: Date;
+  category: Category;
+  title?: Detail | undefined;
+  /** Only those we're sure enough of to state. data.possible stays on the server. */
+  places: { name: string; source: Source; area?: Detail | undefined; city?: Detail | undefined; country?: Detail | undefined }[];
+  /** reading: something may still be added. unreadable: nothing could be read, for now. */
+  state: 'reading' | 'read' | 'unreadable';
+  /** The post on Instagram. Missing after a collection save, which doesn't say. */
+  url?: string | undefined;
+}
+
+/** The page after `after`, which is the ID of the last save on the page before. */
+export async function listSaves(db: Db, userId: string, after?: string): Promise<{ saves: ListedSave[]; next?: string | undefined }> {
+  const gaveUp = sql<boolean>`exists (select 1 from ${extractions} e where e.post_id = ${posts.id} and e.status = 'failed')`;
+  const rows = await db.select({ save: saves, url: posts.url, found: extractions, gaveUp }).from(saves)
+    .innerJoin(posts, eq(posts.id, saves.postId))
+    .leftJoin(extractions, and(eq(extractions.postId, posts.id), eq(extractions.isCurrent, true)))
+    .where(and(eq(saves.userId, userId), isNull(saves.deletedAt),
+      after ? sql`(${saves.savedAt}, ${saves.id}) < (select s.saved_at, s.id from ${saves} s where s.id = ${after} and s.user_id = ${userId})` : undefined))
+    .orderBy(desc(saves.savedAt), desc(saves.id)).limit(PAGE_SIZE + 1);
+
+  const page = rows.slice(0, PAGE_SIZE);
+  return {
+    saves: page.map(({ save, url, found, gaveUp }) => {
+      const data = found?.data as PostData | null | undefined;
+      return {
+        id: save.id, savedAt: save.savedAt, url: url ?? undefined, category: effectiveCategory(save.category, found?.category),
+        title: found?.title ? { value: found.title, source: data?.sources.title ?? 'estimated' } : undefined,
+        places: (data?.places ?? []).map(({ name, source, area_hint, city, country }) => ({ name, source, area: detail(area_hint), city: detail(city), country: detail(country) })),
+        state: found?.status === 'pending' || (!found && !gaveUp) ? 'reading' : data ? 'read' : 'unreadable',
+      };
+    }),
+    next: rows.length > PAGE_SIZE ? page.at(-1)!.save.id : undefined,
+  };
+}
+
+const detail = (d: Detail | null): Detail | undefined => (d ? { value: d.value, source: d.source } : undefined);

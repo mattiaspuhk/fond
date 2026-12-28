@@ -56,7 +56,20 @@ export const loadReplyConfig = () => {
   return {
     senders,
     from: { accessToken: required('META_ACCESS_TOKEN'), accountId: required('META_INSTAGRAM_ACCOUNT_ID'), graphVersion: optional('META_GRAPH_VERSION') ?? 'v27.0' },
+    /** Where links to the app start, such as https://fond.example. Without it, nobody is offered one. */
+    appUrl: optional('PUBLIC_BASE_URL')?.replace(/\/+$/, ''),
   };
+};
+
+/** Null until APPLE_BUNDLE_ID is set. Then the web service serves the iPhone app, and needs the rest. */
+export const loadIphoneAppConfig = () => {
+  const bundleId = optional('APPLE_BUNDLE_ID');
+  if (!bundleId) return null;
+  const encryptionKey = Buffer.from(required('TOKEN_ENCRYPTION_KEY'), 'base64');
+  if (encryptionKey.length !== 32) throw new Error('TOKEN_ENCRYPTION_KEY must be 32 bytes in base64. Make one with: openssl rand -base64 32');
+  // A .p8 file has several lines. Railway keeps them, a .env file may hold them as \n.
+  const privateKey = required('APPLE_SIWA_PRIVATE_KEY').replaceAll('\\n', '\n');
+  return { bundleId, teamId: required('APPLE_TEAM_ID'), keyId: required('APPLE_SIWA_KEY_ID'), privateKey, encryptionKey };
 };
 
 export const env = { optional, required };
