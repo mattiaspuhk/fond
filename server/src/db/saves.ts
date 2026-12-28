@@ -79,10 +79,6 @@ async function fillIn(tx: Db, post: Post, extras: Extra[]): Promise<void> {
   }).where(eq(posts.id, post.id));
 }
 
-/**
- * Two rows turned out to be the same post: say a pasted link knew only the shortcode and a collection
- * save only the media ID, until a DM share carried both. Everything moves to the older row.
- */
 /** How much a result tells someone. Places count most, then anything at all, then whether every step worked. */
 export function worth(e: Pick<typeof extractions.$inferInsert, 'status' | 'title' | 'data'> | undefined): number {
   if (!e) return 0;
@@ -90,6 +86,10 @@ export function worth(e: Pick<typeof extractions.$inferInsert, 'status' | 'title
   return 1 + (e.title ? 1 : 0) + (e.status === 'done' ? 2 : 0) + (e.data ? 4 : 0) + (places?.length ? 8 : 0);
 }
 
+/**
+ * Two rows turned out to be the same post: say a pasted link knew only the shortcode and a collection
+ * save only the media ID, until a DM share carried both. Everything moves to the older row.
+ */
 async function mergePost(tx: Db, keepId: string, dropId: string): Promise<void> {
   for (const dup of await tx.select().from(saves).where(eq(saves.postId, dropId))) {
     const [kept] = await tx.select().from(saves).where(and(eq(saves.postId, keepId), eq(saves.userId, dup.userId)));
