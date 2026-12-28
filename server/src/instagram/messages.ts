@@ -1,9 +1,9 @@
 /**
- * What each message in a delivery is, so Fond knows whether and how to answer it. Pure, like shares.ts, which
- * decides what counts as a save.
+ * Splits a stored Instagram delivery into the messages people sent us, and says what each one is. Pure, like
+ * shares.ts, which finds the posts in a message.
  */
 import { extractItems } from './dmReport.ts';
-import { parseDelivery, type Share } from './shares.ts';
+import { readShares, sentAt, type Share } from './shares.ts';
 
 /**
  *   shared_post  a post, from the shared collection or the share button
@@ -16,12 +16,14 @@ import { parseDelivery, type Share } from './shares.ts';
 export type MessageKind = 'shared_post' | 'link' | 'opt_out' | 'opt_in' | 'text' | 'unsupported';
 
 export interface InboundMessage {
-  /** Meta's message ID. The same when Meta sends a message twice. */
-  mid: string;
+  /** Meta's message ID. The same when Meta sends a message twice. Without one, a message can be saved but not answered. */
+  mid: string | null;
   senderId: string;
+  sentAt: Date;
   kind: MessageKind;
   /** The posts to save. Empty unless kind is shared_post or link. */
   shares: Share[];
+  unidentified: string[];
 }
 
 /** Leaves out our own messages, deleted ones, and events that aren't messages, such as reads and reactions. */
@@ -29,12 +31,13 @@ export function readMessages(delivery: { id: string; receivedAt: Date; payload: 
   const out: InboundMessage[] = [];
   for (const [messaging, items] of Map.groupBy(extractItems([delivery]), (item) => item.messaging)) {
     const { mid, senderId, entryId, flags, text } = items[0]!;
-    if (!mid || !senderId || senderId === entryId) continue;
+    if (!messaging.message || !senderId || senderId === entryId) continue;
     if (flags.includes('is_echo') || flags.includes('is_self') || flags.includes('is_deleted')) continue;
 
-    const { shares } = parseDelivery({ ...delivery, payload: { entry: [{ id: entryId, messaging: [messaging] }] } });
+    const { shares, unidentified } = readShares(items);
     const attached = items.some((item) => item.attachmentIndex !== null);
-    out.push({ mid, senderId, shares, kind: shares.length ? (attached ? 'shared_post' : 'link') : attached || !text?.trim() ? 'unsupported' : kindOfText(text) });
+    const kind = shares.length ? (attached ? 'shared_post' : 'link') : attached || !text?.trim() ? 'unsupported' : kindOfText(text);
+    out.push({ mid, senderId, sentAt: sentAt(items[0]!), kind, shares, unidentified });
   }
   return out;
 }

@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { readMessages } from '../src/instagram/messageKinds.ts';
-import { parseDelivery } from '../src/instagram/shares.ts';
+import { readMessages } from '../src/instagram/messages.ts';
 
 const asDelivery = (payload: unknown) => ({ id: 'FAKE_EVENT', receivedAt: new Date('2025-12-16T12:00:00Z'), payload });
 const event = (message: object | null, over: object = {}) =>
@@ -35,7 +34,7 @@ describe('which messages count', () => {
   it('not our own, not deleted ones, and not reads or reactions', () => {
     expect(readMessages(delivery(
       event({ text: 'hi', is_echo: true }), event({ text: 'hi', is_self: true }), event({ text: 'hi', is_deleted: true }),
-      event({ text: 'hi' }, { sender: { id: 'FAKE_FOND' } }), event({ text: 'hi', mid: undefined }),
+      event({ text: 'hi' }, { sender: { id: 'FAKE_FOND' } }), event({ text: 'hi' }, { sender: {} }),
       event(null, { read: { mid: 'FAKE_MID' } }), event(null, { reaction: { mid: 'FAKE_MID', action: 'react', emoji: '❤️' } }),
     ))).toEqual([]);
   });
@@ -55,13 +54,16 @@ describe('which messages count', () => {
 
   it.each([null, 'text', [], {}, { entry: [null, { messaging: 'no' }] }])('%j holds none', (payload) => expect(readMessages(asDelivery(payload))).toEqual([]));
 
-  it('finds the same posts as saving does, in every FAKE delivery', () => {
+  it('a message without an ID still holds its post, so it is saved', () => {
+    expect(readMessages(delivery(event({ mid: undefined, ...attachment('unsupported_type', media('10000000000000001')) })))).toMatchObject([{ mid: null, kind: 'shared_post', shares: [{ senderId: 'FAKE_A' }] }]);
+  });
+
+  it('every FAKE delivery reads as what it is', () => {
     const dir = new URL('../fixtures/fake/meta/', import.meta.url).pathname;
-    const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
-    expect(files.length).toBeGreaterThan(5);
-    for (const f of files) {
-      const d = asDelivery(JSON.parse(readFileSync(dir + f, 'utf8')));
-      expect(readMessages(d).flatMap((m) => m.shares), f).toEqual(parseDelivery(d).shares);
-    }
+    const kinds = Object.fromEntries(readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) =>
+      [f.slice(0, 2), readMessages(asDelivery(JSON.parse(readFileSync(dir + f, 'utf8')))).map((m) => `${m.kind} ${m.shares.length}`)]));
+    expect(kinds).toEqual({
+      '01': ['shared_post 1'], '02': ['shared_post 1'], '03': ['shared_post 1'], '04': ['link 1'], '05': ['text 0'], '06': ['unsupported 0'], '07': ['shared_post 1'], '08': ['shared_post 1'], '09': ['shared_post 1'],
+    });
   });
 });

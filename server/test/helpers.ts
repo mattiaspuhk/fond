@@ -8,6 +8,7 @@ import { drizzleStore } from '../src/db/store.ts';
 import { createApp } from '../src/app.ts';
 import { placeholderExtractor, type Extractor } from '../src/jobs/extractPost.ts';
 import { createBoss, ensureQueues, jobQueue } from '../src/jobs/queue.ts';
+import { noReplies, type Replies } from '../src/jobs/sendReply.ts';
 import { startWorkers } from '../src/jobs/workers.ts';
 import { signBody } from '../src/meta/signature.ts';
 import type { ClaimedPlace } from '../src/pipeline/places.ts';
@@ -35,6 +36,7 @@ export async function testApp(options: { enqueueWebhook?: (id: string) => Promis
 /** testApp plus the real queue and workers. Nothing runs until drain(). */
 export async function testServer() {
   const extractor: Extractor = { ...placeholderExtractor };
+  const replies: Replies = { ...noReplies };
   let enqueue = async (_id: string) => {};
   const t = await testApp({ enqueueWebhook: (id) => enqueue(id) });
   const boss = createBoss({ db: fromPglite(t.client), backend: 'pglite', supervise: false, schedule: false, registerInstance: false });
@@ -42,7 +44,7 @@ export async function testServer() {
   await ensureQueues(boss);
   const queue = jobQueue(boss);
   enqueue = queue.processWebhook;
-  await startWorkers(boss, t.db as unknown as Db, extractor);
+  await startWorkers(boss, t.db as unknown as Db, extractor, replies);
 
   return {
     ...t,
@@ -51,6 +53,7 @@ export async function testServer() {
     asDb: t.db as unknown as Db,
     setEnqueue: (fn: (id: string) => Promise<void>) => { enqueue = fn; },
     setExtractor: (run: Extractor['run'], version = extractor.version, videoSenders: readonly string[] = []) => { Object.assign(extractor, { run, version, videoSenders }); },
+    setReplies: (next: Partial<Replies>) => { Object.assign(replies, next); },
     /** Posts a delivery to the real webhook route, signed like Meta's. */
     deliver: (payload: unknown) => {
       const body = typeof payload === 'string' ? payload : JSON.stringify(payload);

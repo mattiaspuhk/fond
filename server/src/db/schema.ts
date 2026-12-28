@@ -45,9 +45,46 @@ export const users = pgTable('users', {
   igSenderId: text('ig_sender_id').unique(),
   igUsername: text('ig_username'),
   appleSub: text('apple_sub').unique(),
+  /** When Fond first wrote to them. That message says it's a bot. */
   welcomedAt: at('welcomed_at'),
+  /** Set while they don't want messages. Saving still works. */
+  dmOptedOutAt: at('dm_opted_out_at'),
   createdAt: at('created_at').notNull().defaultNow(),
 });
+
+/** Every message someone sent us, so each is answered once. What it said is only in webhook_events. */
+export const inboundMessages = pgTable('inbound_messages', {
+  /** Meta's message ID. */
+  mid: text('mid').primaryKey(),
+  eventId: uuid('event_id').references(() => webhookEvents.id, { onDelete: 'set null' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** See MessageKind in src/instagram/messages.ts. */
+  kind: text('kind', { enum: ['shared_post', 'link', 'opt_out', 'opt_in', 'text', 'unsupported'] }).notNull(),
+  sentAt: at('sent_at').notNull(),
+  /** When we read it. A post that was looked at after this is ready to be told about. */
+  readAt: at('read_at').notNull(),
+}, (t) => [index('inbound_messages_user_id').on(t.userId)]);
+
+/**
+ * Every message Fond sent, or tried to. The row is written before Meta is asked, so one that stays "sending"
+ * may have arrived and is never sent again. "waiting" was not sent and may be tried again.
+ */
+export const outboundMessages = pgTable('outbound_messages', {
+  id: uuid('id').primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** The message this answers. */
+  inboundMid: text('inbound_mid').notNull().references(() => inboundMessages.mid, { onDelete: 'cascade' }),
+  kind: text('kind', { enum: ['welcome', 'save_reply', 'help', 'unsupported', 'opt_out', 'opt_in'] }).notNull(),
+  status: text('status', { enum: ['sending', 'waiting', 'sent', 'refused', 'unknown'] }).notNull(),
+  metaMessageId: text('meta_message_id'),
+  /** Our own words and Meta's error codes, never what was said. */
+  error: text('error'),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [
+  unique('outbound_messages_once').on(t.inboundMid, t.kind),
+  index('outbound_messages_user_id').on(t.userId),
+  check('outbound_messages_status_check', sql`${t.status} in ('sending', 'waiting', 'sent', 'refused', 'unknown')`),
+]);
 
 /**
  * One row per post, shared by everyone who saves it. A post can fill in over time: an Instagram
@@ -102,9 +139,12 @@ export const saves = pgTable('saves', {
   doneAt: at('done_at'),
   savedAt: at('saved_at').notNull().defaultNow(),
   deletedAt: at('deleted_at'),
+  /** The message to answer once the post has been read. Null when nobody is waiting for an answer. */
+  replyTo: text('reply_to').references(() => inboundMessages.mid, { onDelete: 'set null' }),
 }, (t) => [
   unique('saves_user_post').on(t.userId, t.postId),
   index('saves_post_id').on(t.postId),
+  index('saves_reply_to').on(t.replyTo),
   check('saves_source_check', sql`${t.source} in ('ig_dm', 'share_sheet', 'import')`),
 ]);
 

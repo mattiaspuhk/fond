@@ -3,10 +3,11 @@ import type { Db } from '../db/client.ts';
 import { describeError, reportError } from '../lib/errors.ts';
 import { extractPost, recordFailedExtraction, type Extractor } from './extractPost.ts';
 import { markWebhookFailed, processWebhook } from './processWebhook.ts';
-import { EXTRACT_POST, GAVE_UP, jobQueue, PROCESS_WEBHOOK, SWEEP_WEBHOOKS, type ExtractPostJob, type ProcessWebhookJob } from './queue.ts';
+import { EXTRACT_POST, GAVE_UP, jobQueue, PROCESS_WEBHOOK, SEND_REPLY, SWEEP_WEBHOOKS, type ExtractPostJob, type ProcessWebhookJob, type SendReplyJob } from './queue.ts';
+import { noReplies, queueReplies, sendReply, type Replies } from './sendReply.ts';
 import { sweepWebhooks } from './sweepWebhooks.ts';
 
-export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor): Promise<void> {
+export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor, replies: Replies = noReplies): Promise<void> {
   const queue = jobQueue(boss);
 
   // Without burstWhenBatchFull, pg-boss waits two seconds after every job, however many are queued.
@@ -23,16 +24,24 @@ export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor): 
     });
 
   // First, so that nothing can fail before there is something to record it.
-  await boss.work<Partial<ProcessWebhookJob & ExtractPostJob>, void, WorkOptions & { includeMetadata: true }>(GAVE_UP, { includeMetadata: true, burstWhenBatchFull: true }, async (jobs) => {
+  await boss.work<Partial<ProcessWebhookJob & ExtractPostJob & SendReplyJob>, void, WorkOptions & { includeMetadata: true }>(GAVE_UP, { includeMetadata: true, burstWhenBatchFull: true }, async (jobs) => {
     for (const { data, sourceName, sourceOutput } of jobs) {
       const error = (sourceOutput as { message?: string } | null)?.message ?? 'Stopped without an error';
       reportError(new Error(error), { job: sourceName ?? 'unknown', ...data });
       if (data.eventId) await markWebhookFailed(db, data.eventId, error);
-      if (data.postId) await recordFailedExtraction(db, data.postId, error, extractor);
+      if (data.postId) {
+        await recordFailedExtraction(db, data.postId, error, extractor);
+        await queueReplies(db, queue, data.postId);
+      }
     }
   });
-  await work<ProcessWebhookJob>(PROCESS_WEBHOOK, 2, (d) => processWebhook(db, queue, d.eventId, extractor));
-  await work<ExtractPostJob>(EXTRACT_POST, 4, (d, signal) => extractPost(db, d.postId, extractor, signal));
+  await work<ProcessWebhookJob>(PROCESS_WEBHOOK, 2, (d) => processWebhook(db, queue, d.eventId, extractor, replies));
+  await work<ExtractPostJob>(EXTRACT_POST, 4, async (d, signal) => {
+    await extractPost(db, d.postId, extractor, signal);
+    await queueReplies(db, queue, d.postId);
+  });
+  // One at a time, so the first message, which says Fond is a bot, always comes before the others.
+  await work<SendReplyJob>(SEND_REPLY, 1, (d) => sendReply(db, replies, d.mid, extractor));
   await work(SWEEP_WEBHOOKS, 1, () => sweepWebhooks(db, queue));
   await boss.schedule(SWEEP_WEBHOOKS, '* * * * *');
 }

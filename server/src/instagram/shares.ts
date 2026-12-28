@@ -1,6 +1,6 @@
 /**
- * Turns one stored Instagram delivery into the posts someone saved. Pure, so it can be tested
- * with recorded payloads.
+ * The posts someone saved with one Instagram message. Pure, so it can be tested with recorded
+ * payloads. messages.ts splits a delivery into messages.
  *
  * Posts arrive in three ways:
  *   - a DM share (ig_reel, ig_post): caption, media ID and, for reels, the link
@@ -8,7 +8,7 @@
  *     asset_id is the same media ID a DM share carries. Meta doesn't document this
  *   - a link pasted as text
  */
-import { extractItems, type SharedItem } from './dmReport.ts';
+import type { SharedItem } from './dmReport.ts';
 import { findUrls } from '../tiktok/links.ts';
 import { assetIdFrom, isMediaHost } from '../lib/mediaLinks.ts';
 import { identifyLink, instagramIdKey, type Platform } from '../lib/postKeys.ts';
@@ -33,43 +33,36 @@ export interface Share {
   post: SharedPost;
 }
 
-export interface ParsedDelivery {
-  shares: Share[];
-  /** Attachments that looked like a post but couldn't be read or identified. Worth reporting. */
-  unidentified: string[];
-}
-
 /** Attachment types that can be a post. */
 const POST_TYPES = new Set(['ig_reel', 'reel', 'ig_post', 'share', 'unsupported_type']);
 const REEL_TYPES = new Set(['ig_reel', 'reel']);
 /** Things from someone's phone, and stories. Never posts, and nothing to report. */
 const NOT_POSTS = new Set(['image', 'video', 'audio', 'file', 'story_mention']);
 
-export function parseDelivery(delivery: { id: string; receivedAt: Date; payload: unknown }): ParsedDelivery {
-  const out: ParsedDelivery = { shares: [], unidentified: [] };
-  for (const items of Map.groupBy(extractItems([delivery]), (item) => item.messaging).values()) {
-    const message = items[0]!;
-    const { senderId, flags } = message;
-    if (!senderId || senderId === message.entryId) continue; // our own messages
-    if (flags.includes('is_echo') || flags.includes('is_self') || flags.includes('is_deleted')) continue;
-
-    // One unreadable message must not cost the others in the same delivery.
-    try {
-      const found: SharedPost[] = [];
-      for (const item of items) {
-        if (item.attachmentIndex === null || NOT_POSTS.has(item.kind)) continue;
-        const post = POST_TYPES.has(item.kind) ? postFromAttachment(item) : null;
-        if (post) found.push(post);
-        else out.unidentified.push(item.kind);
-      }
-      // A link in the text only counts when no attachment is the post, because it's probably the same one.
-      if (found.length === 0) found.push(...postsFromText(message.text));
-      for (const post of found) out.shares.push({ senderId, sentAt: sentAt(message), post });
-    } catch {
-      out.unidentified.push(`${message.kind} (unreadable)`);
+/**
+ * `unidentified` holds the types of attachments that looked like a post but couldn't be read or identified.
+ * Worth reporting.
+ */
+export function readShares(items: SharedItem[]): { shares: Share[]; unidentified: string[] } {
+  const [message] = items;
+  if (!message?.senderId) return { shares: [], unidentified: [] };
+  const { senderId } = message;
+  const unidentified: string[] = [];
+  // One unreadable message must not cost the others in the same delivery.
+  try {
+    const found: SharedPost[] = [];
+    for (const item of items) {
+      if (item.attachmentIndex === null || NOT_POSTS.has(item.kind)) continue;
+      const post = POST_TYPES.has(item.kind) ? postFromAttachment(item) : null;
+      if (post) found.push(post);
+      else unidentified.push(item.kind);
     }
+    // A link in the text only counts when no attachment is the post, because it's probably the same one.
+    if (found.length === 0) found.push(...postsFromText(message.text));
+    return { shares: found.map((post) => ({ senderId, sentAt: sentAt(message), post })), unidentified };
+  } catch {
+    return { shares: [], unidentified: [...unidentified, `${message.kind} (unreadable)`] };
   }
-  return out;
 }
 
 /** Every post linked in a message. Other links only count when there is no post, because share texts carry adverts. */
@@ -110,7 +103,7 @@ function postFromAttachment(item: SharedItem): SharedPost | null {
 const onMediaHost = (raw: string): boolean => URL.canParse(raw) && isMediaHost(new URL(raw).hostname);
 
 /** When it was sent, or when it reached us if Meta's time makes no sense. */
-function sentAt(item: SharedItem): Date {
+export function sentAt(item: SharedItem): Date {
   const latest = item.received.getTime() + 86_400_000;
   return item.timestamp && item.timestamp > 0 && item.timestamp <= latest ? new Date(item.timestamp) : item.received;
 }

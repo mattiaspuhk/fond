@@ -44,7 +44,19 @@ export const loadClaudeConfig = () => ({
   videoModel: optional('CLAUDE_MODEL_VIDEO') ?? 'claude-haiku-5-5',
 });
 
+const list = (name: string): string[] => (optional(name) ?? '').split(/[\s,]+/).filter(Boolean);
+
 /** Off unless sender IDs are listed. Only list people who agreed to have the videos they save read. */
-export const loadVideoConfig = () => ({ videoSenders: (optional('FOND_VIDEO_SENDERS') ?? '').split(/[\s,]+/).filter(Boolean) });
+export const loadVideoConfig = () => ({ videoSenders: list('FOND_VIDEO_SENDERS') });
+
+/** Null unless FOND_REPLY_SENDERS lists sender IDs, or says "everyone". Then the worker needs the Fond account's token. */
+export const loadReplyConfig = () => {
+  const senders = list('FOND_REPLY_SENDERS');
+  if (!senders.length) return null;
+  return {
+    senders,
+    from: { accessToken: required('META_ACCESS_TOKEN'), accountId: required('META_INSTAGRAM_ACCOUNT_ID'), graphVersion: optional('META_GRAPH_VERSION') ?? 'v27.0' },
+  };
+};
 
 export const env = { optional, required };
