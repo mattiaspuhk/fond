@@ -22,6 +22,8 @@ import Testing
         #expect(list.saves.map(\.savedAt) == list.saves.map(\.savedAt).sorted(by: >))
         #expect(Set(list.saves.map(\.category)) == Set(Category.allCases))
         #expect(Set(list.saves.map(\.state)) == [.reading, .read, .unreadable])
+        #expect(list.sections.map(\.category) == Category.allCases)
+        #expect(list.reading.count + list.sections.flatMap(\.saves).count == list.saves.count)
         #expect(list.saves[1].headline == "Tiny Noodle Bar" && list.saves[1].detail == "Soho, probably London")
         #expect(list.saves[3].headline == "Probably Cadini di Misurina")
 

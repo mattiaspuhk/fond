@@ -1,8 +1,14 @@
 /// How a save reads. The same rule as in Fond's messages: whatever the creator didn't say is marked "probably".
 extension Save {
-    /// The place, when there is one. Otherwise the title.
-    public var headline: String {
-        if places.count == 1 { return places[0].source == .estimated ? "Probably \(places[0].name)" : places[0].name }
+    /// The name with "Probably" in front of it when the place is a guess.
+    public var headline: String { isGuess ? "Probably \(name)" : name }
+
+    /// True when the headline names a place that the creator didn't.
+    public var isGuess: Bool { places.count == 1 && places[0].source == .estimated }
+
+    /// The place, when there is one. Otherwise the title. Never show it without `isGuess`: a card sets "Probably" in its own type.
+    public var name: String {
+        if places.count == 1 { return places[0].name }
         if let title { return title.value }
         if !places.isEmpty { return "\(places.count) places" }
         return switch state {
@@ -31,17 +37,6 @@ extension Place {
 }
 
 extension Category {
-    public var emoji: String {
-        switch self {
-        case .foodPlace: "🍜"
-        case .recipe: "🥘"
-        case .outfit: "👕"
-        case .travelSpot: "✈️"
-        case .homeTech: "🏠"
-        case .other: "📌"
-        }
-    }
-
     public var name: String {
         switch self {
         case .foodPlace: "Food places"

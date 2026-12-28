@@ -30,3 +30,14 @@ public final class SavesList {
         next = page.next
     }
 }
+
+extension SavesList {
+    /// Saves that are still being read. They have no category yet.
+    public var reading: [Save] { saves.filter { $0.state == .reading } }
+
+    /// Everything else by category, in the server's order and without the empty ones.
+    public var sections: [(category: Category, saves: [Save])] {
+        let read = Dictionary(grouping: saves.filter { $0.state != .reading }, by: \.category)
+        return Category.allCases.compactMap { category in read[category].map { (category, $0) } }
+    }
+}

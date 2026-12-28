@@ -17,6 +17,13 @@ struct WordingTests {
         #expect(try read(#"{"name":"Bao","source":"estimated""# + london + "}") == ["Probably Bao", "London"])
     }
 
+    @Test func aCardKnowsWhenItsNameIsAGuess() throws {
+        let guess = try decoded(save("a", #""places":[{"name":"Bao","source":"estimated"}],"state":"read""#))
+        #expect(guess.isGuess && guess.name == "Bao")
+        let title = try decoded(save("a", #""title":{"value":"Buns","source":"estimated"},"places":[],"state":"read""#))
+        #expect(!title.isGuess)
+    }
+
     @Test func leavesOutAGuessedAreaAndACityNamedTwice() throws {
         #expect(try read(bao + #","area":{"value":"Soho","source":"estimated"}}"#) == ["Bao", nil])
         #expect(try read(bao + #","area":{"value":"London","source":"creator"}"# + london + "}") == ["Bao", "London"])

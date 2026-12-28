@@ -1,13 +1,11 @@
 import FondKit
 import SwiftUI
 
-struct SettingsButton: ToolbarContent {
+struct SettingsButton: View {
     @State private var isOpen = false
 
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            Button("Settings", systemImage: "gearshape") { isOpen = true }.sheet(isPresented: $isOpen) { SettingsView() }
-        }
+    var body: some View {
+        Button("Settings", systemImage: "gearshape") { isOpen = true }.sheet(isPresented: $isOpen) { SettingsView() }
     }
 }
 

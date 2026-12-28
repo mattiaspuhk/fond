@@ -28,7 +28,7 @@ public final class SampleServer: ClientTransport {
         return (HTTPResponse(status: .ok, headerFields: [.contentType: "application/json"]), HTTPBody(answer))
     }
 
-    /// One of each way a save can read, newest first.
+    /// One of each way a save can read, newest first, and then enough others to fill the board.
     private var saves: [String] {
         [
             save(0.02, "other", state: "reading"),
@@ -40,6 +40,16 @@ public final class SampleServer: ClientTransport {
             save(50, "recipe", title: "One-pan orzo with lemon and feta"),
             save(75, "outfit", title: "Three ways to wear a linen jacket"),
             save(200, "home_tech", title: "A lamp that clips onto a shelf"),
+            save(220, "food_place", places: [#"{"name":"Casa Lume","source":"estimated","city":{"value":"Porto","source":"estimated"}}"#]),
+            save(230, "food_place", places: [#"{"name":"The Long Table","source":"creator","area":{"value":"Peckham","source":"creator"},"city":{"value":"London","source":"creator"}}"#]),
+            save(240, "food_place", title: "Where to eat in Margate", places: (1...4).map { #"{"name":"Table \#($0)","source":"creator"}"# }),
+            save(250, "food_place", title: "The tiny bakery behind the station that sells out of cardamom buns before nine every single morning"),
+            save(260, "recipe", title: "Crispy chilli eggs"),
+            save(270, "recipe", title: "Slow tomato butter beans"),
+            save(280, "recipe", title: "No-knead focaccia"),
+            save(290, "outfit", title: "The only white shirt you need"),
+            save(300, "travel_spot", title: "A lake that stays warm until October"),
+            save(310, "home_tech", title: "Hide the cables under your desk"),
             save(400, "other", state: "unreadable"),
         ]
     }

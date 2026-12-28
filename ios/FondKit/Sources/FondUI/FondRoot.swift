@@ -30,7 +30,7 @@ public struct FondRoot: View {
                     .safeAreaInset(edge: .bottom) { Button("Try with sample data") { sample = .sample() }.padding(.bottom) }
                 #endif
             } else if let me = session.me {
-                if me.instagram == nil { ConnectView(instagram: instagramLink) } else { SavesView(session: session) }
+                if me.instagram == nil { ConnectView(instagram: instagramLink) } else { BoardView(session: session) }
             } else if let problem {
                 ContentUnavailableView { Label("Fond isn't answering", systemImage: "wifi.slash") } description: { Text(problem) } actions: { Button("Try again") { Task { await load() } } }
             } else {
@@ -91,11 +91,16 @@ struct ScrollingPage<Content: View, Action: View>: View {
                 .padding(.vertical)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .safeAreaBar(edge: .bottom) { action.buttonStyle(.borderedProminent).controlSize(.large).scenePadding() }
+        .safeAreaBar(edge: .bottom) { action.mainButton().scenePadding() }
     }
 }
 
 extension View {
+    /// The one button that matters most on a screen: black, or white in dark mode, so it never competes with a category's colour.
+    func mainButton() -> some View {
+        buttonStyle(.borderedProminent).controlSize(.large).fontWeight(.semibold).tint(.primary).foregroundStyle(.background)
+    }
+
     func alert(for problem: Binding<String?>) -> some View {
         alert("That didn't work", isPresented: Binding { problem.wrappedValue != nil } set: { if !$0 { problem.wrappedValue = nil } }) {
             Button("OK") {}
