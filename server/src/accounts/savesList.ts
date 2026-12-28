@@ -15,11 +15,14 @@ export interface ListedSave {
   category: Category;
   title?: Detail | undefined;
   /** Only those we're sure enough of to state. data.possible stays on the server. */
-  places: { name: string; source: Source; area?: Detail | undefined; city?: Detail | undefined; country?: Detail | undefined }[];
+  places: { name: string; source: Source; confirmed?: true | undefined; area?: Detail | undefined; city?: Detail | undefined; country?: Detail | undefined }[];
   /** reading: something may still be added. unreadable: nothing could be read, for now. */
   state: 'reading' | 'read' | 'unreadable';
   /** The post on Instagram. Missing after a collection save, which doesn't say. */
   url?: string | undefined;
+  note?: string | undefined;
+  /** "Been there". */
+  done: boolean;
 }
 
 /** The page after `after`, which is the ID of the last save on the page before. */
@@ -39,7 +42,8 @@ export async function listSaves(db: Db, userId: string, after?: string): Promise
       return {
         id: save.id, savedAt: save.savedAt, url: url ?? undefined, category: effectiveCategory(save.category, found?.category),
         title: found?.title ? { value: found.title, source: data?.sources.title ?? 'estimated' } : undefined,
-        places: (data?.places ?? []).map(({ name, source, area_hint, city, country }) => ({ name, source, area: detail(area_hint), city: detail(city), country: detail(country) })),
+        places: (data?.places ?? []).map(({ name, source, area_hint, city, country }) => ({ name, source, confirmed: (source === 'estimated' && name === save.confirmedPlace) || undefined, area: detail(area_hint), city: detail(city), country: detail(country) })),
+        note: save.note ?? undefined, done: save.doneAt !== null,
         state: found?.status === 'pending' || (!found && !gaveUp) ? 'reading' : data ? 'read' : 'unreadable',
       };
     }),

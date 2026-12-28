@@ -103,6 +103,7 @@ async function mergePost(tx: Db, keepId: string, dropId: string): Promise<void> 
       category: newer.category ?? older.category,
       note: notes.length ? notes.join('\n') : null,
       doneAt: kept.doneAt ?? dup.doneAt,
+      confirmedPlace: newer.confirmedPlace ?? older.confirmedPlace,
       savedAt: older.savedAt,
       replyTo: newer.replyTo ?? older.replyTo,
       // Still saved if either was. Otherwise the later deletion counts, so an old message can't undo it.

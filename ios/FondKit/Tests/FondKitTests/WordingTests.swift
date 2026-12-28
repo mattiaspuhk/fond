@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import FondKit
 
@@ -40,5 +41,28 @@ struct WordingTests {
         #expect(try read("", state: "reading") == ["Looking at this one", nil])
         #expect(try read("", state: "read") == ["Saved post", nil])
         #expect(try read("", state: "unreadable") == ["Couldn't read this post", nil])
+    }
+}
+
+struct SavePageWordingTests {
+    private func made(_ place: String, _ more: String = "") throws -> Save { try decoded(save("a", #""places":[\#(place)],"state":"read"\#(more)"#)) }
+
+    @Test func everyFactSaysWhereItCameFrom() throws {
+        let place = #"{"name":"Bao","source":"creator","area":{"value":"Soho","source":"creator"},"city":{"value":"London","source":"estimated"}}"#
+        #expect(try made(place).facts.map { "\($0.text): \($0.source)" } == ["Soho: The creator said so", "Probably London: Fond's guess"])
+        let confirmed = #"{"name":"Casa Lume","source":"estimated","confirmed":true,"city":{"value":"Porto","source":"estimated"}}"#
+        #expect(try made(confirmed).facts.map { "\($0.text): \($0.source)" } == ["Porto: You said so"])
+        #expect(try made(#"{"name":"A","source":"creator"},{"name":"B","source":"creator"}"#).facts.isEmpty)
+    }
+
+    @Test func mapsGetsTheNameAndTownAndNoGuessedArea() throws {
+        let link = try made(#"{"name":"Tom & Ann's","source":"creator","area":{"value":"Soho","source":"estimated"},"city":{"value":"São Paulo","source":"creator"}}"#).places[0].mapsLink
+        #expect(link.host() == "maps.apple.com")
+        #expect(URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems == [URLQueryItem(name: "q", value: "Tom & Ann's, São Paulo")])
+    }
+
+    @Test func saysWhyThereIsNothingToPlay() throws {
+        #expect(try made("").origin().hasPrefix("Saved from your shared collection "))
+        #expect(try !made("", #","url":"https://www.instagram.com/reel/FAKE/""#).origin().contains("nothing to play"))
     }
 }

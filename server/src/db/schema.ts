@@ -155,6 +155,8 @@ export const saves = pgTable('saves', {
   note: text('note'),
   /** "Been there" or "cooked it". */
   doneAt: at('done_at'),
+  /** The name of a guessed place they said is right. When Fond finds another place later, that one is a guess again. */
+  confirmedPlace: text('confirmed_place'),
   savedAt: at('saved_at').notNull().defaultNow(),
   deletedAt: at('deleted_at'),
   /** The message to answer once the post has been read. Null when nobody is waiting for an answer. */

@@ -31,6 +31,17 @@ import Testing
         #expect(!session.isSignedIn)
     }
 
+    @Test func remembersWhatWasDoneToASave() async throws {
+        let list = SavesList(session: Session.sample())
+        try await list.refresh()
+        let count = list.saves.count
+        try await list.move(list.saves[1], to: .recipe)
+        try await list.delete(list.saves[2])
+        try await list.finishUndo()
+        try await list.refresh()
+        #expect(list.saves.count == count - 1 && list.saves[1].category == .recipe)
+    }
+
     @Test func startsOverEveryTime() async throws {
         try await Session.sample().claim(#require(LinkCode(SampleServer.link)))
         let again = Session.sample()

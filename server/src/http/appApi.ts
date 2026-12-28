@@ -3,6 +3,7 @@ import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { claimLink, countSaves, previewLink, signedInUser, signIn, signOut, type LinkRefusal } from '../accounts/accounts.ts';
 import { SignInRefused, type CheckSignIn } from '../accounts/apple.ts';
+import { changeSave, deleteSave } from '../accounts/changeSave.ts';
 import { listSaves } from '../accounts/savesList.ts';
 import type { Db } from '../db/client.ts';
 import type { users } from '../db/schema.ts';
@@ -32,20 +33,30 @@ const LinkCode = z.object({ code: z.string().min(1).max(100) }).openapi('LinkCod
 
 const Source = z.enum(SOURCES).openapi('Source');
 const Detail = z.object({ value: z.string(), source: Source }).openapi('Detail');
-const Place = z.object({ name: z.string(), source: Source, area: Detail.optional(), city: Detail.optional(), country: Detail.optional() }).openapi('Place');
+const Place = z.object({
+  name: z.string(), source: Source, area: Detail.optional(), city: Detail.optional(), country: Detail.optional(),
+  /** Left out unless it was a guess and the person said it's right. The source stays "estimated", because the creator still didn't say it. */
+  confirmed: z.literal(true).optional(),
+}).openapi('Place');
+const Category = z.enum(CATEGORIES).openapi('Category');
 const Save = z.object({
-  id: z.uuid(), saved_at: z.iso.datetime(), category: z.enum(CATEGORIES).openapi('Category'), title: Detail.optional(), places: z.array(Place),
+  id: z.uuid(), saved_at: z.iso.datetime(), category: Category, title: Detail.optional(), places: z.array(Place),
   state: z.enum(['reading', 'read', 'unreadable']), url: z.string().optional(),
+  note: z.string().optional(), done: z.boolean(),
 }).openapi('Save');
+const SaveChange = z.object({ category: Category.optional(), note: z.string().max(2000).optional(), done: z.boolean().optional(), confirmed_place: z.string().max(500).optional() })
+  .refine((change) => Object.values(change).some((value) => value !== undefined)).openapi('SaveChange');
 const SavesPage = z.object({ saves: z.array(Save), next: z.uuid().optional() }).openapi('SavesPage');
 
 const REFUSALS = ['link_expired', 'already_linked', 'instagram_taken'] as const satisfies readonly LinkRefusal[];
-const ApiError = z.object({ error: z.enum(['bad_request', 'signed_out', 'sign_in_refused', ...REFUSALS]) }).openapi('ApiError');
+const ApiError = z.object({ error: z.enum(['bad_request', 'signed_out', 'sign_in_refused', 'not_found', ...REFUSALS]) }).openapi('ApiError');
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({ description, content: { 'application/json': { schema } } });
 const body = <T extends z.ZodType>(schema: T) => ({ body: { required: true, content: { 'application/json': { schema } } } });
 const security = [{ session: [] }];
 const signedOut = { 401: json(ApiError, 'Signed out') };
+const notFound = { 404: json(ApiError, 'Not one of their saves') };
+const oneSave = z.object({ id: z.uuid() });
 const badRequest = { 400: json(ApiError, 'Not a request the app makes') };
 const refusedLink = { 409: json(ApiError, 'One of the two accounts is linked to another one'), 410: json(ApiError, 'The code is unknown or too old') };
 
@@ -60,6 +71,14 @@ const routes = {
   saves: createRoute({
     method: 'get', path: '/v1/saves', operationId: 'listSaves', security, request: { query: z.object({ after: z.uuid().optional() }) },
     responses: { 200: json(SavesPage, 'Newest first. Pass next as after to get the page below'), ...signedOut, ...badRequest },
+  }),
+  changeSave: createRoute({
+    method: 'patch', path: '/v1/saves/{id}', operationId: 'changeSave', security, request: { params: oneSave, ...body(SaveChange) },
+    responses: { 204: { description: 'Changed. An empty note or confirmed_place takes it away' }, ...signedOut, ...notFound, ...badRequest },
+  }),
+  deleteSave: createRoute({
+    method: 'delete', path: '/v1/saves/{id}', operationId: 'deleteSave', security, request: { params: oneSave },
+    responses: { 204: { description: 'Deleted, or it already was' }, ...signedOut, ...notFound, ...badRequest },
   }),
   // POST, so that the code stays out of access logs.
   previewLink: createRoute({
@@ -113,6 +132,10 @@ export function appApiRoutes({ db, checkSignIn, encryptionKey }: AppApiDeps) {
     const { saves, next } = await listSaves(db, c.get('user').id, c.req.valid('query').after);
     return c.json({ saves: saves.map(({ savedAt, ...save }) => ({ ...save, saved_at: savedAt.toISOString() })), next }, 200);
   });
+  app.openapi(routes.changeSave, async (c) =>
+    (await changeSave(db, c.get('user').id, c.req.valid('param').id, c.req.valid('json'))) ? c.body(null, 204) : c.json({ error: 'not_found' as const }, 404));
+  app.openapi(routes.deleteSave, async (c) =>
+    (await deleteSave(db, c.get('user').id, c.req.valid('param').id)) ? c.body(null, 204) : c.json({ error: 'not_found' as const }, 404));
   app.openapi(routes.previewLink, async (c) => {
     const found = await previewLink(db, c.get('user'), c.req.valid('json').code);
     if (typeof found === 'string') return refuse(c, found);

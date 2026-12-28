@@ -77,7 +77,7 @@ describe('signing in', () => {
 });
 
 describe('without a session', () => {
-  it.each([['GET', '/v1/me'], ['GET', '/v1/saves'], ['DELETE', '/v1/session'], ['POST', '/v1/link/preview'], ['POST', '/v1/link/claim'], ['GET', '/v1/anything']])('%s %s is refused', async (method, path) => {
+  it.each([['GET', '/v1/me'], ['GET', '/v1/saves'], ['DELETE', '/v1/session'], ['PATCH', '/v1/saves/x'], ['DELETE', '/v1/saves/x'], ['POST', '/v1/link/preview'], ['POST', '/v1/link/claim'], ['GET', '/v1/anything']])('%s %s is refused', async (method, path) => {
     for (const token of [undefined, 'FAKE_WRONG']) expect(await call(method, path, { token, ...(method === 'POST' && { body: { code: 'x' } }) })).toMatchObject({ status: 401, body: { error: 'signed_out' } });
   });
 
@@ -170,7 +170,7 @@ describe('the saves', () => {
     const bao = { name: 'Bao', source: 'creator', evidence: 'FAKE words', ...from, city: { value: 'London', source: 'estimated', from: null }, country: null, area_hint: { value: 'Soho', source: 'creator', ...from } };
     await read(postId, { category: 'food_place', title: 'Bao', data: { sources: { category: 'estimated', title: 'creator', summary: 'estimated', tags: 'estimated' }, maybe: null, places: [bao], possible: [{ ...bao, name: 'FAKE maybe' }] } });
     expect(await list()).toEqual({ saves: [{
-      id: expect.any(String), saved_at: '2026-12-17T12:00:00.000Z', category: 'food_place', state: 'read', url: 'https://www.instagram.com/reel/FAKE/', title: { value: 'Bao', source: 'creator' },
+      id: expect.any(String), saved_at: '2026-12-17T12:00:00.000Z', category: 'food_place', state: 'read', done: false, url: 'https://www.instagram.com/reel/FAKE/', title: { value: 'Bao', source: 'creator' },
       places: [{ name: 'Bao', source: 'creator', area: { value: 'Soho', source: 'creator' }, city: { value: 'London', source: 'estimated' } }],
     }] });
   });
@@ -221,6 +221,75 @@ describe('the saves', () => {
     const [theirs] = (await t.db.select().from(saves)).filter((s) => s.userId !== me);
     expect(await list(theirs!.id)).toEqual({ saves: [] });
     expect((await call('GET', '/v1/saves?after=nonsense', { token })).status).toBe(400);
+  });
+});
+
+describe('changing a save', () => {
+  let token: string, me: string, id: string, postId: string;
+  beforeEach(async () => {
+    token = await signIn('FAKE_ANN');
+    me = (await t.db.select().from(users))[0]!.id;
+    postId = await savePost(me);
+    await read(postId, { category: 'food_place', data: { sources: {}, places: [{ name: 'Casa Lume', source: 'estimated' }] } });
+    id = (await t.db.select().from(saves))[0]!.id;
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+  });
+  const change = (body: unknown, save = id) => call('PATCH', `/v1/saves/${save}`, { token, body });
+  const remove = (save = id) => call('DELETE', `/v1/saves/${save}`, { token });
+  const shown = async () => (await call('GET', '/v1/saves', { token })).body.saves as any[];
+
+  it('moves it for this person only, also when the post is read again, and logs that', async () => {
+    const bao = await instagram('FAKE_BAO');
+    await t.db.insert(saves).values({ id: newId(), userId: bao.id, postId, source: 'ig_dm' });
+    expect((await change({ category: 'recipe' })).status).toBe(204);
+    await t.db.update(extractions).set({ category: 'outfit' });
+    expect((await shown())[0].category).toBe('recipe');
+    expect((await t.db.select().from(saves).where(eq(saves.userId, bao.id)))[0]!.category).toBeNull();
+    await change({ category: 'recipe' });
+    expect(vi.mocked(console.info).mock.calls).toEqual([[`[moved] post ${postId} from food_place to recipe`]]);
+  });
+
+  it('keeps a note and "been there" until they are taken away, each without touching the other', async () => {
+    await change({ note: '  Book for\u0000 Anna ' });
+    await change({ done: true });
+    const [first] = await t.db.select().from(saves);
+    await change({ done: true });
+    expect((await t.db.select().from(saves))[0]!.doneAt).toEqual(first!.doneAt);
+    expect((await shown())[0]).toMatchObject({ note: 'Book for Anna', done: true, category: 'food_place' });
+    await change({ note: ' ', done: false });
+    const [after] = await shown();
+    expect([after.note, after.done]).toEqual([undefined, false]);
+  });
+
+  it('a confirmed guess is still not something the creator said, and counts for that place only', async () => {
+    const place = async () => (await shown())[0].places[0];
+    await change({ confirmed_place: 'Casa Lume' });
+    expect(await place()).toEqual({ name: 'Casa Lume', source: 'estimated', confirmed: true });
+    await t.db.update(extractions).set({ data: { sources: {}, places: [{ name: 'Casa Nova', source: 'estimated' }] } });
+    expect(await place()).toEqual({ name: 'Casa Nova', source: 'estimated' });
+    await t.db.update(extractions).set({ data: { sources: {}, places: [{ name: 'Casa Lume', source: 'estimated' }] } });
+    await change({ confirmed_place: '' });
+    expect(await place()).toEqual({ name: 'Casa Lume', source: 'estimated' });
+  });
+
+  it('deletes it, and deleting again changes nothing', async () => {
+    expect((await remove()).status).toBe(204);
+    const [first] = await t.db.select().from(saves);
+    expect((await remove()).status).toBe(204);
+    expect((await t.db.select().from(saves))[0]!.deletedAt).toEqual(first!.deletedAt);
+    expect(await shown()).toEqual([]);
+    expect(await change({ done: true })).toMatchObject({ status: 404, body: { error: 'not_found' } });
+  });
+
+  it("never touches someone else's, and doesn't say that it exists", async () => {
+    const theirPost = await savePost((await instagram('FAKE_BAO')).id);
+    const [theirs] = await t.db.select().from(saves).where(eq(saves.postId, theirPost));
+    for (const save of [theirs!.id, newId()]) for (const answer of [await change({ note: 'FAKE' }, save), await remove(save)]) expect(answer).toMatchObject({ status: 404, body: { error: 'not_found' } });
+    expect((await t.db.select().from(saves).where(eq(saves.postId, theirPost)))[0]).toEqual(theirs);
+  });
+
+  it.each([{}, { category: 'nonsense' }, { note: 'x'.repeat(2001) }, { done: 'yes' }, { user_id: 'x' }])('refuses %j', async (body) => {
+    expect(await change(body)).toMatchObject({ status: 400, body: { error: 'bad_request' } });
   });
 });
 

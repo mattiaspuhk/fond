@@ -76,6 +76,7 @@
               "bad_request",
               "signed_out",
               "sign_in_refused",
+              "not_found",
               "link_expired",
               "already_linked",
               "instagram_taken"
@@ -160,6 +161,12 @@
           },
           "url": {
             "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -167,7 +174,8 @@
           "saved_at",
           "category",
           "places",
-          "state"
+          "state",
+          "done"
         ]
       },
       "Category": {
@@ -221,12 +229,37 @@
           },
           "country": {
             "$ref": "#/components/schemas/Detail"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         },
         "required": [
           "name",
           "source"
         ]
+      },
+      "SaveChange": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/Category"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "confirmed_place": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
       },
       "LinkPreview": {
         "type": "object",
@@ -421,6 +454,126 @@
           },
           "401": {
             "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/saves/{id}": {
+      "patch": {
+        "operationId": "changeSave",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Changed. An empty note or confirmed_place takes it away"
+          },
+          "400": {
+            "description": "Not a request the app makes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not one of their saves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteSave",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted, or it already was"
+          },
+          "400": {
+            "description": "Not a request the app makes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not one of their saves",
             "content": {
               "application/json": {
                 "schema": {

@@ -133,7 +133,7 @@ describe('a post that arrives in pieces', () => {
     const [a] = await t.db.select().from(users).where(eq(users.igSenderId, 'FAKE_A'));
     const copy = (postId: string, ofA: boolean) => and(eq(saves.postId, postId), ofA ? eq(saves.userId, a!.id) : ne(saves.userId, a!.id));
     await t.db.update(saves).set({ note: 'book for Anna' }).where(copy(pasted!.id, true));
-    await t.db.update(saves).set({ note: 'closed Mondays' }).where(copy(video!.id, true));
+    await t.db.update(saves).set({ note: 'closed Mondays', confirmedPlace: 'Bao' }).where(copy(video!.id, true));
     await t.db.update(saves).set({ deletedAt: new Date(clock + 10) }).where(copy(pasted!.id, false));
     await t.db.update(saves).set({ deletedAt: new Date(clock + 20) }).where(copy(video!.id, false));
     await t.db.update(extractions).set({ title: 'Read from the video' }).where(eq(extractions.postId, video!.id));
@@ -145,6 +145,7 @@ describe('a post that arrives in pieces', () => {
     const s = await state();
     const ofA = s.saves.find((x) => x.userId === a!.id)!;
     expect(ofA.note).toBe('book for Anna\nclosed Mondays');
+    expect(ofA.confirmedPlace).toBe('Bao');
     expect(s.saves.find((x) => x.deletedAt)!.deletedAt).toEqual(new Date(clock - 1000 + 20));
     expect(s.extractions.filter((e) => e.isCurrent).map((e) => e.title)).toEqual(['Read from the video']);
   });

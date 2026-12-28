@@ -53,6 +53,12 @@ public final class Session {
         return (page.saves, page.next)
     }
 
+    func change(_ save: Save.ID, _ change: SaveChange) async throws {
+        try await signedIn {
+            if change == .delete { _ = try await client.deleteSave(path: .init(id: save)).noContent } else { _ = try await client.changeSave(path: .init(id: save), body: .json(change.body)).noContent }
+        }
+    }
+
     private func signedIn<T>(_ call: () async throws -> T) async throws -> T {
         do {
             return try await asFondError(call)

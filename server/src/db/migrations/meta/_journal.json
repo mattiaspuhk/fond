@@ -43,6 +43,13 @@
       "when": 1798214997812,
       "tag": "0005_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798458836822,
+      "tag": "0006_confirmed_place",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,7 @@ import OpenAPIRuntime
 
 public typealias Me = Components.Schemas.Me
 public typealias Save = Components.Schemas.Save
+extension Save: Identifiable {}
 public typealias Place = Components.Schemas.Place
 public typealias Category = Components.Schemas.Category
 public typealias LinkPreview = Components.Schemas.LinkPreview
