@@ -112,16 +112,21 @@ export type SaveRow = Awaited<ReturnType<typeof saveRows>>[number];
 
 export function listed({ save, url, waitsUntil, platform, author, found, gaveUp, isLinkOnly, corrections }: SaveRow): ListedSave {
   const data = found?.data as PostData | null | undefined;
-  const isReading = found?.status === 'pending' || (!found && !gaveUp);
+  const pausedUntil = waitsUntil && waitsUntil > new Date() ? waitsUntil : undefined;
+  // Also while a new try is paused, when the one before found nothing.
+  const isReading = found?.status === 'pending' || (!found && !gaveUp) || (!data && pausedUntil !== undefined);
+  // They said yes to a name. When there are two of that name, nobody knows which one they meant.
+  const places = data?.places ?? [];
+  const isConfirmed = places.filter((p) => p.name === save.confirmedPlace).length === 1;
   return {
     id: save.id, savedAt: save.savedAt, url: url ?? undefined, category: effectiveCategory(save.category, found?.category),
     title: found?.title ? { value: found.title, source: data?.sources.title ?? 'estimated' } : undefined,
-    places: corrected((data?.places ?? []).map(({ name, source, address, area_hint, city, country }) => ({ name, source, confirmed: (source === 'estimated' && name === save.confirmedPlace) || undefined, address: detail(address ?? null), area: detail(area_hint), city: detail(city), country: detail(country) })), corrections),
+    places: corrected(places.map(({ name, source, address, area_hint, city, country }) => ({ name, source, confirmed: (isConfirmed && source === 'estimated' && name === save.confirmedPlace) || undefined, address: detail(address ?? null), area: detail(area_hint), city: detail(city), country: detail(country) })), corrections),
     recipe: data?.recipe && listedRecipe(data.recipe),
     note: save.note ?? undefined, done: save.doneAt !== null,
     author: author ?? undefined, website: platform === 'web' && url ? { site: siteOf(data?.page?.url ?? url), image: data?.page?.image ?? undefined } : undefined,
     state: isLinkOnly ? 'link_only' : isReading ? 'reading' : data ? 'read' : 'unreadable',
-    pausedUntil: isReading && waitsUntil && waitsUntil > new Date() ? waitsUntil : undefined,
+    pausedUntil: isReading ? pausedUntil : undefined,
   };
 }
 
