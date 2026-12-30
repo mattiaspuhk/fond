@@ -15,7 +15,7 @@ struct SavePicture: View {
         if !isGone {
             Rectangle().fill(.black.opacity(0.08))
                 .frame(width: width, height: height)
-                .overlay { if let shown = image ?? Pictures.kept(url) { Image(decorative: shown, scale: scale).resizable().scaledToFill() } }
+                .overlay { if let shown = image ?? Pictures.kept(url) { Image(decorative: shown, scale: scale).resizable().scaledToFill().allowsHitTesting(false) } }
                 .clipped()
                 .task(id: url) {
                     image = await Pictures.load(url, side: max(width, height) * scale)

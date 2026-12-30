@@ -25,6 +25,7 @@ struct SaveCard: View {
         .foregroundStyle(save.category.style(.text))
         .background(save.category.style(save.isGuess ? .guessedCard : .card), in: Self.shape)
         .clipShape(Self.shape)
+        .contentShape(Self.shape) // a wide picture is cut off at the sides, and would still take the taps of the card next to it
         .overlay { if save.isGuess { Self.shape.strokeBorder(save.category.style(.guessedEdge), style: StrokeStyle(lineWidth: 2, dash: [5, 4])) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [save.headline, save.detail, save.category.name].compactMap(\.self).joined(separator: ", ")))

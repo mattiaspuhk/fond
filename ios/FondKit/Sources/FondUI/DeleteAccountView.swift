@@ -20,7 +20,7 @@ struct DeleteAccountView: View {
                 Label("Your sign-in, on every device", systemImage: "iphone")
             }
             .labelReservedIconWidth(iconWidth)
-            Text("A post that someone else saved too stays for them, without any sign of you.").foregroundStyle(QuietText())
+            Text("A post or a page that someone else saved too stays for them, without any sign of you.").foregroundStyle(QuietText())
             Text("If you save to a collection you share with Fond after this, a new account starts. To stop that, remove Fond from the collection on Instagram.").foregroundStyle(QuietText())
             Text("To keep a copy, go back and export your data first.").foregroundStyle(QuietText())
         } action: {
