@@ -16,14 +16,14 @@ import { deletedAt, letBackIn } from '../src/accounts/deletePerson.ts';
 import { connect, type Db } from '../src/db/client.ts';
 import { createBoss, ensureQueues, jobQueue, type JobQueue } from '../src/jobs/queue.ts';
 import { connectReadOnly, countSenders, pullDeliveries } from '../src/prototype/pullDeliveries.ts';
-import { address, answers, exists, keepYourSender, prototypeDatabase, run, serverFolder, Stop, yourSender } from '../src/prototype/setup.ts';
+import { address, answers, command, exists, keepYourSender, prototypeDatabase, run, serverFolder, Stop, yourSender } from '../src/prototype/setup.ts';
 
 const EVERY_MS = 5000;
 
 await run(async () => {
   const database = prototypeDatabase();
-  if (!(await answers(database)) || !(await exists(database))) throw new Stop('Start the prototype first, in another window: pnpm prototype');
-  if (!(await fetch(`${address}/health`).catch(() => null))?.ok) console.log('Fond isn\'t running, so your saves are copied now and read once you start it with: pnpm prototype');
+  if (!(await answers(database)) || !(await exists(database))) throw new Stop(`Start the prototype first, in another window: ${command('prototype')}`);
+  if (!(await fetch(`${address}/health`).catch(() => null))?.ok) console.log(`Fond isn't running, so your saves are copied now and read once you start it with: ${command('prototype')}`);
 
   const source = connectReadOnly(sourceUrl());
   const target = connect(database.toString());
@@ -82,7 +82,7 @@ async function copy(source: Db, target: Db, queue: JobQueue, sender: string): Pr
       const pulled = await pullDeliveries(source, target, sender, upTo);
       upTo = pulled.upTo;
       for (const id of pulled.eventIds) await queue.processWebhook(id);
-      if (pulled.eventIds.length) console.log(`${new Date().toLocaleTimeString()}  ${pulled.saves} new ${pulled.saves === 1 ? 'save' : 'saves'} copied, from ${pulled.eventIds.length} ${pulled.eventIds.length === 1 ? 'message' : 'messages'}. In the app, pull down on the board.`);
+      if (pulled.eventIds.length) console.log(`${new Date().toLocaleTimeString()}  ${pulled.saves} new ${pulled.saves === 1 ? 'save' : 'saves'} copied, from ${pulled.eventIds.length} ${pulled.eventIds.length === 1 ? 'message' : 'messages'}. They show up in the app by themselves.`);
       else if (first) console.log('Nothing new.');
       if (pulled.saves && first) console.log('Reading a video costs about 1 US cent. The window with pnpm prototype says how much a day may cost, and when that is reached.');
       if (isLost) console.log('Connected again.');

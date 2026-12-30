@@ -1,5 +1,5 @@
 import { eq, isNull } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deletePerson, letBackIn } from '../src/accounts/deletePerson.ts';
 import type { Db } from '../src/db/client.ts';
 import { extractions, posts, saves, users, webhookEvents } from '../src/db/schema.ts';
@@ -9,9 +9,23 @@ import { recipesNotRead, videosNowAllowed } from '../src/jobs/extractPost.ts';
 import { newId } from '../src/lib/ids.ts';
 import { addDemoPerson, demoDelivery, demoSaves, missingDemoSaves } from '../src/prototype/demoSaves.ts';
 import { countSenders, pullDeliveries } from '../src/prototype/pullDeliveries.ts';
+import { command } from '../src/prototype/setup.ts';
 import { testApp, testServer } from './helpers.ts';
 
 type Server = Awaited<ReturnType<typeof testServer>>;
+
+describe('the commands Fond tells someone to type', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('are short, and name another port or database only when there is one', () => {
+    vi.stubEnv('FOND_PROTOTYPE_PORT', undefined);
+    vi.stubEnv('FOND_PROTOTYPE_DATABASE', undefined);
+    expect(command('prototype:pull --watch')).toBe('pnpm prototype:pull --watch');
+    vi.stubEnv('FOND_PROTOTYPE_PORT', '8811');
+    vi.stubEnv('FOND_PROTOTYPE_DATABASE', 'fond_other');
+    expect(command('prototype:app')).toBe('FOND_PROTOTYPE_PORT=8811 FOND_PROTOTYPE_DATABASE=fond_other pnpm prototype:app');
+  });
+});
 
 describe('the demo saves', () => {
   let t: Server;

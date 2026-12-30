@@ -14,6 +14,12 @@ export const DEFAULT_PORT = 8801;
 export const port = Number(env.optional('FOND_PROTOTYPE_PORT') ?? DEFAULT_PORT);
 export const address = `http://localhost:${port}`;
 
+/** "pnpm prototype:app", with the port and the database in front when they aren't the usual ones, so that it works when pasted. */
+export function command(name: 'prototype' | `prototype:${'app' | 'pull --watch'}`): string {
+  const own = ['FOND_PROTOTYPE_PORT', 'FOND_PROTOTYPE_DATABASE'].flatMap((key) => { const value = env.optional(key); return value ? [`${key}=${value}`] : []; });
+  return [...own, 'pnpm', name].join(' ');
+}
+
 /** Something the user can fix. Its message is all they see. */
 export class Stop extends Error {}
 

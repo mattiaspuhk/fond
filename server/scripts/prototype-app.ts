@@ -5,7 +5,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { address, DEFAULT_PORT, port, run, serverFolder, Stop } from '../src/prototype/setup.ts';
+import { address, command, DEFAULT_PORT, port, run, serverFolder, Stop } from '../src/prototype/setup.ts';
 
 interface Device { udid: string; name: string; state: string; isAvailable: boolean }
 
@@ -14,11 +14,13 @@ const built = join(ios, 'DerivedData');
 
 await run(async () => {
   if (spawnSync('xcodebuild', ['-version'], { stdio: 'ignore' }).status !== 0) throw new Stop('Xcode is missing. Install it from the App Store, open it once, and run this again.');
-  if (!(await fetch(`${address}/health`).catch(() => null))?.ok) console.log('Fond isn\'t running yet. Start it in another window with: pnpm prototype');
+  if (!(await fetch(`${address}/health`).catch(() => null))?.ok) console.log(`Fond isn't running yet. Start it in another window with: ${command('prototype')}`);
 
   const { udid, name, state } = pickSimulator();
   console.log(`Building the app for ${name}. The first time takes a few minutes...`);
-  must('xcodebuild', ['build', '-project', join(ios, 'Fond.xcodeproj'), '-scheme', 'Fond', '-configuration', 'Debug', '-destination', `platform=iOS Simulator,id=${udid}`, '-derivedDataPath', built, '-skipPackagePluginValidation', '-quiet'], 'The app didn\'t build. The lines above say why.');
+  // What it prints is only of use when it fails: Xcode also writes lines about itself that look like something is wrong.
+  const build = spawnSync('xcodebuild', ['build', '-project', join(ios, 'Fond.xcodeproj'), '-scheme', 'Fond', '-configuration', 'Debug', '-destination', `platform=iOS Simulator,id=${udid}`, '-derivedDataPath', built, '-skipPackagePluginValidation', '-quiet'], { encoding: 'utf8', maxBuffer: 100_000_000 });
+  if (build.status !== 0) throw new Stop(`${build.stdout}${build.stderr}\nThe app didn't build. The lines above say why.`);
 
   const app = join(built, 'Build', 'Products', 'Debug-iphonesimulator', 'Fond.app');
   const id = spawnSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', join(app, 'Info.plist')], { encoding: 'utf8' }).stdout.trim();

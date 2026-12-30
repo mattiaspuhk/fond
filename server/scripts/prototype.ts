@@ -23,7 +23,7 @@ import { env, loadLimits } from '../src/lib/config.ts';
 import { policyFetch } from '../src/lib/fetchPolicy.ts';
 import { signBody } from '../src/meta/signature.ts';
 import { addDemoPerson, demoDelivery, missingDemoSaves } from '../src/prototype/demoSaves.ts';
-import { address, createDatabase, DEFAULT_PORT, port, prototypeDatabase, run, senderFile, serverFolder, startPostgres, Stop, stopPostgres, yourSender } from '../src/prototype/setup.ts';
+import { address, command, createDatabase, port, prototypeDatabase, run, senderFile, serverFolder, startPostgres, Stop, stopPostgres, yourSender } from '../src/prototype/setup.ts';
 import { missingModels } from '../src/video/models.ts';
 
 const database = prototypeDatabase();
@@ -60,14 +60,13 @@ await run(async () => {
   } finally {
     await close();
   }
-  const app = port === DEFAULT_PORT ? 'pnpm prototype:app' : `FOND_PROTOTYPE_PORT=${port} pnpm prototype:app`;
   if (!isStopping) console.log(`
 Fond is running on this Mac. Leave this window open, and use a second one in the same folder:
 
-  To see it:                    ${app}
+  To see it:                    ${command('prototype:app')}
                                 Then tap "Use Fond on this Mac" in the app.
-  To bring in your own saves:   pnpm prototype:pull --watch
-                                Then save a reel on Instagram, and pull down on the board to see it.
+  To bring in your own saves:   ${command('prototype:pull --watch')}
+                                Then save a reel on Instagram. It shows up on the board by itself, about a minute later.
   To let your agent read them:  Settings > Connect your agent, in the app. Your agent opens a page that asks which saves.
   To stop:                      Ctrl-C here
 
