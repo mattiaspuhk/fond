@@ -43,6 +43,11 @@ export async function setMapsApp(db: Db, userId: string, mapsApp: MapsApp): Prom
   return user!;
 }
 
+export async function mapsAppOf(db: Db, userId: string): Promise<MapsApp> {
+  const [user] = await db.select({ mapsApp: users.mapsApp }).from(users).where(eq(users.id, userId));
+  return user!.mapsApp;
+}
+
 export async function countSaves(db: Db, userId: string): Promise<number> {
   const [row] = await db.select({ n: count() }).from(saves).where(and(eq(saves.userId, userId), isNull(saves.deletedAt)));
   return row!.n;

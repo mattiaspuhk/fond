@@ -2,7 +2,7 @@ import { inspect } from 'node:util';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { claimLink, newLinkCode, signedInUser, signIn } from '../src/accounts/accounts.ts';
+import { claimLink, newLinkCode, setMapsApp, signedInUser, signIn } from '../src/accounts/accounts.ts';
 import { createApiToken, listApiTokens, revokeApiToken } from '../src/accounts/apiTokens.ts';
 import type { Db } from '../src/db/client.ts';
 import { apiTokens, extractions, placeCorrections, posts, saves, users } from '../src/db/schema.ts';
@@ -156,7 +156,7 @@ describe('search_saves', () => {
     const { results, next_cursor, text } = await ask('search_saves', { query: 'bao' });
     expect(results).toEqual([{
       id, title: 'Bao', category: 'food_place', summary: 'Buns', author: 'fake.creator', platform: 'instagram', tags: ['bao'], saved_at: '2026-12-16T23:59:00.000Z', done: false, state: 'read',
-      places: [{ name: 'Bao', source: 'creator', is_guess: false, user_said: null, area: stated('Soho'), city: guessed('London'), country: null, maps_url: 'https://maps.apple.com/?q=Bao%2C+Soho%2C+London', maps_url_is_exact: false }],
+      places: [{ name: 'Bao', source: 'creator', is_guess: false, user_said: null, area: stated('Soho'), city: guessed('London'), country: null, maps_url: 'https://maps.apple.com/?q=Bao%2C%20Soho%2C%20London', maps_url_is_exact: false }],
     }]);
     expect(next_cursor).toBeNull();
     for (const hidden of ['FAKE caption', 'FAKE maybe', 'FAKE words', 'signature']) expect(text).not.toContain(hidden);
@@ -234,7 +234,7 @@ describe("the user's own word", () => {
 
   it('a guess is a guess until they say it is right', async () => {
     const id = await add('Dinner', { places: [casa] });
-    expect(await only(id)).toMatchObject({ source: 'estimated', is_guess: true, user_said: null, maps_url: 'https://maps.apple.com/?q=Casa+Lume%2C+Porto' });
+    expect(await only(id)).toMatchObject({ source: 'estimated', is_guess: true, user_said: null, maps_url: 'https://maps.apple.com/?q=Casa%20Lume%2C%20Porto' });
     await t.db.update(saves).set({ confirmedPlace: 'Casa Lume' });
     expect(await only(id)).toMatchObject({ source: 'estimated', is_guess: false, user_said: 'confirmed' });
   });
@@ -250,6 +250,30 @@ describe("the user's own word", () => {
     const id = await add('Dinner', { places: [casa] });
     await t.db.insert(placeCorrections).values({ saveId: id, foundName: 'Casa Lume', city: 'Lisbon' });
     expect(await only(id)).toMatchObject({ name: 'Casa Lume', is_guess: true, user_said: 'corrected', city: { value: 'Lisbon', source: 'user' } });
+  });
+
+  it('links go to the maps app they chose, and only Apple Maps can open the exact place', async () => {
+    const picked = await add('Picked', { places: [casa] }), found = await add('Found', { places: [place('Bao', 'London', { area_hint: stated('Soho') })] });
+    await t.db.insert(placeCorrections).values({ saveId: picked, foundName: 'Casa Lume', name: 'Casa Lume', city: 'Porto', applePlaceId: 'IFAKE' });
+    await setMapsApp(db, await person('FAKE_BOB'), 'google');
+    const links = async () => {
+      const everywhere = [[await only(picked), await only(found)], (await ask('search_saves')).results.map((s: any) => s.places[0]), (await ask('list_places')).places.reverse()];
+      const [first, ...others] = everywhere.map((places) => places.map((p: any) => [p.maps_url, p.maps_url_is_exact]));
+      for (const other of others) expect(other).toEqual(first);
+      return first;
+    };
+    expect(await links()).toEqual([['https://maps.apple.com/place?place-id=IFAKE', true], ['https://maps.apple.com/?q=Bao%2C%20Soho%2C%20London', false]]);
+    await setMapsApp(db, me, 'google');
+    const google = 'https://www.google.com/maps/search/?api=1&query=';
+    expect(await links()).toEqual([[`${google}Casa%20Lume%2C%20Porto`, false], [`${google}Bao%2C%20Soho%2C%20London`, false]]);
+  });
+
+  it('two places of the same name in one post are not put right until they say so', async () => {
+    const id = await add('Two', { places: [place('Lumo', 'Berlin'), place('Lumo', 'Hamburg')] });
+    const said = async () => (await ask('get_save', { id })).places.map((p: any) => p.user_said);
+    expect(await said()).toEqual([null, null]);
+    await t.db.insert(placeCorrections).values({ saveId: id, foundName: 'Lumo, Berlin', name: 'Lumo', city: 'Berlin', applePlaceId: 'IFAKE' });
+    expect(await said()).toEqual(['corrected', null]);
   });
 });
 
