@@ -1,5 +1,5 @@
 /** The schema.org data that sites put in their pages for search engines, and the recipe in it. Read as data: nothing in a page is run. */
-import { parseForJsonb } from '../lib/json.ts';
+import { isTooDeep, parseForJsonb } from '../lib/json.ts';
 
 /** A recipe as its page gives it, in the page's own words. */
 export interface PageRecipe {
@@ -18,55 +18,77 @@ export interface PageRecipe {
 
 const MAX_LINES = 100;
 const MAX_LINE = 500;
+/** Of a line as the page has it, with its tags and codes. */
+const MAX_RAW = 20 * MAX_LINE;
+/** Of the authors, and of the publishers. Each can point at something large. */
+const MAX_PEOPLE = 10;
+const MAX_NAMES = 5;
+const MAX_LINKS = 50;
+/** Longer than any real tag. Keeps a page full of unclosed ones from taking minutes. */
+export const MAX_TAG = 5000;
 
 export type Node = Record<string, unknown>;
 
-/** Every recipe on the page that has a name and ingredients. */
-export function recipesIn(html: string): PageRecipe[] {
-  const found: PageRecipe[] = [];
+/** The first recipe on the page that has a name and ingredients. */
+export function recipeIn(html: string): PageRecipe | null {
   for (const nodes of dataIn(html)) {
-    const byId = new Map(nodes.flatMap((n) => (typeof n['@id'] === 'string' && Object.keys(n).length > 1 ? [[n['@id'], n] as const] : [])));
     for (const node of nodes) {
       if (!typesOf(node).includes('Recipe')) continue;
-      const people = [...list(node.author), ...list(node.publisher)].map((p) => (isNode(p) && typeof p['@id'] === 'string' ? { ...byId.get(p['@id']), ...p } : p));
-      const recipe: PageRecipe = {
-        name: lines(node.name)[0] ?? '',
-        by: people.flatMap((p) => (isNode(p) ? lines(p.name) : lines(p))),
-        links: people.flatMap((p) => (isNode(p) ? [...lines(p.sameAs), ...lines(p.url)] : [])),
-        servings: lines(node.recipeYield), totalMinutes: minutes(node.totalTime),
-        ingredients: lines(node.recipeIngredient ?? node.ingredients), steps: stepsIn(node.recipeInstructions), image: imageOf(node),
+      const [name] = lines(node.name, 1);
+      const ingredients = lines(node.recipeIngredient ?? node.ingredients);
+      if (!name || !ingredients.length) continue;
+      const people = peopleOf(node, nodes);
+      return {
+        name, by: people.flatMap((p) => lines(isNode(p) ? p.name : p, MAX_NAMES)).slice(0, MAX_NAMES),
+        links: people.flatMap((p) => (isNode(p) ? [...lines(p.sameAs, MAX_LINKS), ...lines(p.url, MAX_LINKS)] : [])).slice(0, MAX_LINKS),
+        servings: lines(node.recipeYield, MAX_NAMES), totalMinutes: minutes(node.totalTime), ingredients, steps: stepsIn(node.recipeInstructions), image: imageOf(node),
       };
-      if (recipe.name && recipe.ingredients.length) found.push(recipe);
     }
   }
-  return found;
+  return null;
+}
+
+/** Its authors and publishers. Some are told elsewhere on the page, and only pointed at from here. */
+function peopleOf(recipe: Node, nodes: Node[]): unknown[] {
+  const idOf = (p: unknown) => (isNode(p) && typeof p['@id'] === 'string' ? p['@id'] : '');
+  const people = [recipe.author, recipe.publisher].flatMap((p) => list(p).slice(0, MAX_PEOPLE));
+  const wanted = new Set(people.map(idOf).filter(Boolean));
+  const told = new Map<string, Node>();
+  const both = (a: Node, b: Node | undefined): Node => ({ name: a.name ?? b?.name, sameAs: a.sameAs ?? b?.sameAs, url: a.url ?? b?.url });
+  for (const node of nodes) if (wanted.has(idOf(node))) told.set(idOf(node), both(node, told.get(idOf(node))));
+  return people.map((p) => (isNode(p) ? both(p, told.get(idOf(p))) : p));
 }
 
 /** The objects in each of the page's data scripts. */
 export const dataIn = (html: string): Node[][] => scriptsIn(html).map((json) => nodesIn(parsed(json)));
 
 /** "Recipe", also when it's written as an address. */
-export const typesOf = (node: Node): string[] => list(node['@type']).map((t) => String(t).replace(/^https?:\/\/schema\.org\//, ''));
+export const typesOf = (node: Node): string[] => list(node['@type']).flatMap((t) => (typeof t === 'string' ? t.replace(/^https?:\/\/schema\.org\//, '') : []));
 
 export const imageOf = ({ image }: Node): string | null => {
   const [first] = list(image);
-  return lines(isNode(first) ? (first.url ?? first.contentUrl) : first)[0] ?? null;
+  return lines(isNode(first) ? (first.url ?? first.contentUrl) : first, 1)[0] ?? null;
 };
 
 /** The text of each data script. By hand, because a page full of unclosed tags would keep a regular expression busy for minutes. */
 function scriptsIn(html: string): string[] {
-  const lower = html.toLowerCase();
+  const lower = lowerCase(html);
   const found: string[] = [];
   for (let at = lower.indexOf('<script'); at !== -1; ) {
-    const [start, end] = [lower.indexOf('>', at) + 1, lower.indexOf('</script', at)];
-    if (!start || end === -1) break;
-    if (start <= end && /\btype\s*=\s*["']?application\/ld\+json\b/.test(lower.slice(at, start))) found.push(html.slice(start, end));
+    const end = lower.indexOf('</script', at);
+    if (end === -1) break;
+    const tag = lower.slice(at, Math.min(end, at + MAX_TAG)).split('>', 1)[0]!;
+    if (at + tag.length < end && /\btype\s*=\s*["']?application\/ld\+json\b/.test(tag)) found.push(html.slice(at + tag.length + 1, end));
     at = lower.indexOf('<script', end);
   }
   return found;
 }
 
+/** Only A to Z, so that every letter stays in its place: the İ of İstanbul gets longer in lower case. */
+export const lowerCase = (html: string): string => html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+
 function parsed(json: string): unknown {
+  if (isTooDeep(json)) return null;
   try {
     return parseForJsonb(json.trim().replace(/^<!--|-->$/g, '').replace(/[\u0000-\u001f]/g, ' ')); // line breaks inside strings are common, and not allowed
   } catch {
@@ -84,18 +106,26 @@ function nodesIn(value: unknown, depth = 0): Node[] {
   return isNode(value) ? [value, ...Object.values(value).flatMap((v) => (typeof v === 'object' ? nodesIn(v, depth + 1) : []))] : [];
 }
 
-/** Plain lines of text, without tags and codes such as &amp;. */
-export const lines = (value: unknown): string[] =>
-  list(value).filter((v) => typeof v === 'string' || typeof v === 'number').map((v) => plain(String(v)).slice(0, MAX_LINE)).filter(Boolean).slice(0, MAX_LINES);
+/** Plain lines of text, without tags and codes such as &amp;. At most this many. */
+export function lines(value: unknown, most = MAX_LINES): string[] {
+  const found: string[] = [];
+  for (const v of list(value)) {
+    if (found.length === most) break;
+    const line = typeof v === 'string' || typeof v === 'number' ? plain(String(v).slice(0, MAX_RAW)).slice(0, MAX_LINE).toWellFormed() : '';
+    if (line) found.push(line);
+  }
+  return found;
+}
 
 /** Text, a list of texts, or steps that can be grouped in sections. */
 function stepsIn(value: unknown, depth = 0): string[] {
-  if (depth > 4) return [];
-  return list(value).flatMap((v) => {
-    if (typeof v === 'string') return v.replace(/<\/(?:p|li)>|<br\s*\/?>/gi, '\n').split('\n').flatMap((line) => lines(line));
-    if (!isNode(v)) return [];
-    return v.itemListElement ? stepsIn(v.itemListElement, depth + 1) : lines(v.text ?? v.name);
-  }).slice(0, MAX_LINES);
+  const found: string[] = [];
+  for (const v of depth > 4 ? [] : list(value)) {
+    if (found.length >= MAX_LINES) break;
+    if (typeof v === 'string') found.push(...lines(v.replace(/<\/(?:p|li)>|<br\s*\/?>/gi, '\n').split('\n')));
+    else if (isNode(v)) found.push(...(v.itemListElement ? stepsIn(v.itemListElement, depth + 1) : lines(v.text ?? v.name)));
+  }
+  return found.slice(0, MAX_LINES);
 }
 
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', deg: '°', frac12: '½', frac14: '¼', frac34: '¾', ndash: '–', mdash: '—', rsquo: '’', lsquo: '‘', eacute: 'é', egrave: 'è', ntilde: 'ñ', ccedil: 'ç', ouml: 'ö', uuml: 'ü', auml: 'ä' };
@@ -105,7 +135,7 @@ export function plain(text: string): string {
     const code = hex ? parseInt(hex, 16) : Number(decimal);
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code).toWellFormed() : ' ';
   });
-  return decoded(decoded(text)).replace(/<[^<>]*>/g, ' ').replace(/\s+/g, ' ').trim(); // twice: &amp;frac12; is common
+  return decoded(decoded(text)).replace(/<[^<>]*>/g, ' ').replace(/[\s\0]+/g, ' ').trim(); // twice: &amp;frac12; is common. Postgres takes no \0
 }
 
 /** "PT1H15M" is 75. */

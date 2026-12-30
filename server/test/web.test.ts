@@ -2,8 +2,9 @@
 import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { NoPage, pageFetcher, type Get } from '../src/web/fetchPage.ts';
-import { recipesIn } from '../src/web/recipeData.ts';
+import { htmlFetcher, NoPage, type Get } from '../src/web/fetchPage.ts';
+import { asText } from '../src/pipeline/recipePage.ts';
+import { recipeIn } from '../src/web/recipeData.ts';
 import { isAllowed } from '../src/web/robots.ts';
 
 type Reply = { status?: number; headers?: Record<string, string>; body?: string | Buffer | Readable };
@@ -15,7 +16,7 @@ function site(pages: Record<string, Reply>) {
     const { status = 200, headers: more = {}, body = '' } = pages[url] ?? { status: 404 };
     return { status, headers: { 'content-type': 'text/html; charset=utf-8', ...more }, body: body instanceof Readable ? body : Readable.from([Buffer.from(body)]) };
   };
-  return { asked, read: (url: string, signal = new AbortController().signal) => pageFetcher(get)(url, signal) };
+  return { asked, read: (url: string, signal = new AbortController().signal) => htmlFetcher(get)(url, signal) };
 }
 const PAGE = 'https://fakekitchen.com/orzo';
 const ROBOTS = 'https://fakekitchen.com/robots.txt';
@@ -41,7 +42,7 @@ describe('reading a page', () => {
     const to = (location: string) => site({ [PAGE]: { status: 301, headers: { location } }, 'https://new.com/orzo': { body: 'moved' }, 'https://strict.com/robots.txt': { body: 'User-agent: *\nDisallow: /' } });
     expect(await to('https://new.com/orzo').read(PAGE)).toEqual({ url: 'https://new.com/orzo', html: 'moved' });
     expect((await to('http://new.com/orzo').read(PAGE)).url).toBe('https://new.com/orzo'); // never without https
-    for (const [where, reason] of [['https://127.0.0.1/', 'not a public address'], ['https://www.instagram.com/x', 'blocked domain'], ['https://strict.com/', 'robots.txt says no'], [PAGE, 'redirects too often']] as const) {
+    for (const [where, reason] of [['https://127.0.0.1/', 'not a public address'], ['https://www.instagram.com/x', 'blocked domain'], ['https://strict.com/', 'robots.txt says no'], [PAGE, 'redirects too often'], [`https://new.com/${'x'.repeat(5000)}`, 'its address is too long']] as const) {
       const { asked, read } = to(where);
       expect(await why(read(PAGE))).toBe(reason);
       if (where !== PAGE) expect(asked.map((a) => a.url)).not.toContain(where);
@@ -65,7 +66,7 @@ describe('reading a page', () => {
     expect(await why(site({ [PAGE]: { body: 'not gzip', headers: { 'content-encoding': 'gzip' } } }).read(PAGE))).toBe('Z_DATA_ERROR');
     const stopped = new AbortController();
     const get: Get = async () => { stopped.abort(new Error('stopped')); throw new Error('aborted'); };
-    await expect(pageFetcher(get)(PAGE, stopped.signal)).rejects.toThrow('stopped');
+    await expect(htmlFetcher(get)(PAGE, stopped.signal)).rejects.toThrow('stopped');
   });
 
   it('reads other character sets', async () => {
@@ -82,6 +83,8 @@ describe('robots.txt', () => {
     ['a star', 'User-agent: *\nDisallow: /*/print', '/orzo/print', false], ['an end', 'User-agent: *\nDisallow: /*.pdf$', '/a.pdf?x', true], ['an end that fits', 'User-agent: *\nDisallow: /*.pdf$', '/a.pdf', false],
     ['comments and odd line ends', 'User-agent: * # all\r\nDisallow: /a # no\r\n', '/a', false],
   ])('%s', (_what, robots, path, is) => expect(isAllowed(robots, path)).toBe(is));
+  it('a site with more rules than anyone needs is left alone', () => expect(isAllowed(`User-agent: *\n${'Disallow: /b\n'.repeat(5001)}`, '/a')).toBe(false));
+  it('the same name twice changes nothing', () => expect(isAllowed('User-agent: *\nUser-agent: *\nDisallow: /a\nAllow: /a/b', '/a/b')).toBe(true));
   it('a nasty pattern takes no time', () => expect(isAllowed(`User-agent: *\nDisallow: /${'*a'.repeat(5000)}b`, `/${'a'.repeat(9000)}`)).toBe(true));
 });
 
@@ -94,13 +97,24 @@ describe('the recipe data in a page', () => {
       ...recipe, '@type': ['Recipe', 'NewsArticle'], author: { '@id': '#me' }, recipeYield: ['4', '4 servings'], totalTime: 'PT1H15M',
       recipeInstructions: [{ '@type': 'HowToSection', itemListElement: [{ '@type': 'HowToStep', text: 'Boil.' }] }, { '@type': 'HowToStep', text: 'Eat.' }],
     }] };
-    expect(recipesIn(page(graph))).toEqual([{ name: 'Orzo', by: ['Fake Kitchen'], links: ['https://www.instagram.com/fakekitchen/'], servings: ['4', '4 servings'], totalMinutes: 75, ingredients: ['200g orzo'], steps: ['Boil.', 'Eat.'], image: null }]);
+    expect(recipeIn(page(graph))).toEqual({ name: 'Orzo', by: ['Fake Kitchen'], links: ['https://www.instagram.com/fakekitchen/'], servings: ['4', '4 servings'], totalMinutes: 75, ingredients: ['200g orzo'], steps: ['Boil.', 'Eat.'], image: null });
   });
   it('makes plain text of it', () => {
-    const [found] = recipesIn(page({ ...recipe, recipeIngredient: ['&frac12; cup&nbsp;milk', '1&amp;frac14; <b>cups</b> flour', 'cr&#232;me &#x1F35C;'], recipeInstructions: '<p>Boil.</p><p>Eat &amp; enjoy.</p>' }, "type='application/ld+json' class=x"));
+    const found = recipeIn(page({ ...recipe, recipeIngredient: ['&frac12; cup&nbsp;milk', '1&amp;frac14; <b>cups</b> flour', 'cr&#232;me &#x1F35C;'], recipeInstructions: '<p>Boil.</p><p>Eat &amp; enjoy.</p>' }, "type='application/ld+json' class=x"));
     expect(found).toMatchObject({ ingredients: ['½ cup milk', '1¼ cups flour', 'crème 🍜'], steps: ['Boil.', 'Eat & enjoy.'] });
   });
-  it.each([['no data', '<p>200g orzo</p>'], ['another kind', page({ '@type': 'Article', name: 'Orzo' })], ['broken data', page('{"@type":"Recipe",')], ['no ingredients', page({ '@type': 'Recipe', name: 'Orzo' })], ['an unclosed script', '<script type="application/ld+json">{}']])('%s is no recipe', (_what, html) => expect(recipesIn(html)).toEqual([]));
-  it('a line break inside a string is fine', () => expect(recipesIn(page('{"@type":"Recipe","name":"Or\nzo","recipeIngredient":["1 egg"]}'))[0]!.name).toBe('Or zo'));
-  it('a page made to be slow is not', () => expect(recipesIn('<script'.repeat(280_000))).toEqual([]));
+  it.each([['no data', '<p>200g orzo</p>'], ['another kind', page({ '@type': 'Article', name: 'Orzo' })], ['broken data', page('{"@type":"Recipe",')], ['no ingredients', page({ '@type': 'Recipe', name: 'Orzo' })], ['an unclosed script', '<script type="application/ld+json">{}']])('%s is no recipe', (_what, html) => expect(recipeIn(html)).toBeNull());
+  it('a line break inside a string is fine', () => expect(recipeIn(page('{"@type":"Recipe","name":"Or\nzo","recipeIngredient":["1 egg"]}'))!.name).toBe('Or zo'));
+  it('five of its authors are enough, wherever they are told, and a recipe as long as a book is cut', () => {
+    const graph = (n: number, line = 'x') => page({ '@graph': [{ '@id': '#a', name: Array(500).fill(line) }, { ...recipe, name: 'Orzo', author: Array(n).fill({ '@id': '#a' }), recipeIngredient: Array(100).fill('y'.repeat(500)) }] });
+    expect(recipeIn(graph(1000))!.by).toHaveLength(5);
+    expect(asText(recipeIn(graph(20, 'z'.repeat(500)))!).length).toBeLessThanOrEqual(20_000);
+  });
+  it('a publisher counts as well, and an author told in two parts is one', () => {
+    const graph = { '@graph': [{ '@id': '#a', url: 'https://a.example/' }, { ...recipe, author: { '@id': '#a', name: 'Ann' }, publisher: [{ name: 'FAKE site' }, 'Bob'] }] };
+    expect(recipeIn(page(graph))).toMatchObject({ by: ['Ann', 'FAKE site', 'Bob'], links: ['https://a.example/'] });
+  });
+  it('letters that get longer in lower case move nothing', () => expect(recipeIn(`<p>${'İ'.repeat(40)}</p>${page(recipe)}`)!.name).toBe('Orzo'));
+  it('a kind that is no text is no recipe', () => expect(recipeIn(page('{"@type":{"toString":1}}'))).toBeNull());
+  it('a page made to be slow is not', () => expect(recipeIn('<script'.repeat(280_000))).toBeNull());
 });

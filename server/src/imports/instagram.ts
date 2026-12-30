@@ -7,6 +7,7 @@
  * Labels are in the language of the account, so a link is known by its shape and never by its label. Anything else is
  * refused. The current layout also holds captions, which are not read: only the link, the creator's name and the date are.
  */
+import { isTooDeep } from '../lib/json.ts';
 import { identifyLink, type PostLink } from '../lib/postKeys.ts';
 
 export interface ExportedSave {
@@ -15,10 +16,20 @@ export interface ExportedSave {
   author: string | null;
 }
 
-/** collections: it's the list of collections, which doesn't say when a post was saved. */
-export type NotAnExport = 'unknown_file' | 'collections_file';
+export interface ReadExport { saves: ExportedSave[]; skipped: number }
 
-export function readExport(file: string): { saves: ExportedSave[]; skipped: number } | NotAnExport {
+/** collections: it's the list of collections, which doesn't say when a post was saved. */
+export type NotAnExport = 'unknown_file' | 'collections_file' | 'too_many_posts';
+
+/** More than anyone saves by hand. Saving and searching them takes everybody's time. */
+export const MAX_POSTS = 50_000;
+/** Longer than any link to a post, and more of them than one entry has. */
+const MAX_LINK = 2000;
+const MAX_FIELDS = 100;
+
+/** Call it through src/apart/apart.ts: the file can be anything. */
+export function readExport(file: string): ReadExport | NotAnExport {
+  if (isTooDeep(file)) return 'unknown_file';
   let json: unknown;
   try {
     json = JSON.parse(file.replace(/^\uFEFF/, ''));
@@ -28,6 +39,7 @@ export function readExport(file: string): { saves: ExportedSave[]; skipped: numb
   if (isObject(json) && (Array.isArray(json.saved_saved_collections) || Array.isArray(json.saved_collections))) return 'collections_file';
   const [entries, read] = isObject(json) ? [json.saved_saved_media, olderEntry] : [json, currentEntry];
   if (!Array.isArray(entries)) return 'unknown_file';
+  if (entries.length > MAX_POSTS) return 'too_many_posts';
   if (read === currentEntry && entries.some(isCollection)) return 'collections_file';
 
   const found = entries.map((entry) => (isObject(entry) ? read(entry) : null));
@@ -47,15 +59,16 @@ type Entry = Record<string, unknown>;
 type Found = { key: string; save: ExportedSave } | 'not_a_post' | null;
 
 function olderEntry({ title, string_map_data: map, string_list_data: list }: Entry): Found {
-  const values = isObject(map) ? Object.values(map) : Array.isArray(list) ? list : null;
+  const values = (isObject(map) ? Object.values(map) : Array.isArray(list) ? list : null)?.slice(0, MAX_FIELDS);
   if (!values?.every(isObject)) return null;
   const [linked] = (values as Entry[]).filter((v) => typeof v.href === 'string');
   if (!linked) return null;
   return found(linked.href, linked.timestamp ?? (values as Entry[]).find((v) => v.timestamp !== undefined)?.timestamp, title);
 }
 
-function currentEntry({ timestamp, label_values: fields }: Entry): Found {
-  if (!Array.isArray(fields) || !fields.every(isObject) || timestamp === undefined) return null;
+function currentEntry({ timestamp, label_values: all }: Entry): Found {
+  const fields = Array.isArray(all) ? all.slice(0, MAX_FIELDS) : null;
+  if (!fields?.every(isObject) || timestamp === undefined) return null;
   const links = fields.flatMap((f) => [f.href, f.value]).filter((v) => typeof v === 'string' && /^https?:\/\//.test(v));
   const post = links.find((v) => postAt(v)) ?? links[0];
   return post === undefined ? 'not_a_post' : found(post, timestamp, ownerIn(fields));
@@ -86,7 +99,7 @@ function found(link: unknown, timestamp: unknown, author: unknown): Found {
 }
 
 function postAt(link: unknown): PostLink | null {
-  const post = typeof link === 'string' ? identifyLink(link) : null;
+  const post = typeof link === 'string' && link.length <= MAX_LINK && /^https?:\/\/[^/]*instagr/i.test(link) ? identifyLink(link) : null;
   return post?.platform === 'instagram' && post.shortcode && post.shortcode.length <= 100 ? post : null;
 }
 

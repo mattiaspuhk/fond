@@ -1,0 +1,70 @@
+/** Files made by someone who wants Fond to stand still or fall over: each reader has to be done with each of them quickly, in little memory. */
+import { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { readExportApart, readPageApart, TooMuchToRead } from '../src/apart/apart.ts';
+import { cleanUrl } from '../src/lib/postKeys.ts';
+import { isTooDeep } from '../src/lib/json.ts';
+import { linksIn } from '../src/pipeline/recipePage.ts';
+import { containsWords } from '../src/pipeline/evidence.ts';
+import { findUrls } from '../src/tiktok/links.ts';
+import { runProgram } from '../src/video/program.ts';
+import { NoPage, pageFetcher, textOf } from '../src/web/fetchPage.ts';
+import { factsIn } from '../src/web/pageFacts.ts';
+import { bomb, exported, pages, robots } from './hostile/files.ts';
+
+const MEASURE = fileURLToPath(new URL('./hostile/measure.ts', import.meta.url));
+const signal = new AbortController().signal;
+/** Megabytes of memory, seconds of work, and letters in what comes out: all of a page goes to Claude or into the database. */
+const ROOM = { robots: { memory: 300, seconds: 2, letters: 10 }, pages: { memory: 300, seconds: 2, letters: 150_000 }, exported: { memory: 600, seconds: 5, letters: 1000 } };
+
+describe.concurrent.each([['robots', robots], ['pages', pages], ['exported', exported]] as const)('%s', (kind, files) => {
+  it.each(Object.keys(files))('%s', { timeout: 60_000 }, async (name) => {
+    const { memory, seconds, letters } = ROOM[kind];
+    const args = [`--max-old-space-size=${memory}`, '--experimental-strip-types', '--no-warnings=ExperimentalWarning', MEASURE, kind, name];
+    const took = String(await runProgram(process.execPath, args, { signal, timeoutMs: 30_000 })).trim().split('\n').map((line) => JSON.parse(line) as { reader: string; seconds: number; letters: number });
+    expect(took.length).toBeGreaterThan(0);
+    expect(took.filter((t) => t.seconds > seconds || t.letters > letters)).toEqual([]);
+  });
+});
+
+describe('words made to be slow', () => {
+  it.each<[string, () => unknown]>([
+    ['a link with many parts to take out', () => cleanUrl(`https://example.com/?${'utm_a&'.repeat(300_000)}`)],
+    ['a link full of brackets', () => findUrls(`https://example.com/${')'.repeat(5000)}`)], ['links in a caption', () => [linksIn('a.'.repeat(5000)), linksIn('https://'.repeat(1000)), linksIn(`https://a.co/${'.'.repeat(5000)}x`)]],
+    ['a word inside one long word', () => containsWords('a'.repeat(20_000), 'a')],
+  ])('%s', (_what, run) => {
+    const started = Date.now();
+    run();
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+  it('a small file that unpacks to a huge one is dropped on the way', async () => {
+    await expect(textOf({ status: 200, headers: { 'content-encoding': 'gzip' }, body: Readable.from([bomb()]) }, 2 * 1024 * 1024)).rejects.toThrow('too big');
+  });
+  it('lists in lists are counted, and brackets in a text are not', () => {
+    expect(isTooDeep('['.repeat(201))).toBe(true);
+    expect(isTooDeep(JSON.stringify([`${'['.repeat(500)}"\\${'{'.repeat(500)}`, ...Array.from({ length: 500 }, () => [{}])]))).toBe(false);
+  });
+});
+
+describe('a process of its own', () => {
+  const page = '<title>FAKE İstanbul</title><script type="application/ld+json">{"@type":"Recipe","name":"Orzo\u2028é","recipeIngredient":["1 egg"]}</script>';
+  it('reads a page and an export as we would here', async () => {
+    const facts = await readPageApart(page, 'https://example.com/a', signal);
+    expect(facts).toEqual(factsIn(page, 'https://example.com/a'));
+    expect(facts).toMatchObject({ head: { title: 'FAKE İstanbul' }, recipe: { name: 'Orzo é' } });
+    expect(await readExportApart('{"saved_saved_collections":[]}')).toBe('collections_file');
+  });
+  it.each([['time', { timeoutMs: 20, memoryMb: 256 }], ['memory', { timeoutMs: 20_000, memoryMb: 16 }]])('that runs out of %s is only a page that cannot be read', async (_what, room) => {
+    const big = pages['as many objects as fit']!();
+    await expect(readPageApart(big, 'https://example.com/', signal, room)).rejects.toThrow(TooMuchToRead);
+    const fetchPage = pageFetcher(async (url) => ({ status: url.endsWith('robots.txt') ? 404 : 200, headers: { 'content-type': 'text/html' }, body: Readable.from([Buffer.from(big)]) }), (html, url, s) => readPageApart(html, url, s, room));
+    await expect(fetchPage('https://example.com/', signal)).rejects.toThrow(NoPage);
+  });
+  it('stops with its job', async () => {
+    const stopped = new AbortController();
+    const reading = readPageApart(pages['as many objects as fit']!(), 'https://example.com/', stopped.signal);
+    stopped.abort();
+    await expect(reading).rejects.toThrow('cancelled');
+  });
+});

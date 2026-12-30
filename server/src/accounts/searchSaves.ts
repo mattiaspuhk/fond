@@ -1,15 +1,19 @@
 /**
  * Finding saves again: by words, category and city, and what there is to pick from before anything is typed.
- * It reads all of one person's saves each time and compares them here. That's at most a few thousand short rows, and
- * it lets accents and languages without spaces work the same way as in evidence.ts.
+ * It reads one person's saves each time and compares them here. That's at most a few thousand short rows, and it lets
+ * accents and languages without spaces work the same way as in evidence.ts. Old saves with only a link can be many
+ * times more, so Postgres leaves out those that can't match. While we compare, nobody else gets an answer.
  */
-import { and, eq, not } from 'drizzle-orm';
+import { and, eq, not, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { saves } from '../db/schema.ts';
+import { posts, saves } from '../db/schema.ts';
 import { CATEGORIES, CATEGORY_LABELS, type Category } from '../lib/categories.ts';
 import { cityNames, isInCity, usualCity } from '../lib/cities.ts';
 import { NO_EDGES, normalise } from '../pipeline/evidence.ts';
 import { isLoose, isLooseLink, listed, pageOf, saveRows, type ListedSave, type SaveRow, type SavesPage } from './savesList.ts';
+
+/** The newest of those that can match. Comparing this many takes a tenth of a second. */
+export const MOST_COMPARED = 20_000;
 
 export interface Search {
   /** Every word has to be in the save, at the start of a word: "nood lon" finds noodles in London. */
@@ -37,7 +41,13 @@ export interface FoundSave { row: SaveRow; save: ListedSave }
 export async function findSaves(db: Db, userId: string, { words = '', category, city, tag, done, links, after }: Search): Promise<FoundSave[]> {
   const wanted = wordsIn(words);
   if (!wanted.length && words.trim()) return []; // only punctuation or emoji
-  const all = (await saveRows(db, eq(saves.userId, userId))).map((row) => {
+  // The save to go on after is always read, also when it has been changed since.
+  const last = after ? sql`${saves.id}::text = ${after}` : undefined; // an agent can send anything
+  const looseToo = wanted.length ? or(not(isLoose), mayHold(wanted), last) : undefined;
+  const mayMatch = links || (wanted.length && !category) ? looseToo : or(not(isLoose), last);
+  // Without words they are in the order of their dates, so what comes before it isn't read at all.
+  const further = after && !wanted.length ? sql`(${saves.savedAt}, ${saves.id}) <= (select s.saved_at, s.id from ${saves} s where s.id::text = ${after} and s.user_id = ${userId})` : undefined;
+  const all = (await saveRows(db, and(eq(saves.userId, userId), mayMatch, further)).limit(MOST_COMPARED)).map((row) => {
     const save = listed(row);
     const name = wordsIn([save.title?.value, ...save.places.map((p) => p.name)].join(' '));
     return { row, save, name, inName: holds(name, wanted) };
@@ -98,10 +108,16 @@ const otherWords = (row: SaveRow, save: ListedSave): string[] => wordsIn([
   ...(save.recipe?.ingredients.map((i) => i.name) ?? []), save.note, row.found?.summary, ...(row.found?.tags ?? []),
 ].join(' '));
 
+/** Whether an old save's author or note can hold these words. A note in other letters than plain ones is always compared here. */
+const mayHold = (wanted: string[]): SQL => sql`(${saves.note} ~ '[^ -&(-~]' or ${and(...wanted.slice(0, 5).map((want) =>
+  sql`lower(concat_ws(' ', ${posts.authorHandle}, ${saves.authorHandle}, ${saves.note})) like ${`%${startOf(want)}%`}`))})`;
+
 const wordsIn = (text: string): string[] => normalise(text).replaceAll("'", '').match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
 
+/** "viewpoints" also finds "viewpoint". The other way round works anyway. */
+const startOf = (want: string): string => (/^[a-z]{4,}s$/.test(want) ? want.slice(0, -1) : want);
+
 const holds = (words: string[], wanted: string[]): boolean => wanted.every((want) => {
-  // "viewpoints" also finds "viewpoint". The other way round works anyway.
-  const starts = /^[a-z]{4,}s$/.test(want) ? want.slice(0, -1) : want;
+  const starts = startOf(want);
   return words.some((word) => word.startsWith(starts) || (NO_EDGES.test(want) && word.includes(want)));
 });

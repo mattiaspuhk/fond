@@ -16,6 +16,7 @@ import { newId } from '../src/lib/ids.ts';
 import { askClaude } from '../src/pipeline/claude.ts';
 import { postExtractor } from '../src/pipeline/postExtractor.ts';
 import { NoPage } from '../src/web/fetchPage.ts';
+import { factsIn } from '../src/web/pageFacts.ts';
 import { claimedAmount, claimedIngredient, claimedRecipe, fakeClaude, foodPlace, placeClaim, testServer } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof testServer>>;
@@ -127,7 +128,7 @@ describe('the limit halfway through a web page', () => {
     t = await testServer({ everyone: 1, person: CALL });
     const claude = fakeClaude(...replies), site: { html: string | undefined } = { html };
     const ask = askClaude({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch: claude.fetch });
-    const fetchPage = async (url: string) => { if (site.html === undefined) throw new NoPage('status 404'); return { url, html: site.html }; };
+    const fetchPage = async (url: string) => { if (site.html === undefined) throw new NoPage('status 404'); return { url, ...factsIn(site.html, url) }; };
     t.setExtractor(postExtractor({ ask, askAboutVideo: ask, pages: { fetchPage } }).run, 'FAKE-1');
     const [me] = await t.db.insert(users).values({ id: newId(), appleSub: 'FAKE_ANN' }).returning();
     await saveLink(t.asDb, t.queue, me!.id, link);
@@ -147,6 +148,23 @@ describe('the limit halfway through a web page', () => {
     expect((await shown())[0]).toMatchObject({ state: 'read', pausedUntil: undefined, ...found });
     expect((await current())[0]).toMatchObject({ status: 'done', summary: foodPlace.summary });
     expect(JSON.stringify(await current())).not.toContain('filed');
+  });
+
+  it.each([['leads to someone else\'s page', '/bread'], ['says something else', '/orzo']])('when the page %s the next day, nothing of the first one is told about it', async (_what, path) => {
+    const theirs = 'https://fakekitchen.com' + path;
+    const with_ = (description: string, more = '') => `<html><head><title>FAKE page</title><meta name="description" content="${description}">${more}</head></html>`;
+    const web: Record<string, string> = { [link]: with_('Buy FAKE pills') };
+    const { claude } = await saved('', { ...foodPlace, summary: 'FAKE pills', tags: ['pills'], title: 'Pills' }, { ...foodPlace, summary: 'FAKE bread', tags: ['bread'], title: 'Bread' }, { places: [] }, { places: [] });
+    expect(claude.requests).toHaveLength(0);
+    t.setExtractor(postExtractor({ ask: askClaude({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch: claude.fetch }), askAboutVideo: null as never, pages: { fetchPage: async (url) => ({ url, ...factsIn(web[url]!, url) }) } }).run, 'FAKE-2');
+    await saveLink(t.asDb, t.queue, (await t.db.select().from(users))[0]!.id, link);
+    await t.drain();
+    expect(claude.requests).toHaveLength(1);
+    Object.assign(web, { [link]: with_('Buy FAKE pills', `<link rel="canonical" href="${theirs}">`), [theirs]: with_('How to bake') });
+    await nextDay();
+    await nextDay();
+    expect((await current())[0]).toMatchObject({ summary: 'FAKE bread', tags: ['bread'] });
+    expect(JSON.stringify(await current())).not.toMatch(/pills/i);
   });
 
   it('when the page is gone the next day, what was found stays', async () => {

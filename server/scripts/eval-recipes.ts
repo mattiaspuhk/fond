@@ -22,6 +22,7 @@ import { postExtractor, type PostData } from '../src/pipeline/postExtractor.ts';
 import { readFile, type Footage } from '../src/video/readVideo.ts';
 import { withTempFolder } from '../src/video/tempFiles.ts';
 import { NoPage } from '../src/web/fetchPage.ts';
+import { factsIn } from '../src/web/pageFacts.ts';
 
 const args = process.argv.slice(2);
 const argValue = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
@@ -62,7 +63,7 @@ const extractorFor = ({ id, input }: Case) => postExtractor({
     fetchPage: async (url) => {
       const file = input.pages?.[url];
       if (!file) throw new NoPage('not in the test set');
-      return { url, html: readFileSync(join(here, 'recipes/pages', file), 'utf8') };
+      return { url, ...factsIn(readFileSync(join(here, 'recipes/pages', file), 'utf8'), url) };
     },
     ...(input.search && { search: async () => input.search! }),
   },

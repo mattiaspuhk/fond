@@ -7,13 +7,12 @@ import { SignInRefused, type CheckSignIn } from '../accounts/apple.ts';
 import { deletePerson } from '../accounts/deletePerson.ts';
 import { exportAccount } from '../accounts/exportAccount.ts';
 import { createApiToken, listApiTokens, revokeApiToken, type ApiToken } from '../accounts/apiTokens.ts';
-import { importOf, oneSave, saveLink, startImport, type Import, type LinkRefused } from '../accounts/addSaves.ts';
+import { importOf, oneSave, saveLink, startImport, type FileRefused, type Import, type LinkRefused } from '../accounts/addSaves.ts';
 import { changeSave, deleteSave } from '../accounts/changeSave.ts';
 import { listSaves, type ListedPlace, type ListedSave, type SavesPage as Page } from '../accounts/savesList.ts';
 import { overview, searchSaves } from '../accounts/searchSaves.ts';
 import type { Db } from '../db/client.ts';
 import type { users } from '../db/schema.ts';
-import type { NotAnExport } from '../imports/instagram.ts';
 import type { JobQueue } from '../jobs/queue.ts';
 import { CATEGORIES } from '../lib/categories.ts';
 import { usualCity } from '../lib/cities.ts';
@@ -29,6 +28,8 @@ const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
 /** For each person. More than anyone taps, and few enough that nobody can fill the queue. */
 const LINKS_PER_MINUTE = 30;
 const IMPORTS_PER_MINUTE = 5;
+/** The app searches while someone types. */
+const SEARCHES_PER_MINUTE = 120;
 
 export interface AppApiDeps {
   db: Db;
@@ -160,7 +161,7 @@ const AgentConnections = z.object({ can_sign_in: z.boolean(), connections: z.arr
 
 const REFUSALS = ['link_expired', 'already_linked', 'instagram_taken'] as const satisfies readonly LinkRefusal[];
 const LINKS_REFUSED = ['not_a_link', 'from_instagram', 'from_tiktok'] as const satisfies readonly LinkRefused[];
-const FILES_REFUSED = ['unknown_file', 'collections_file'] as const satisfies readonly NotAnExport[];
+const FILES_REFUSED = ['unknown_file', 'collections_file', 'too_many_posts', 'still_importing'] as const satisfies readonly FileRefused[];
 const ApiError = z.object({ error: z.enum(['bad_request', 'signed_out', 'sign_in_refused', 'not_found', 'too_big', 'too_many_requests', ...REFUSALS, ...LINKS_REFUSED, ...FILES_REFUSED]) }).openapi('ApiError');
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({ description, content: { 'application/json': { schema } } });
@@ -215,11 +216,11 @@ const routes = {
   // POST, so that what someone looks for stays out of access logs.
   search: createRoute({
     method: 'post', path: '/v1/search', operationId: 'searchSaves', security, request: body(Search),
-    responses: { 200: json(SavesPage, 'Those with the words in their name first, then newest first. Pass next as after to get the page below'), ...signedOut, ...badRequest },
+    responses: { 200: json(SavesPage, 'Those with the words in their name first, then newest first. Pass next as after to get the page below'), ...tooMany, ...signedOut, ...badRequest },
   }),
   overview: createRoute({
     method: 'get', path: '/v1/overview', operationId: 'getOverview', security,
-    responses: { 200: json(Overview, 'How many saves each category and city has, without the empty ones'), ...signedOut },
+    responses: { 200: json(Overview, 'How many saves each category and city has, without the empty ones'), ...tooMany, ...signedOut },
   }),
   changeSave: createRoute({
     method: 'patch', path: '/v1/saves/{id}', operationId: 'changeSave', security, request: { params: byId, ...body(SaveChange) },
@@ -286,6 +287,8 @@ export function appApiRoutes({ db, queue, checkSignIn, disconnectApple, encrypti
   };
   app.on('POST', routes.saveLink.path, atMost(LINKS_PER_MINUTE));
   app.on('POST', IMPORTS_PATH, atMost(IMPORTS_PER_MINUTE)); // before the body is read
+  app.on('POST', routes.search.path, atMost(SEARCHES_PER_MINUTE));
+  app.on('GET', routes.overview.path, atMost(SEARCHES_PER_MINUTE));
 
   const meOf = async (user: User) => ({ instagram: user.igSenderId ? { username: user.igUsername ?? undefined } : undefined, save_count: await countSaves(db, user.id), maps_app: user.mapsApp });
   const refuse = (c: Context, why: LinkRefusal) => c.json({ error: why }, why === 'link_expired' ? 410 : 409);
@@ -327,7 +330,7 @@ export function appApiRoutes({ db, queue, checkSignIn, disconnectApple, encrypti
   const importOnly = ({ id, status, total, done, added, known, skipped }: Import) => ({ id, status, total, done, added, known, skipped });
   const pastImport = (one: Import) => ({ ...importOnly(one), started_at: one.createdAt.toISOString(), finished_at: one.finishedAt?.toISOString() });
   app.openapi(routes.startImport, async (c) => {
-    const started = await startImport(db, queue, c.get('user').id, await c.req.text());
+    const started = await startImport(db, queue, c.get('user').id, new Uint8Array(await c.req.arrayBuffer()));
     return typeof started === 'string' ? c.json({ error: started }, 422) : c.json(importOnly(started), 202);
   });
   app.openapi(routes.import, async (c) => {

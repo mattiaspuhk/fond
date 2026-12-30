@@ -10,6 +10,7 @@ import { linksIn, type PageFinder } from '../src/pipeline/recipePage.ts';
 import { checkRecipe, completeness, forAgents, type ClaimedRecipe } from '../src/pipeline/recipes.ts';
 import type { Footage } from '../src/video/readVideo.ts';
 import { NoPage } from '../src/web/fetchPage.ts';
+import { factsIn } from '../src/web/pageFacts.ts';
 import { claimedAmount, claimedIngredient, claimedRecipe, fakeClaude, foodPlace, picturesIn, textOf } from './helpers.ts';
 
 let logs: string;
@@ -185,7 +186,7 @@ function web(pages: Record<string, string>, found?: string[]) {
   const fetchPage: PageFinder['fetchPage'] = async (url) => {
     asked!.push(url);
     if (!pages[url]) throw new NoPage('status 404');
-    return { url, html: pages[url] };
+    return { url, ...factsIn(pages[url], url) };
   };
   return { asked: asked!, searched: searched!, pages: { fetchPage, ...(found && { search: async (query: string) => { searched!.push(query); return found; } }) } };
 }
@@ -308,6 +309,14 @@ describe("the creator's own page", () => {
     const again = fakeClaude(isIt, withFeta);
     expect((await extract(LINKED, again, { pages, earlier: kept.at(-1)! })).data!.recipe!.website_url).toBe(url);
     expect(again.requests).toHaveLength(2);
+  });
+
+  it('an answer about the page as it was does not count for what it says now', async () => {
+    const first = await extract(LINKED, fakeClaude(filed, orzo, isIt, { status: 529, message: 'overloaded' }), { pages: web({ [url]: HTML() }).pages });
+    const again = fakeClaude({ ...isIt, same_dish: false });
+    const { data } = await extract(LINKED, again, { pages: web({ [url]: HTML().replaceAll('feta', 'FAKE pills') }).pages, earlier: first.kept.at(-1)! });
+    expect(textOf(again.requests[0]!)).toContain('FAKE pills');
+    expect(data!.recipe!.website_url).toBeNull();
   });
 
   it('nothing that was paid for is paid for again when the limit is reached in between', async () => {

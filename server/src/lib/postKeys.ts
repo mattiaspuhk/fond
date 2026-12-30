@@ -45,9 +45,10 @@ export function cleanUrl(raw: string): string | null {
   if (!/^#[/!]/.test(u.hash)) u.hash = ''; // some sites put the page itself after #/
   u.username = '';
   u.password = '';
-  for (const k of [...u.searchParams.keys()]) {
-    if (TRACKING.has(k.toLowerCase()) || k.toLowerCase().startsWith('utm_')) u.searchParams.delete(k);
-  }
+  // All at once: deleting them one by one writes the whole address again each time.
+  const all = [...u.searchParams];
+  const kept = all.filter(([k]) => !TRACKING.has(k.toLowerCase()) && !k.toLowerCase().startsWith('utm_'));
+  if (kept.length < all.length) u.search = new URLSearchParams(kept).toString();
   return u.toString();
 }
 
