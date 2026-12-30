@@ -17,10 +17,10 @@ import type { NotAnExport } from '../imports/instagram.ts';
 import type { JobQueue } from '../jobs/queue.ts';
 import { CATEGORIES } from '../lib/categories.ts';
 import { encrypt } from '../lib/encrypt.ts';
+import { limiter } from '../lib/limiter.ts';
 import { MAPS_APPS } from '../lib/mapsLink.ts';
 import { disconnect, listConnections, type AgentConnection as Connection } from '../oauth/connections.ts';
 import { SOURCES } from '../pipeline/evidence.ts';
-import { limiter } from '../lib/limiter.ts';
 import { bearer } from './headers.ts';
 
 export const IMPORTS_PATH = '/v1/imports';
