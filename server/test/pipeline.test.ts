@@ -160,6 +160,20 @@ describe('checkPlaces', () => {
   });
 });
 
+describe('something longer than any real name', () => {
+  // A caption can hold instructions, and an agent reads these fields later.
+  const [fits, tooLong] = ['菜'.repeat(100), '菜'.repeat(101)];
+  it('is not kept as the name of a place', () => {
+    const { places } = checkPlaces({ caption: tooLong, screen: '', speech: '' }, [placeClaim({ name: tooLong }), placeClaim({ name: fits })]);
+    expect(places.map((p) => p.name)).toEqual([fits]);
+  });
+  it.each(['city', 'country', 'area_hint'] as const)('is not kept as its %s', (field) => {
+    const kept = (value: string) => checkPlaces({ caption: 'Bao, Soho', screen: '', speech: '' }, [placeClaim({ [field]: { value, source: 'estimated' } })]).places[0]!;
+    expect(kept(fits)[field]?.value).toBe(fits);
+    expect(kept(tooLong)).toMatchObject({ name: 'Bao', [field]: null });
+  });
+});
+
 describe('when Claude fails', () => {
   const caption = 'FAKE private caption at Bao, Soho';
 

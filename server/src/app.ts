@@ -31,16 +31,16 @@ export interface AppDeps {
   localPrototype?: LocalPrototypeDeps | undefined;
 }
 
+const Health = z.object({ ok: z.boolean(), commit: z.string() }).openapi('Health');
 const healthRoute = createRoute({
   method: 'get',
   path: '/health',
   responses: {
-    200: {
-      description: 'The server is up',
-      content: { 'application/json': { schema: z.object({ ok: z.literal(true), commit: z.string() }).openapi('Health') } },
-    },
+    200: { description: 'The server and its database are up', content: { 'application/json': { schema: Health } } },
+    503: { description: 'The database does not answer', content: { 'application/json': { schema: Health } } },
   },
 });
+const DATABASE_MS = 3000;
 
 export function createApp(deps: AppDeps) {
   const app = new OpenAPIHono();
@@ -54,7 +54,13 @@ export function createApp(deps: AppDeps) {
 
   app.use('*', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.text('Payload too large', 413) }));
 
-  app.openapi(healthRoute, (c) => c.json({ ok: true as const, commit: deps.gitCommit }, 200));
+  app.openapi(healthRoute, async (c) => {
+    let timer: NodeJS.Timeout | undefined;
+    const tooLate = new Promise<false>((resolve) => { timer = setTimeout(resolve, DATABASE_MS, false); });
+    const ok = await Promise.race([deps.store.check().then(() => true, () => false), tooLate]);
+    clearTimeout(timer);
+    return c.json({ ok, commit: deps.gitCommit }, ok ? 200 : 503);
+  });
 
   const secrets: WebhookSecret[] = [{ name: 'meta_app_secret', value: deps.metaAppSecret }];
   if (deps.instagramAppSecret) secrets.push({ name: 'instagram_app_secret', value: deps.instagramAppSecret });

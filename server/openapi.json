@@ -16,10 +16,7 @@
         "type": "object",
         "properties": {
           "ok": {
-            "type": "boolean",
-            "enum": [
-              true
-            ]
+            "type": "boolean"
           },
           "commit": {
             "type": "string"
@@ -591,7 +588,17 @@
       "get": {
         "responses": {
           "200": {
-            "description": "The server is up",
+            "description": "The server and its database are up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer",
             "content": {
               "application/json": {
                 "schema": {

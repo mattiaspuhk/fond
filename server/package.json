@@ -4,8 +4,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "dev:worker": "tsx watch src/worker.ts",
-    "start": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/migrate.ts && node --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts",
-    "start:worker": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/migrate.ts && node --experimental-strip-types --no-warnings=ExperimentalWarning src/worker.ts",
+    "start": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/migrate.ts && exec node --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts",
+    "start:worker": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/migrate.ts && exec node --experimental-strip-types --no-warnings=ExperimentalWarning src/worker.ts",
     "test": "vitest run",
     "typecheck": "tsc",
     "db:generate": "drizzle-kit generate",
@@ -59,6 +59,6 @@
   },
   "private": true,
   "engines": {
-    "node": ">=22.12"
+    "node": "24.x"
   }
 }

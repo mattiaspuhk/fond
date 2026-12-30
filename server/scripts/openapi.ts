@@ -3,6 +3,7 @@ import { createApp, openApiDocument } from '../src/app.ts';
 import type { Db } from '../src/db/client.ts';
 
 const noStore = {
+  check: async () => {},
   insertWebhookEvent: async () => '',
   insertShareEvent: async () => '',
 };

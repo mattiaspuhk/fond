@@ -1,5 +1,6 @@
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../src/app.ts';
 import { shareEvents, webhookEvents } from '../src/db/schema.ts';
 import { signBody } from '../src/meta/signature.ts';
 import { TEST_SECRET, TEST_SHARE_TOKEN, TEST_VERIFY, testApp } from './helpers.ts';
@@ -19,6 +20,23 @@ describe('GET /health', () => {
     const res = await t.app.request('/health');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, commit: 'testsha' });
+  });
+
+  it('returns 503 when the database does not answer', async () => {
+    await t.close();
+    const res = await t.app.request('/health');
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, commit: 'testsha' });
+    t = await testApp();
+  });
+
+  it('does not wait for a database that hangs', async () => {
+    const app = createApp({ store: { check: () => new Promise(() => {}), insertWebhookEvent: async () => '', insertShareEvent: async () => '' }, metaAppSecret: 'x', metaVerifyToken: 'x', shareCaptureToken: 'x', gitCommit: 'x' });
+    vi.useFakeTimers();
+    const asked = app.request('/health');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect((await asked).status).toBe(503);
+    vi.useRealTimers();
   });
 });
 

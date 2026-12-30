@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { checkFetch, isBlockedHost, isPublicAddress, policyFetch, publicOnly } from '../src/lib/fetchPolicy.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { checkFetch, isBlockedHost, isPublicAddress, policyFetch, publicOnly, type FetchPurpose } from '../src/lib/fetchPolicy.ts';
 
 describe('fetch policy', () => {
   it('blocks Instagram, TikTok and Facebook domains and their short links', () => {
@@ -20,6 +20,30 @@ describe('fetch policy', () => {
     expect(checkFetch('https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1', 'GET', { kind: 'official-api-media-head' }).allowed).toBe(false);
     expect(checkFetch('https://www.instagram.com/reel/X/', 'HEAD', { kind: 'official-api-media-head' }).allowed).toBe(false);
     expect(checkFetch('https://vm.tiktok.com/ZFAKE/', 'HEAD', { kind: 'official-api-media-head' }).allowed).toBe(false);
+  });
+
+  it.each([
+    'https://169.254.169.254/latest/meta-data', 'https://postgres.railway.internal/', 'https://localhost/', 'https://example.com/a.mp4', 'https://l.instagram.com/?u=x',
+    'https://www.instagram.com./reel/X/', 'https://m.facebook.com/', 'https://lookaside.fbsbx.com.example.com/', 'https://lookaside.fbsbx.com:8443/', 'https://a:b@lookaside.fbsbx.com/',
+  ])("a HEAD never goes to %s, which isn't one of Meta's media servers", (url) => {
+    expect(checkFetch(url, 'HEAD', { kind: 'official-api-media-head' }).allowed).toBe(false);
+  });
+
+  it('a dot at the end of a host changes nothing', () => {
+    expect(checkFetch('https://www.instagram.com./', 'GET', { kind: 'api', allowedHosts: ['www.instagram.com', 'www.instagram.com.'] }).allowed).toBe(false);
+    expect(checkFetch('https://api.search.brave.com./', 'GET', { kind: 'api', allowedHosts: ['api.search.brave.com'] }).allowed).toBe(true);
+    expect(checkFetch('https://scontent.xx.fbcdn.net./a.mp4', 'HEAD', { kind: 'official-api-media-head' }).allowed).toBe(true);
+  });
+
+  it('never follows a redirect by itself, whatever the purpose', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 302, headers: { location: 'https://www.instagram.com/' } }));
+    for (const [url, method, purpose] of [
+      ['https://api.search.brave.com/', 'GET', { kind: 'api', allowedHosts: ['api.search.brave.com'] }],
+      ['https://lookaside.fbsbx.com/?asset_id=1', 'HEAD', { kind: 'official-api-media-head' }],
+      ['https://lookaside.fbsbx.com/?asset_id=1', 'GET', { kind: 'webhook-video' }],
+    ] as const) expect((await policyFetch(url, { method }, purpose as FetchPurpose)).status).toBe(302);
+    expect(fetch.mock.calls.map(([, init]) => init!.redirect)).toEqual(['manual', 'manual', 'manual']);
+    vi.restoreAllMocks();
   });
 
   it('allows an approved API host over https only', () => {
