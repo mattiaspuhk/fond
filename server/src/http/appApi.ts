@@ -4,7 +4,8 @@ import type { Context } from 'hono';
 import { claimLink, countSaves, previewLink, signedInUser, signIn, signOut, type LinkRefusal } from '../accounts/accounts.ts';
 import { SignInRefused, type CheckSignIn } from '../accounts/apple.ts';
 import { changeSave, deleteSave } from '../accounts/changeSave.ts';
-import { listSaves } from '../accounts/savesList.ts';
+import { listSaves, type SavesPage as Page } from '../accounts/savesList.ts';
+import { overview, searchSaves } from '../accounts/searchSaves.ts';
 import type { Db } from '../db/client.ts';
 import type { users } from '../db/schema.ts';
 import { CATEGORIES } from '../lib/categories.ts';
@@ -47,6 +48,13 @@ const Save = z.object({
 const SaveChange = z.object({ category: Category.optional(), note: z.string().max(2000).optional(), done: z.boolean().optional(), confirmed_place: z.string().max(500).optional() })
   .refine((change) => Object.values(change).some((value) => value !== undefined)).openapi('SaveChange');
 const SavesPage = z.object({ saves: z.array(Save), next: z.uuid().optional() }).openapi('SavesPage');
+const Search = z.object({ words: z.string().max(200).optional(), category: Category.optional(), city: z.string().max(200).optional(), after: z.uuid().optional() })
+  .refine(({ words, category, city }) => words?.trim() || category || city).openapi('Search');
+const Overview = z.object({
+  categories: z.array(z.object({ category: Category, count: z.int() }).openapi('CategoryCount')),
+  /** probably: in how many of them the city is only a guess. */
+  cities: z.array(z.object({ name: z.string(), count: z.int(), probably: z.int() }).openapi('CityCount')),
+}).openapi('Overview');
 
 const REFUSALS = ['link_expired', 'already_linked', 'instagram_taken'] as const satisfies readonly LinkRefusal[];
 const ApiError = z.object({ error: z.enum(['bad_request', 'signed_out', 'sign_in_refused', 'not_found', ...REFUSALS]) }).openapi('ApiError');
@@ -71,6 +79,15 @@ const routes = {
   saves: createRoute({
     method: 'get', path: '/v1/saves', operationId: 'listSaves', security, request: { query: z.object({ after: z.uuid().optional() }) },
     responses: { 200: json(SavesPage, 'Newest first. Pass next as after to get the page below'), ...signedOut, ...badRequest },
+  }),
+  // POST, so that what someone looks for stays out of access logs.
+  search: createRoute({
+    method: 'post', path: '/v1/search', operationId: 'searchSaves', security, request: body(Search),
+    responses: { 200: json(SavesPage, 'Those with the words in their name first, then newest first. Pass next as after to get the page below'), ...signedOut, ...badRequest },
+  }),
+  overview: createRoute({
+    method: 'get', path: '/v1/overview', operationId: 'getOverview', security,
+    responses: { 200: json(Overview, 'How many saves each category and city has, without the empty ones'), ...signedOut },
   }),
   changeSave: createRoute({
     method: 'patch', path: '/v1/saves/{id}', operationId: 'changeSave', security, request: { params: oneSave, ...body(SaveChange) },
@@ -128,10 +145,10 @@ export function appApiRoutes({ db, checkSignIn, encryptionKey }: AppApiDeps) {
     return c.body(null, 204);
   });
   app.openapi(routes.me, async (c) => c.json(await meOf(c.get('user')), 200));
-  app.openapi(routes.saves, async (c) => {
-    const { saves, next } = await listSaves(db, c.get('user').id, c.req.valid('query').after);
-    return c.json({ saves: saves.map(({ savedAt, ...save }) => ({ ...save, saved_at: savedAt.toISOString() })), next }, 200);
-  });
+  const page = ({ saves, next }: Page) => ({ saves: saves.map(({ savedAt, ...save }) => ({ ...save, saved_at: savedAt.toISOString() })), next });
+  app.openapi(routes.saves, async (c) => c.json(page(await listSaves(db, c.get('user').id, c.req.valid('query').after)), 200));
+  app.openapi(routes.search, async (c) => c.json(page(await searchSaves(db, c.get('user').id, c.req.valid('json'))), 200));
+  app.openapi(routes.overview, async (c) => c.json(await overview(db, c.get('user').id), 200));
   app.openapi(routes.changeSave, async (c) =>
     (await changeSave(db, c.get('user').id, c.req.valid('param').id, c.req.valid('json'))) ? c.body(null, 204) : c.json({ error: 'not_found' as const }, 404));
   app.openapi(routes.deleteSave, async (c) =>

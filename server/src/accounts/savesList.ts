@@ -1,5 +1,5 @@
 /** What the app shows of someone's saves, newest first. */
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { extractions, posts, saves } from '../db/schema.ts';
 import { effectiveCategory, type Category } from '../lib/categories.ts';
@@ -26,28 +26,36 @@ export interface ListedSave {
 }
 
 /** The page after `after`, which is the ID of the last save on the page before. */
-export async function listSaves(db: Db, userId: string, after?: string): Promise<{ saves: ListedSave[]; next?: string | undefined }> {
+export async function listSaves(db: Db, userId: string, after?: string): Promise<SavesPage> {
+  const rows = await saveRows(db, and(eq(saves.userId, userId), isNull(saves.deletedAt),
+    after ? sql`(${saves.savedAt}, ${saves.id}) < (select s.saved_at, s.id from ${saves} s where s.id = ${after} and s.user_id = ${userId})` : undefined)).limit(PAGE_SIZE + 1);
+  return pageOf(rows.map(listed));
+}
+
+export interface SavesPage { saves: ListedSave[]; next?: string | undefined }
+
+/** The first page of these. */
+export const pageOf = (all: ListedSave[]): SavesPage => ({ saves: all.slice(0, PAGE_SIZE), next: all.length > PAGE_SIZE ? all[PAGE_SIZE - 1]!.id : undefined });
+
+/** Saves with what was found in their posts, newest first. */
+export function saveRows(db: Db, which: SQL | undefined) {
   const gaveUp = sql<boolean>`exists (select 1 from ${extractions} e where e.post_id = ${posts.id} and e.status = 'failed')`;
-  const rows = await db.select({ save: saves, url: posts.url, found: extractions, gaveUp }).from(saves)
+  const { status, category, title, summary, tags, data } = extractions;
+  return db.select({ save: saves, url: posts.url, found: { status, category, title, summary, tags, data }, gaveUp }).from(saves)
     .innerJoin(posts, eq(posts.id, saves.postId))
     .leftJoin(extractions, and(eq(extractions.postId, posts.id), eq(extractions.isCurrent, true)))
-    .where(and(eq(saves.userId, userId), isNull(saves.deletedAt),
-      after ? sql`(${saves.savedAt}, ${saves.id}) < (select s.saved_at, s.id from ${saves} s where s.id = ${after} and s.user_id = ${userId})` : undefined))
-    .orderBy(desc(saves.savedAt), desc(saves.id)).limit(PAGE_SIZE + 1);
+    .where(which).orderBy(desc(saves.savedAt), desc(saves.id));
+}
+export type SaveRow = Awaited<ReturnType<typeof saveRows>>[number];
 
-  const page = rows.slice(0, PAGE_SIZE);
+export function listed({ save, url, found, gaveUp }: SaveRow): ListedSave {
+  const data = found?.data as PostData | null | undefined;
   return {
-    saves: page.map(({ save, url, found, gaveUp }) => {
-      const data = found?.data as PostData | null | undefined;
-      return {
-        id: save.id, savedAt: save.savedAt, url: url ?? undefined, category: effectiveCategory(save.category, found?.category),
-        title: found?.title ? { value: found.title, source: data?.sources.title ?? 'estimated' } : undefined,
-        places: (data?.places ?? []).map(({ name, source, area_hint, city, country }) => ({ name, source, confirmed: (source === 'estimated' && name === save.confirmedPlace) || undefined, area: detail(area_hint), city: detail(city), country: detail(country) })),
-        note: save.note ?? undefined, done: save.doneAt !== null,
-        state: found?.status === 'pending' || (!found && !gaveUp) ? 'reading' : data ? 'read' : 'unreadable',
-      };
-    }),
-    next: rows.length > PAGE_SIZE ? page.at(-1)!.save.id : undefined,
+    id: save.id, savedAt: save.savedAt, url: url ?? undefined, category: effectiveCategory(save.category, found?.category),
+    title: found?.title ? { value: found.title, source: data?.sources.title ?? 'estimated' } : undefined,
+    places: (data?.places ?? []).map(({ name, source, area_hint, city, country }) => ({ name, source, confirmed: (source === 'estimated' && name === save.confirmedPlace) || undefined, area: detail(area_hint), city: detail(city), country: detail(country) })),
+    note: save.note ?? undefined, done: save.doneAt !== null,
+    state: found?.status === 'pending' || (!found && !gaveUp) ? 'reading' : data ? 'read' : 'unreadable',
   };
 }
 

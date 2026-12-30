@@ -242,6 +242,81 @@
           "source"
         ]
       },
+      "Search": {
+        "type": "object",
+        "properties": {
+          "words": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "category": {
+            "$ref": "#/components/schemas/Category"
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "after": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "Overview": {
+        "type": "object",
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryCount"
+            }
+          },
+          "cities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CityCount"
+            }
+          }
+        },
+        "required": [
+          "categories",
+          "cities"
+        ]
+      },
+      "CategoryCount": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/Category"
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "category",
+          "count"
+        ]
+      },
+      "CityCount": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "probably": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "count",
+          "probably"
+        ]
+      },
       "SaveChange": {
         "type": "object",
         "properties": {
@@ -448,6 +523,90 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/search": {
+      "post": {
+        "operationId": "searchSaves",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Search"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Those with the words in their name first, then newest first. Pass next as after to get the page below",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavesPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a request the app makes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/overview": {
+      "get": {
+        "operationId": "getOverview",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many saves each category and city has, without the empty ones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
                 }
               }
             }
