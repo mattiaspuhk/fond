@@ -24,15 +24,17 @@ await run(async () => {
 
   const app = join(built, 'Build', 'Products', 'Debug-iphonesimulator', 'Fond.app');
   const id = spawnSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', join(app, 'Info.plist')], { encoding: 'utf8' }).stdout.trim();
-  if (state !== 'Booted') {
-    must('xcrun', ['simctl', 'bootstatus', udid, '-b'], 'The simulator didn\'t start.');
-    spawnSync('open', ['-a', 'Simulator']);
-  }
+  if (state !== 'Booted') must('xcrun', ['simctl', 'bootstatus', udid, '-b'], 'The simulator didn\'t start.');
   must('xcrun', ['simctl', 'install', udid, app], 'The app couldn\'t be installed in the simulator.');
   const server: Record<string, string> = port === DEFAULT_PORT ? {} : { SIMCTL_CHILD_FOND_LOCAL_SERVER: address };
   must('xcrun', ['simctl', 'launch', '--terminate-running-process', udid, id], 'The app didn\'t open.', server);
-  console.log('Fond is open in the simulator. Tap "Use Fond on this Mac".');
+  console.log(showWindow() ? 'Fond is open in the simulator. Tap "Use Fond on this Mac".' : 'Fond runs in the simulator, but its window didn\'t open. In Xcode, choose Xcode > Open Developer Tool to see it.');
 });
+
+/** A simulator can run without a window. Since Xcode 27 that window is Device Hub, before it was Simulator. */
+function showWindow(): boolean {
+  return ['com.apple.dt.Devices', 'com.apple.iphonesimulator'].some((id) => spawnSync('open', ['-b', id], { stdio: 'ignore' }).status === 0);
+}
 
 function pickSimulator(): Device {
   const { devices } = JSON.parse(spawnSync('xcrun', ['simctl', 'list', 'devices', 'available', '-j'], { encoding: 'utf8', maxBuffer: 10_000_000 }).stdout) as { devices: Record<string, Device[]> };
