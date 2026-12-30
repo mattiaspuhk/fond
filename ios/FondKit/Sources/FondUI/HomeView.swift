@@ -31,6 +31,8 @@ struct HomeView: View {
         .environment(map)
         .onChange(of: map.toShow) { if map.toShow != nil { tab = .map } }
         .task(id: list.undo?.id) { await letUndoPass() }
+        // Starts again when they come back to the app, for example from saving something on Instagram.
+        .task(id: scenePhase == .active) { if scenePhase == .active { await list.keepUp() } }
         .onChange(of: scenePhase) { if scenePhase == .background { run { try await list.finishUndo() } } }
         .alert(for: $problem)
     }
