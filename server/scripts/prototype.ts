@@ -68,7 +68,7 @@ Fond is running on this Mac. Leave this window open, and use a second one in the
                                 Then tap "Use Fond on this Mac" in the app.
   To bring in your own saves:   pnpm prototype:pull --watch
                                 Then save a reel on Instagram, and pull down on the board to see it.
-  To let your agent read them:  Settings > Connect your agent, in the app. It gets the saves that are open there.
+  To let your agent read them:  Settings > Connect your agent, in the app. Your agent opens a page that asks which saves.
   To stop:                      Ctrl-C here
 
 Reading saves may cost up to ${dollars(limit)} a day, and today it has cost ${dollars(spent)}. A video costs about 1 US cent.

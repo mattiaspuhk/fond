@@ -14,10 +14,10 @@ body{margin:0;background:var(--page);color:var(--text);font:1.0625rem/1.45 -appl
 main{max-width:30rem;margin:0 auto;padding:1.5rem 1rem 2.5rem}
 .fond{margin:0 0 2rem;font-weight:850;font-size:1.25rem}
 h1{margin:0 0 .5rem;font-size:clamp(1.75rem,8vw,2.25rem);line-height:1.1;font-weight:850;letter-spacing:-.02em;overflow-wrap:anywhere}
-h2,legend{margin:0 0 .5rem;padding:0;font-size:1.0625rem;font-weight:600}
+h2{margin:0 0 .5rem;padding:0;font-size:1.0625rem;font-weight:600}
 p{margin:0 0 1rem;overflow-wrap:anywhere}
 .quiet{color:var(--quiet);font-size:.9375rem}
-.card{margin:0 0 .5rem;padding:1rem;border:0;border-radius:18px;background:var(--card);min-width:0}
+.card{margin:0 0 .5rem;padding:1rem;border-radius:18px;background:var(--card)}
 .card p:last-child,.card ul:last-child{margin-bottom:0}
 ul{margin:0 0 1rem;padding-left:1.25rem}
 label{display:flex;align-items:center;gap:.75rem;min-height:2.75rem}
@@ -94,8 +94,8 @@ function whose(people: Person[], isLocal: boolean): string {
 <input type="hidden" name="who" value="me"><button class="link" name="answer" value="apple">Use another Apple Account</button></div>`;
   }
   const names = { yours: 'Your saves', demo: 'Demo saves', me: 'Your saves' };
-  return `<fieldset class="card"><legend>Which saves, on this Mac?</legend>
-${people.map(({ who, saves }, i) => `<label><input type="radio" name="who" value="${who}"${i === 0 ? ' checked' : ''}>${names[who]} (${saves})</label>`).join('\n')}</fieldset>`;
+  return `<div class="card" role="radiogroup" aria-labelledby="which"><h2 id="which">Which saves, on this Mac?</h2>
+${people.map(({ who, saves }, i) => `<label><input type="radio" name="who" value="${who}"${i === 0 ? ' checked' : ''}>${names[who]} (${saves})</label>`).join('\n')}</div>`;
 }
 
 function buttons(people: Person[], withApple: boolean, isLocal: boolean): string {

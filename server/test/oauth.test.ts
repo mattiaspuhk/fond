@@ -11,11 +11,12 @@ import type { Db } from '../src/db/client.ts';
 import { agentConnections, agentConnectionTokens, extractions, posts, saves, users } from '../src/db/schema.ts';
 import { DEMO_SENDER } from '../src/http/localPrototype.ts';
 import { cleanUp } from '../src/jobs/cleanUp.ts';
+import { CLEAN_UP } from '../src/jobs/queue.ts';
 import { newId } from '../src/lib/ids.ts';
 import { clientFinder, UnknownClient } from '../src/oauth/clients.ts';
 import { swapRefreshToken } from '../src/oauth/connections.ts';
 import type { Get } from '../src/web/fetchPage.ts';
-import { testApp } from './helpers.ts';
+import { testApp, testServer } from './helpers.ts';
 
 const LOCAL = 'http://localhost:8806', LIVE = 'https://fond.test';
 const TERMINAL = 'https://agent.fakecorp.com/terminal', WEBSITE = 'https://agent.fakecorp.com/website', EVIL = 'https://evil.fakesite.com/client';
@@ -439,6 +440,17 @@ describe('the tokens', () => {
     };
     expect([await left(0), await left(1), await left(29), await left(31)]).toEqual([[2, 4], [1, 2], [1, 2], [0, 0]]);
     expect(await swapRefreshToken(db, { token: first.refresh_token, clientId: TERMINAL })).toBeNull();
+  });
+
+  it('are cleaned up by the daily job', async () => {
+    const worker = await testServer();
+    const [userId, past] = [newId(), new Date(Date.now() - 1000)];
+    await worker.db.insert(users).values({ id: userId });
+    await worker.db.insert(agentConnections).values({ id: newId(), userId, clientId: TERMINAL, clientName: 'x', resource: 'x', codeHash: 'x', codeChallenge: 'x', codeExpiresAt: past, redirectUri: BACK });
+    await worker.boss.send(CLEAN_UP);
+    await worker.drain();
+    expect(await worker.db.select().from(agentConnections)).toEqual([]);
+    await worker.close();
   });
 
   it('go with the person', async () => {

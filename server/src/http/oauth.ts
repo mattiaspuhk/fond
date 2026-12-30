@@ -45,7 +45,7 @@ export const signInFirst = (publicUrl: string, hadToken: boolean): string =>
 
 export function oauthRoutes(deps: OAuthDeps) {
   const { db, publicUrl, apple, localPrototype } = deps;
-  const resource = mcpAddress(publicUrl);
+  const resource = mcpAddress(publicUrl), ownOrigin = new URL(publicUrl).origin;
   const findClient = deps.findClient ?? clientFinder();
   const app = new Hono();
 
@@ -123,7 +123,7 @@ export function oauthRoutes(deps: OAuthDeps) {
 
   app.post('/oauth/authorize', async (c) => {
     // Browsers always say where a form was sent from, and a page can't change that.
-    if (c.req.header('origin') !== publicUrl) return sorry(c, 'That didn\'t come from Fond\'s page', 'Nothing was shared. Go back to your agent and start again.', 403);
+    if (c.req.header('origin') !== ownOrigin) return sorry(c, 'That didn\'t come from Fond\'s page', 'Nothing was shared. Go back to your agent and start again.', 403);
     const what = await asked(c);
     if (what instanceof Response) return what;
     const { answer, who } = (await c.req.parseBody()) as Record<string, unknown>;
