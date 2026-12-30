@@ -1,13 +1,15 @@
 /** Files made by someone who wants Fond to stand still or fall over: each reader has to be done with each of them quickly, in little memory. */
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readExportApart, readPageApart, TooMuchToRead } from '../src/apart/apart.ts';
-import { cleanUrl } from '../src/lib/postKeys.ts';
+import { linkShape, shortcodeFrom } from '../src/instagram/dmReport.ts';
 import { isTooDeep } from '../src/lib/json.ts';
+import { assetIdFrom } from '../src/lib/mediaLinks.ts';
+import { cleanUrl, identifyLink } from '../src/lib/postKeys.ts';
 import { linksIn } from '../src/pipeline/recipePage.ts';
 import { containsWords } from '../src/pipeline/evidence.ts';
-import { findUrls } from '../src/tiktok/links.ts';
+import { findUrls, parseTikTokLink } from '../src/tiktok/links.ts';
 import { runProgram } from '../src/video/program.ts';
 import { NoPage, pageFetcher, textOf } from '../src/web/fetchPage.ts';
 import { factsIn } from '../src/web/pageFacts.ts';
@@ -15,6 +17,7 @@ import { bomb, exported, pages, robots } from './hostile/files.ts';
 
 const MEASURE = fileURLToPath(new URL('./hostile/measure.ts', import.meta.url));
 const signal = new AbortController().signal;
+afterEach(() => { vi.restoreAllMocks(); });
 /** Megabytes of memory, seconds of work, and letters in what comes out: all of a page goes to Claude or into the database. */
 const ROOM = { robots: { memory: 300, seconds: 2, letters: 10 }, pages: { memory: 300, seconds: 2, letters: 150_000 }, exported: { memory: 600, seconds: 5, letters: 1000 } };
 
@@ -29,14 +32,26 @@ describe.concurrent.each([['robots', robots], ['pages', pages], ['exported', exp
 });
 
 describe('words made to be slow', () => {
+  // The work of this process, and not the time on the clock: other tests run beside it.
   it.each<[string, () => unknown]>([
-    ['a link with many parts to take out', () => cleanUrl(`https://example.com/?${'utm_a&'.repeat(300_000)}`)],
     ['a link full of brackets', () => findUrls(`https://example.com/${')'.repeat(5000)}`)], ['links in a caption', () => [linksIn('a.'.repeat(5000)), linksIn('https://'.repeat(1000)), linksIn(`https://a.co/${'.'.repeat(5000)}x`)]],
     ['a word inside one long word', () => containsWords('a'.repeat(20_000), 'a')],
   ])('%s', (_what, run) => {
-    const started = Date.now();
+    const before = process.cpuUsage();
     run();
-    expect(Date.now() - started).toBeLessThan(1000);
+    const { user, system } = process.cpuUsage(before);
+    expect((user + system) / 1e6).toBeLessThan(3);
+  });
+  it('an address that is too long is never taken apart, whoever it comes from', () => {
+    const parts = vi.spyOn(URL.prototype, 'searchParams', 'get');
+    const long = (site: string) => `https://${site}?${'utm_a&'.repeat(300_000)}`;
+    for (const site of ['example.com/', 'www.instagram.com/p/FAKE/', 'www.tiktok.com/@fake/video/7000000000000000000', 'lookaside.fbsbx.com/ig_messaging_cdn/']) {
+      const link = long(site);
+      expect([cleanUrl(link), identifyLink(link), shortcodeFrom(link), assetIdFrom(link), linkShape(link), parseTikTokLink(link).kind]).toEqual([null, null, null, null, 'not a URL', 'not_tiktok']);
+      for (const find of [findUrls, linksIn]) expect(find(`FAKE ${link} and https://example.com/a`)).toEqual(['https://example.com/a']);
+    }
+    expect(parts).not.toHaveBeenCalled();
+    expect(cleanUrl(`https://example.com/?a=1&${'utm_a&'.repeat(800)}`)).toBe('https://example.com/?a=1');
   });
   it('a small file that unpacks to a huge one is dropped on the way', async () => {
     await expect(textOf({ status: 200, headers: { 'content-encoding': 'gzip' }, body: Readable.from([bomb()]) }, 2 * 1024 * 1024)).rejects.toThrow('too big');

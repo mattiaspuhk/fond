@@ -426,6 +426,7 @@ describe('the code', () => {
     expect(await refused(await t.app.request(`${at}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }))).toEqual([400, { error: 'invalid_request' }]);
     expect(await refused(await post('/oauth/token', { grant_type: 'password', username: 'x' }))).toEqual([400, { error: 'unsupported_grant_type' }]);
     expect(await refused(await post('/oauth/token', {}))).toEqual([400, { error: 'invalid_request' }]);
+    for (const path of ['/oauth/token', '/oauth/revoke', '/oauth/authorize', '/webhooks/meta/data-deletion']) expect((await post(path, 'a&'.repeat(200_000))).status, path).toBe(413); // it would take half a second to read
   });
 });
 

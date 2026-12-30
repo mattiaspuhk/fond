@@ -6,6 +6,7 @@ import { request } from 'node:https';
 import type { Readable } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { readPageApart, TooMuchToRead } from '../apart/apart.ts';
+import { MAX_ADDRESS } from '../lib/address.ts';
 import { checkFetch, FetchBlockedError, publicOnly, userAgent } from '../lib/fetchPolicy.ts';
 import type { PageFacts } from './pageFacts.ts';
 import { isAllowed } from './robots.ts';
@@ -14,8 +15,6 @@ const TIMEOUT_MS = 5_000;
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const MAX_ROBOTS_BYTES = 500 * 1024;
 const MAX_REDIRECTS = 3;
-/** As in the app's API. A site can send us on to an address of any length. */
-const MAX_ADDRESS = 5000;
 
 export interface WebPage extends PageFacts {
   /** Where the page was in the end, after any redirects. */

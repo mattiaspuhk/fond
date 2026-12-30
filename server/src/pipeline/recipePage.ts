@@ -1,6 +1,7 @@
 /** The creator's own page for a recipe, for what the post leaves out. Only a page with schema.org recipe data counts. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { MAX_ADDRESS } from '../lib/address.ts';
 import { checkFetch } from '../lib/fetchPolicy.ts';
 import { NoPage, type FetchPage } from '../web/fetchPage.ts';
 import type { PageRecipe } from '../web/recipeData.ts';
@@ -85,7 +86,7 @@ const LINK = new RegExp(`(?<![@\\p{L}\\p{N}._-])(?:https?://[^\\s<>"]+|(?:www\\.
 
 /** The web addresses in a text, also those written without https. */
 export function linksIn(text: string): string[] {
-  return (text.match(LINK) ?? []).map((link) => `https://${link.replace(/^https?:\/\//i, '').replace(/[.,;:!?)\]}'’”]+$/, '')}`).filter((link) => URL.canParse(link));
+  return (text.match(LINK) ?? []).filter((link) => link.length <= MAX_ADDRESS).map((link) => `https://${link.replace(/^https?:\/\//i, '').replace(/[.,;:!?)\]}'’”]+$/, '')}`).filter((link) => URL.canParse(link));
 }
 
 /** Claude's word isn't enough: the handle has to be the page's author, its site's name or a profile it links to. */

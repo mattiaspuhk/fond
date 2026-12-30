@@ -32,9 +32,9 @@ describe('what a page says about itself', () => {
   });
   it('is cut when it is long, and a page made to be slow is not', () => {
     expect(headOf(`<title>${'x'.repeat(4000)}</title>`, at).title).toHaveLength(300);
-    const started = Date.now();
+    const before = process.cpuUsage();
     for (const nasty of ['<meta ', '<title>', '<!--', '<meta a="', '<script']) headOf(nasty.repeat(300_000), at);
-    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(process.cpuUsage(before).user / 1e6).toBeLessThan(10);
   });
   it.each([
     ['https://example.com/x.jpg', 'https://example.com/x.jpg'], ['http://cdn.example.com/x.jpg', 'https://cdn.example.com/x.jpg'], ['//cdn.example.com/x.jpg', 'https://cdn.example.com/x.jpg'],
