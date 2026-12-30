@@ -3,40 +3,17 @@ import SwiftUI
 
 /// Everything saved, by category.
 struct BoardView: View {
-    @State private var list: SavesList
-    @State private var problem: String?
+    let list: SavesList
+    @Binding var problem: String?
     @State private var width: CGFloat = 0
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Namespace private var cards
-
-    private let margin: CGFloat = 16, gap: CGFloat = 8
-
-    init(session: Session) { _list = State(initialValue: SavesList(session: session)) }
 
     var body: some View {
         NavigationStack {
-            board
-                .withoutBar()
-                .navigationDestination(for: Save.self) { save in
-                    SavePage(opened: save, list: list, problem: $problem).growing(from: save.id, in: cards, reduceMotion: reduceMotion)
-                }
+            board.withoutBar().opensSaves(of: list, growingIn: cards, problem: $problem)
         }
-        .overlay(alignment: .bottom) {
-            if let undo = list.undo {
-                UndoToast(undo: undo) { run { try await list.takeBack() } }
-                    .id(undo.id)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(.smooth(duration: 0.35), value: list.undo?.id)
-        .task(id: list.undo?.id) { await letUndoPass() }
-        .onChange(of: scenePhase) { if scenePhase == .background { run { try await list.finishUndo() } } }
         // On the stack and not the board, so that coming back from a save doesn't load everything again and lose the place.
         .task { await refresh() }
-        .alert(for: $problem)
     }
 
     private var board: some View {
@@ -54,52 +31,110 @@ struct BoardView: View {
                 if width > 0 { ForEach(list.sections, id: \.category) { section($0.category, $0.saves) } }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .padding(.horizontal, margin)
-            .padding(.bottom, 26)
+            .boardMargins()
             .animation(.smooth(duration: 0.35), value: list.saves.map(\.id))
         }
-        // Keeps the clock readable when cards pass under it.
-        .safeAreaBar(edge: .top, spacing: 0) { Color.clear.frame(height: 0) }
-        .scrollEdgeEffectStyle(.hard, for: .top)
+        .readableClock()
         .overlay { if !list.hasLoaded, problem == nil { ProgressView() } }
         .refreshable { await refresh() }
     }
 
     private func section(_ category: FondKit.Category, _ saves: [Save]) -> some View {
-        let columns = typeSize.isAccessibilitySize ? 1 : 2
-        let cardWidth = (width - gap * CGFloat(columns - 1)) / CGFloat(columns)
-        return VStack(alignment: .leading, spacing: 10) {
-            Heading(category.name, size: 20, relativeTo: .title3)
-            Masonry(columns: columns, gap: gap) {
-                ForEach(saves, id: \.id) { save in
-                    NavigationLink(value: save) { SaveCard(save: save, width: cardWidth) }
-                        .buttonStyle(.plain)
-                        .growthSource(save.id, in: cards)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
-                        // Again when another card has become the last one, for example because that was deleted.
-                        .task(id: list.saves.last?.id) { problem = await problemWith { try await list.loadMore(at: save) } ?? problem }
+        VStack(alignment: .leading, spacing: 10) {
+            NavigationLink(value: Search(category: category)) {
+                HStack(spacing: 6) {
+                    Heading(category.name, size: 20, relativeTo: .title3)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(QuietText()).accessibilityHidden(true)
                 }
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows all of them")
+            // Room to tap, without moving anything.
+            .padding(.vertical, -10)
+            CardGrid(saves: saves, width: width, cards: cards, last: list.saves.last?.id) { save in
+                problem = await problemWith { try await list.loadMore(at: save) } ?? problem
             }
         }
-    }
-
-    /// Undo stays for 5 seconds, and longer when it has to be found by listening.
-    private func letUndoPass() async {
-        guard let undo = list.undo else { return }
-        AccessibilityNotification.Announcement(undo.message).post()
-        try? await Task.sleep(for: .seconds(isVoiceOverOn ? 20 : 5))
-        if !Task.isCancelled { run { try await list.finishUndo() } }
-    }
-
-    private func run(_ work: @escaping () async throws -> Void) {
-        Task { problem = await problemWith(work) ?? problem }
     }
 
     private func refresh() async { problem = await problemWith { try await list.refresh() } }
 }
 
-private extension View {
-    /// The board has its own heading.
+/// A card that was tapped.
+struct OpenSave: Hashable {
+    struct Source: Hashable { let id: Save.ID, search: Search? }
+    let save: Save
+    /// The same save can be on the board and on a page above it.
+    let from: Search?
+    var source: Source { Source(id: save.id, search: from) }
+}
+
+/// Cards in columns, each of which opens its save.
+struct CardGrid: View {
+    let saves: [Save]
+    let width: CGFloat
+    /// What found them. nil on the board.
+    var search: Search?
+    let cards: Namespace.ID
+    /// The last card of all, which may be in another section.
+    let last: Save.ID?
+    let appeared: (Save) async -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let gap: CGFloat = 8
+
+    var body: some View {
+        let columns = typeSize.columns
+        let cardWidth = (width - Self.gap * CGFloat(columns - 1)) / CGFloat(columns)
+        Masonry(columns: columns, gap: Self.gap) {
+            ForEach(saves, id: \.id) { save in
+                NavigationLink(value: OpenSave(save: save, from: search)) { SaveCard(save: save, width: cardWidth) }
+                    .buttonStyle(.plain)
+                    .growthSource(OpenSave(save: save, from: search).source, in: cards)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
+                    // Again when another card has become the last one, for example because that was deleted.
+                    .task(id: last) { await appeared(save) }
+            }
+        }
+    }
+}
+
+extension DynamicTypeSize {
+    /// Of cards next to each other.
+    var columns: Int { isAccessibilitySize ? 1 : 2 }
+}
+
+extension View {
+    /// Where cards and headings lead.
+    func opensSaves(of list: SavesList, growingIn cards: Namespace.ID, problem: Binding<String?>) -> some View {
+        navigationDestination(for: OpenSave.self) { SavePage(opened: $0.save, list: list, problem: problem).withoutTabs().growing(from: $0.source, in: cards) }
+            .navigationDestination(for: Search.self) { FoundPage(search: $0, list: list, problem: problem, cards: cards) }
+    }
+
+    func boardMargins() -> some View { padding(.horizontal, 16).padding(.bottom, 26) }
+
+    /// Keeps the clock readable when cards pass under it.
+    func readableClock() -> some View {
+        safeAreaBar(edge: .top, spacing: 0) { Color.clear.frame(height: 0) }.scrollEdgeEffectStyle(.hard, for: .top)
+    }
+}
+
+extension View {
+    /// A page's title in Fond's own type. Small and in the bar once the page is scrolled.
+    @ViewBuilder func bigTitle(_ title: String) -> some View {
+        // It can be a city's name from a post, so never read as formatting.
+        let titled = navigationTitle(Text(verbatim: title))
+        #if os(iOS)
+        titled.toolbarTitleDisplayMode(.large).toolbar { ToolbarItem(placement: .largeTitle) { Heading(title, size: 34, relativeTo: .largeTitle).frame(maxWidth: .infinity, alignment: .leading) } }
+        #else
+        titled
+        #endif
+    }
+
+    /// For a screen with a heading of its own.
     @ViewBuilder func withoutBar() -> some View {
         #if os(iOS)
         toolbarVisibility(.hidden, for: .navigationBar)
@@ -109,7 +144,7 @@ private extension View {
     }
 
     /// A card that a save page grows out of.
-    @ViewBuilder func growthSource(_ id: Save.ID, in cards: Namespace.ID) -> some View {
+    @ViewBuilder func growthSource(_ id: OpenSave.Source, in cards: Namespace.ID) -> some View {
         #if os(iOS)
         matchedTransitionSource(id: id, in: cards) { $0.clipShape(SaveCard.shape) }
         #else
@@ -117,11 +152,27 @@ private extension View {
         #endif
     }
 
-    @ViewBuilder func growing(from id: Save.ID, in cards: Namespace.ID, reduceMotion: Bool) -> some View {
+    func growing(from id: OpenSave.Source, in cards: Namespace.ID) -> some View { modifier(Growing(id: id, cards: cards)) }
+
+    @ViewBuilder func withoutTabs() -> some View {
         #if os(iOS)
-        if reduceMotion { self } else { navigationTransition(.zoom(sourceID: id, in: cards)) }
+        toolbarVisibility(.hidden, for: .tabBar)
         #else
         self
+        #endif
+    }
+}
+
+private struct Growing: ViewModifier {
+    let id: OpenSave.Source
+    let cards: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if reduceMotion { content } else { content.navigationTransition(.zoom(sourceID: id, in: cards)) }
+        #else
+        content
         #endif
     }
 }

@@ -30,7 +30,7 @@ public struct FondRoot: View {
                     .safeAreaInset(edge: .bottom) { Button("Try with sample data") { sample = .sample() }.padding(.bottom) }
                 #endif
             } else if let me = session.me {
-                if me.instagram == nil { ConnectView(instagram: instagramLink) } else { BoardView(session: session) }
+                if me.instagram == nil { ConnectView(instagram: instagramLink) } else { HomeView(session: session) }
             } else if let problem {
                 ContentUnavailableView { Label("Fond isn't answering", systemImage: "wifi.slash") } description: { Text(problem) } actions: { Button("Try again") { Task { await load() } } }
             } else {

@@ -24,6 +24,17 @@ public final class SampleServer: ClientTransport {
             isLinked.withLock { $0 = true }
             answer = linked
         case "listSaves": answer = String(decoding: try JSONEncoder.fond.encode(Components.Schemas.SavesPage(saves: saves.withLock(\.self))), as: UTF8.self)
+        case "searchSaves":
+            guard let body else { return (HTTPResponse(status: .badRequest), nil) }
+            let search = try JSONDecoder().decode(Components.Schemas.Search.self, from: try await Data(collecting: body, upTo: 10_000))
+            let found = read.filter { $0.isFound(by: search) }
+            answer = String(decoding: try JSONEncoder.fond.encode(Components.Schemas.SavesPage(saves: found)), as: UTF8.self)
+        case "getOverview":
+            let categories = Category.allCases.map { category in Components.Schemas.CategoryCount(category: category, count: read.count { $0.category == category }) }
+            let cities = Dictionary(grouping: read.filter { $0.places.contains { $0.city != nil } }) { $0.places.lazy.compactMap(\.city).first!.value }.map { name, saves in
+                CityCount(name: name, count: saves.count, probably: saves.count { $0.places.allSatisfy { $0.city?.source != .creator && $0.confirmed != true } })
+            }
+            answer = String(decoding: try JSONEncoder.fond.encode(Overview(categories: categories.filter { $0.count > 0 }, cities: cities.sorted { ($1.count, $0.name) < ($0.count, $1.name) })), as: UTF8.self)
         case "changeSave", "deleteSave":
             let id = request.path?.split(separator: "/").last.map(String.init)
             var changes: [SaveChange] = [.delete]
@@ -38,6 +49,8 @@ public final class SampleServer: ClientTransport {
         }
         return (HTTPResponse(status: .ok, headerFields: [.contentType: "application/json"]), HTTPBody(answer))
     }
+
+    private var read: [Save] { saves.withLock(\.self).filter { $0.state != .reading } }
 
     /// One of each way a save can read, newest first, and then enough others to fill the board.
     private static var made: [Save] {
@@ -70,6 +83,21 @@ public final class SampleServer: ClientTransport {
         let title = title.map { #""title":{"value":"\#($0)","source":"estimated"},"# } ?? ""
         let json = #"{"id":"sample-\#(hoursAgo)","saved_at":"\#(savedAt)","category":"\#(category)",\#(title)"places":[\#(places.joined(separator: ","))],"state":"\#(state)","done":false\#(more)}"#
         return try! JSONDecoder.fond.decode(Save.self, from: Data(json.utf8)) // our own words, just above
+    }
+}
+
+private extension Save {
+    /// Roughly as the server does it, which also puts matching names first.
+    func isFound(by search: Components.Schemas.Search) -> Bool {
+        let said: [String?] = [title?.value, note, category.name] + places.flatMap { place -> [String?] in [place.name, place.area?.value, place.city?.value, place.country?.value] }
+        let words = Self.words(said.compactMap(\.self).joined(separator: " "))
+        return (search.category == nil || search.category == category)
+            && (search.city == nil || places.contains { $0.city?.value == search.city })
+            && Self.words(search.words ?? "").allSatisfy { wanted in words.contains { $0.hasPrefix(wanted) } }
+    }
+
+    static func words(_ text: String) -> [Substring] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split { !$0.isLetter && !$0.isNumber }
     }
 }
 

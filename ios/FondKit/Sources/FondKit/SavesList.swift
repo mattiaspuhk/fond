@@ -20,36 +20,35 @@ public final class SavesList {
     public private(set) var hasLoaded = false
     public private(set) var undo: Undo?
 
-    /// As the server last told us, plus every change it has accepted since.
-    private var known: [Save] = []
+    /// How many changes the server has accepted. Anything counted before the last one is out of date.
+    public private(set) var accepted = 0
+
+    /// Every save seen so far, on the board or in a search, as the server last told us, plus every change it has accepted since.
+    private var known: [Save.ID: Save] = [:]
+    /// What the board has loaded, in the server's order.
+    private var board: [Save.ID] = []
     /// Not accepted yet, oldest first.
     private var pending: [Pending] = []
 
     private let session: Session
     private var next: String?
     private var isLoadingMore = false
-    private var accepted = 0
     private var sending: Task<Void, any Error>?
 
     public init(session: Session) { self.session = session }
 
-    public var saves: [Save] {
-        if pending.isEmpty { return known }
-        return known.compactMap { save in
-            pending.reduce(Optional(save)) { save, waiting in waiting.save == save?.id ? save.flatMap(waiting.change.applied) : save }
-        }
+    public var saves: [Save] { board.compactMap(latest) }
+
+    /// The save as it is now, wherever it was found. nil when it's gone.
+    public func latest(_ id: Save.ID) -> Save? {
+        pending.reduce(known[id]) { save, waiting in waiting.save == id ? save.flatMap(waiting.change.applied) : save }
     }
 
     // MARK: Loading
 
     public func refresh() async throws {
-        var before: Int
-        repeat {
-            before = accepted
-            let page = try await session.saves()
-            // An answer from before a change was accepted would undo it on screen.
-            if before == accepted { (known, next, hasLoaded) = (page.saves, page.next, true) }
-        } while before != accepted
+        (board, next) = try await load { try await $0.saves() }
+        hasLoaded = true
     }
 
     /// Call when a card comes on screen. Does nothing until that's the last one.
@@ -57,11 +56,25 @@ public final class SavesList {
         guard let after = next, save.id == saves.last?.id, !isLoadingMore else { return }
         isLoadingMore = true
         defer { isLoadingMore = false }
-        let page = try await session.saves(after: after)
+        let page = try await load { try await $0.saves(after: after) }
         guard after == next else { return } // refreshed meanwhile
-        known += page.saves
+        board += page.ids
         next = page.next
     }
+
+    /// Asks for a page of saves and remembers them. Asks again when a change was accepted meanwhile, because an answer
+    /// from before it would undo it on screen.
+    func load(_ page: (Session) async throws -> (saves: [Save], next: String?)) async throws -> (ids: [Save.ID], next: String?) {
+        while true {
+            let before = accepted
+            let (saves, next) = try await page(session)
+            guard before == accepted else { continue }
+            for save in saves { known[save.id] = save }
+            return (saves.map(\.id), next)
+        }
+    }
+
+    public func overview() async throws -> Overview { try await session.overview() }
 
     // MARK: Changing
 
@@ -138,12 +151,12 @@ public final class SavesList {
             do {
                 try await session.change(waiting.save, waiting.change)
             } catch FondError.refused(.notFound) {
-                known.removeAll { $0.id == waiting.save }
+                known[waiting.save] = nil
                 accepted += 1
                 if waiting.change == .delete { return }
                 throw FondError.refused(.notFound)
             }
-            known = known.compactMap { $0.id == waiting.save ? waiting.change.applied(to: $0) : $0 }
+            known[waiting.save] = known[waiting.save].flatMap(waiting.change.applied)
             accepted += 1
         }
         sending = task

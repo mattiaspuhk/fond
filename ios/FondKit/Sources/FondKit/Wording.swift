@@ -82,6 +82,11 @@ extension Place {
     }
 }
 
+extension CityCount {
+    /// "3, 2 of them probably", when Fond worked out the city of two.
+    public var howMany: String { probably == 0 ? "\(count)" : probably == count ? "\(count), probably" : "\(count), \(probably) of them probably" }
+}
+
 extension Category {
     public var name: String {
         switch self {

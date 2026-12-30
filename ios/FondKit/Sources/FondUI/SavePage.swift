@@ -12,7 +12,7 @@ struct SavePage: View {
     @Environment(\.openURL) private var openURL
 
     /// The list has the latest. A save that just left it stays readable until the page is closed.
-    private var save: Save { list.saves.first { $0.id == opened.id } ?? opened }
+    private var save: Save { list.latest(opened.id) ?? opened }
     private var onlyPlace: Place? { save.places.count == 1 ? save.places[0] : nil }
 
     var body: some View {
@@ -206,7 +206,7 @@ struct NoteSheet: View {
 // MARK: Pieces
 
 /// Rows on one grey card, with thin lines between them.
-private struct RowGroup<Content: View>: View {
+struct RowGroup<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -224,7 +224,7 @@ private struct RowGroup<Content: View>: View {
 }
 
 /// Left: the fact. Right: where it came from, or what you can do.
-private struct Row: View {
+struct Row: View {
     let text: String
     let value: String?
     let symbol: String?
@@ -278,6 +278,8 @@ struct UndoToast: View {
         .padding(.trailing, 10)
         .padding(.vertical, 5)
         .background(.primary, in: .rect(cornerRadius: 27, style: .continuous))
+        // Any larger and only the first letters of the name would fit. VoiceOver reads all of it.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
