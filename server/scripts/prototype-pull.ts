@@ -47,9 +47,13 @@ function sourceUrl(): string {
 }
 
 /** Only the kind of error. The rest could quote the address, which holds the password, or a message. */
-const reason = (err: unknown): string => errorCode(err) ?? 'no reason given';
+function reason(err: unknown): string {
+  return errorCode(err) ?? 'no reason given';
+}
 
-const isWaking = (): void => console.log('The database on Railway was asleep. Waiting until it is awake, up to a minute...');
+function isWaking(): void {
+  console.log('The database on Railway was asleep. Waiting until it is awake, up to a minute...');
+}
 
 async function pickSender(source: Db): Promise<string> {
   console.log('Looking who has saved something...');
