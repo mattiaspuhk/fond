@@ -3,7 +3,7 @@
  * Instagram saves come in under a sender. Signing in with Apple makes a second user, until a link code
  * sent to that Instagram chat shows that both are the same person.
  */
-import { and, count, eq, gt, isNull } from 'drizzle-orm';
+import { and, count, eq, gt, isNull, notInArray } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { moveSave } from '../db/saves.ts';
 import { agentConnections, apiTokens, imports, linkCodes, saves, sessions, users } from '../db/schema.ts';
@@ -100,6 +100,9 @@ export async function claimLink(db: Db, myId: string, code: string): Promise<Use
     const refused = refusal(me, theirs); // again, because someone else may have been linking it
     if (refused) return refused;
 
+    // Nearly all of them at once, and then one by one what both have.
+    const both = tx.select({ postId: saves.postId }).from(saves).where(eq(saves.userId, theirs.id));
+    await tx.update(saves).set({ userId: theirs.id }).where(and(eq(saves.userId, me.id), notInArray(saves.postId, both)));
     for (const save of await tx.select().from(saves).where(eq(saves.userId, me.id))) await moveSave(tx, save, { userId: theirs.id, postId: save.postId });
     await tx.update(imports).set({ userId: theirs.id }).where(eq(imports.userId, me.id));
     await tx.update(sessions).set({ userId: theirs.id }).where(eq(sessions.userId, me.id));

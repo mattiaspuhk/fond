@@ -63,6 +63,11 @@ struct QuietText: ShapeStyle {
     func resolve(in environment: EnvironmentValues) -> Color.Resolved { Color(hex: environment.colorScheme == .dark ? 0xA3A3A9 : 0x5F5F64).resolve(in: environment) }
 }
 
+/// A sheet nothing shines through, in the system's own colours.
+struct SolidSheet: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color.Resolved { Color(hex: environment.colorScheme == .dark ? 0x1C1C1E : 0xFFFFFF).resolve(in: environment) }
+}
+
 private extension Color {
     init(hex: UInt32) {
         self.init(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)

@@ -50,7 +50,10 @@ public struct FondRoot: View {
         .sheet(isPresented: Binding { isInSettings && session.isSignedIn } set: { isInSettings = $0 }) { SettingsView(instagram: instagramLink) }
         .environment(session)
         .task(id: session.isSignedIn ? ObjectIdentifier(session) : nil) { await load() }
-        .onOpenURL { linkCode = LinkCode($0) ?? linkCode }
+        .onOpenURL {
+            guard let code = LinkCode($0) else { return }
+            (linkCode, isInSettings) = (code, false) // only one sheet at a time
+        }
         #if DEBUG
         // Sample data has no Instagram to go to, so "Open Instagram" skips to the link Fond would send back.
         .environment(\.openURL, OpenURLAction { url in
@@ -129,7 +132,7 @@ extension View {
     }
 
     /// A low sheet lets the cards behind it shine through, which makes its text hard to read.
-    func overCards() -> some View { presentationBackground { Rectangle().fill(.background) } }
+    func overCards() -> some View { presentationBackground { Rectangle().fill(SolidSheet()) } }
 
     /// A sheet's title, small and in the middle.
     @ViewBuilder func smallTitle() -> some View {

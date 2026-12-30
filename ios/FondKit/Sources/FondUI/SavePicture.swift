@@ -25,7 +25,7 @@ struct SavePicture: View {
     }
 }
 
-/// Pictures from other people's sites, made small before they're drawn. Sites get no cookies, and nothing says who asks.
+/// Pictures from other people's sites, made small before they're drawn. Sites get no cookies.
 @MainActor enum Pictures {
     private static let cache: NSCache<NSURL, CGImage> = {
         let cache = NSCache<NSURL, CGImage>()
@@ -37,6 +37,7 @@ struct SavePicture: View {
         settings.httpCookieStorage = nil
         settings.urlCredentialStorage = nil
         settings.timeoutIntervalForRequest = 20
+        settings.timeoutIntervalForResource = 60
         return URLSession(configuration: settings)
     }()
     private static let mostBytes = 15 * 1024 * 1024

@@ -3,12 +3,12 @@
  * It reads all of one person's saves each time and compares them here. That's at most a few thousand short rows, and
  * it lets accents and languages without spaces work the same way as in evidence.ts.
  */
-import { eq } from 'drizzle-orm';
+import { and, eq, not } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { saves } from '../db/schema.ts';
 import { CATEGORIES, CATEGORY_LABELS, type Category } from '../lib/categories.ts';
 import { NO_EDGES, normalise } from '../pipeline/evidence.ts';
-import { isLooseLink, listed, pageOf, saveRows, type ListedSave, type SaveRow, type SavesPage } from './savesList.ts';
+import { isLoose, isLooseLink, listed, pageOf, saveRows, type ListedSave, type SaveRow, type SavesPage } from './savesList.ts';
 
 export interface Search {
   /** Every word has to be in the save, at the start of a word: "nood lon" finds noodles in London. */
@@ -62,7 +62,7 @@ export interface Overview {
 
 /** How many saves there are in each category and city that has any, cities with the most first. */
 export async function overview(db: Db, userId: string): Promise<Overview> {
-  const all = (await saveRows(db, eq(saves.userId, userId))).map((row) => ({ row, save: listed(row) })).filter(({ row, save }) => isThere(row, save) && !isLooseLink(save)).map(({ save }) => save);
+  const all = (await saveRows(db, and(eq(saves.userId, userId), not(isLoose)))).map((row) => ({ row, save: listed(row) })).filter(({ row, save }) => isThere(row, save)).map(({ save }) => save);
   const cities = new Map<string, Overview['cities'][number]>();
   for (const save of all) {
     const here = new Map<string, { name: string; isGuess: boolean }>();

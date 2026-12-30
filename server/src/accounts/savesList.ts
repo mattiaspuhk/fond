@@ -87,7 +87,7 @@ const gaveUp = sql<boolean>`exists (select 1 from ${extractions} e where e.post_
 const isReading = sql<boolean>`(${extractions.id} is null and (${posts.caption} is not null or ${posts.mediaUrl} is not null) and not ${gaveUp})`;
 const isLinkOnly = sql<boolean>`(${saves.source} = 'import' and ${extractions.data} is null and not ${isReading})`;
 /** Someone who moves one to a category wants to see it there. */
-const isLoose = sql<boolean>`(${isLinkOnly} and coalesce(${saves.category}, 'other') = 'other')`;
+export const isLoose = sql<boolean>`(${isLinkOnly} and coalesce(${saves.category}, 'other') = 'other')`;
 /** The same, for a save that was read already. */
 export const isLooseLink = (save: ListedSave): boolean => save.state === 'link_only' && save.category === 'other';
 
