@@ -117,6 +117,7 @@ struct Wanted: Hashable {
             return (Set(numbers), words.filter { !numbers.contains($0) })
         }
         let (mine, there) = (parts(address), parts(theirs))
+        if there.numbers.isEmpty, there.street.isEmpty { return .unclear } // only "Lisbon", as for many sights
         let (short, long) = mine.street.count < there.street.count ? (mine.street, there.street) : (there.street, mine.street)
         // "St" is "Street", and "E" is "East".
         let shared = short.count { word in long.contains { $0.hasPrefix(word) || word.hasPrefix($0) } }

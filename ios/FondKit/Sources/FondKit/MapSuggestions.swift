@@ -11,13 +11,16 @@ extension Wanted {
     /// - Parameter middle: of a city or a neighbourhood. Only asked for when a name fits.
     @MainActor func suggestions(in spots: [Spot], middle: (String) async throws -> Spot?) async throws -> [Spot] {
         var seen: Set<Spot.ID> = []
-        let spots = spots.filter { seen.insert($0.id).inserted }
+        // Another branch than the one at the address is no question.
+        let spots = spots.filter { seen.insert($0.id).inserted && compare($0) != .other }
         let fitting = spots.filter { isRightKind($0) && soundsLike($0) }
         // Apple found one sight, and calls it nothing but what it is: "Lisbon Castle" for Castelo de São Jorge.
         let sights = spots.filter { isRightKind($0) }
         let lone = fitting.isEmpty && !isFood && sights.count == 1 ? sights.filter(isDescribed) : []
         var likely: [Spot] = []
         for spot in fitting + lone where try await isThere(spot, middle) { likely.append(spot) }
+        let atAddress = likely.filter { compare($0) == .same }
+        if !atAddress.isEmpty { likely = atAddress }
         // Without a city, anything that goes by this name could be meant.
         if city == nil, likely.count != 1 || spots.count(where: { Self.words($0.name) == Self.words(name) }) > 1 { return [] }
 
@@ -57,6 +60,7 @@ extension Wanted {
         let its = Set(([spot.city].compactMap(\.self) + spot.within).flatMap(Self.words)).subtracting(my)
         let their = telling(theirs).filter { !its.contains($0) }
         guard !my.isEmpty, !their.isEmpty else { return false }
+        if compare(spot) == .same, Self.isAll(my, in: their) || Self.isAll(their, in: my) { return true }
         let (myKinds, theirKinds) = (Self.kinds(mine), Self.kinds(theirs))
         if isFood {
             // "Da Enzo" for Da Enzo al 29, which is at number 29.

@@ -127,7 +127,7 @@ private func spot(_ id: String, _ name: String, city: String? = nil, within: [St
     @Test func theOnlyBranchOnTheMapMayBeAnotherOne() async throws {
         #expect(try await match(page("Lumo", at: "7 Dock Street"), branch("1", at: "22 Kingly Road, Leeds")) == nil)
         #expect(try await match(page("Lumo", at: "7 Dock Street"), branch("1", at: "22 Kingly Road, Leeds"), branch("2", at: "Dock Street, Leeds")) == "2")
-        for unclear in ["Dock Street, Leeds", "7 Quay Road, Leeds", nil] { #expect(try await match(page("Lumo", at: "7 Dock Street"), branch("1", at: unclear)) == "1") }
+        for unclear in ["Dock Street, Leeds", "7 Quay Road, Leeds", "Leeds", nil] { #expect(try await match(page("Lumo", at: "7 Dock Street"), branch("1", at: unclear)) == "1") }
     }
 
     @Test func asksAgainWithoutTheAddress() async throws {
@@ -170,9 +170,9 @@ private func spot(_ id: String, _ name: String, city: String? = nil, within: [St
 }
 
 @MainActor struct MapSuggestionsTests {
-    private func suggested(_ name: String, area: String? = nil, city: String? = "Leeds", country: String? = nil, a category: FondKit.Category = .foodPlace, _ spots: Spot..., middles: [String: Spot] = [:]) async throws -> [String] {
+    private func suggested(_ name: String, area: String? = nil, city: String? = "Leeds", country: String? = nil, on street: String? = nil, a category: FondKit.Category = .foodPlace, _ spots: Spot..., middles: [String: Spot] = [:]) async throws -> [String] {
         func detail(_ value: String?) -> Components.Schemas.Detail? { value.map { .init(value: $0, source: .creator) } }
-        let wanted = Wanted(Place(name: name, source: .creator, area: detail(area), city: detail(city), country: detail(country)), in: category)
+        let wanted = Wanted(Place(name: name, source: .creator, address: detail(street), area: detail(area), city: detail(city), country: detail(country)), in: category)
         return try await wanted.suggestions(in: spots) { middles[$0] }.map(\.id)
     }
     private func food(_ id: String, _ name: String, city: String = "Leeds", at: Double = 1, address: String? = nil) -> Spot {
@@ -224,6 +224,17 @@ private func spot(_ id: String, _ name: String, city: String? = nil, within: [St
         let dock = spot("d", "Dock", at: 1.045), middles = ["Dock, Leeds": dock, "Leeds": spot("c", "Leeds", at: 1)]
         #expect(try await suggested("Lumo", area: "Dock", branches[0], branches[3], middles: middles) == ["4"]) // the other is too far
         #expect(try await suggested("Lumo", branches[0], food("5", "Lumo House", at: 1.0101)) == ["1"]) // the same one twice
+    }
+
+    @Test func anAddressSaysWhichOneToAskAbout() async throws {
+        let branches = (1...4).map { food("\($0)", "Lumo \($0)", at: 1 + Double($0) / 100, address: "\($0 * 11) \($0 == 4 ? "Mill Lane" : "Dock Street"), Leeds") }
+        #expect(try await suggested("Lumo Bar", on: "33 Dock St", branches[0], branches[1], branches[2], branches[3]) == ["3"])
+        #expect(try await suggested("Lumo Bar", on: "Dock Street", branches[0], branches[1], branches[3]) == ["1", "2"]) // the other is surely elsewhere
+        #expect(try await suggested("Lumo Bar", on: "9 Quay Road", branches[0], branches[1]).isEmpty)
+        #expect(try await suggested("Lumo Kitchen", on: "33 Dock Street", food("1", "Lumo", address: "33 Dock Street, Leeds")) == ["1"])
+        #expect(try await suggested("Lumo Kitchen", food("1", "Lumo", address: "33 Dock Street, Leeds")).isEmpty) // without the address that could be another
+        #expect(try await suggested("Olive", on: "33 Dock Street", branches[2]).isEmpty) // someone else's, in the same house
+        #expect(try await suggested("Lumo Bar", on: "33 Dock Street", food("1", "Lumo", address: "Leeds"), food("2", "Lumo House", at: 1.1)) == ["1", "2"]) // Apple doesn't say
     }
 }
 

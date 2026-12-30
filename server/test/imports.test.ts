@@ -119,6 +119,18 @@ describe('importing', () => {
     expect((await t.db.select().from(extractions)).map((e) => e.title)).toEqual(['FAKE caption: Bao', 'FAKE caption: Bao']);
   });
 
+  it('one that says the City of London is found in London', async () => {
+    await person('FAKE_BOB');
+    const said = (value: string) => ({ value, source: 'creator' as const });
+    t.setExtractor(async () => ({ category: 'food_place', title: 'Bao', summary: null, tags: [], data: { sources: {}, places: [{ name: 'Bao', source: 'creator', city: said('City of London'), country: said('United Kingdom'), area_hint: null }] } }));
+    const { postId } = await shared('READ', new Date(), 'FAKE_BOB');
+    await t.queue.extractPost(postId, t.asDb);
+    await t.drain();
+    await bring(older([{ code: 'READ' }, { code: 'UNKNOWN' }]));
+    for (const search of [{ city: 'London' }, { words: 'london' }]) expect((await searchSaves(t.asDb, me, search)).saves).toMatchObject([{ places: [{ city: { value: 'City of London' } }] }]);
+    expect(await overview(t.asDb, me)).toMatchObject({ cities: [{ name: 'City of London', count: 1 }] });
+  });
+
   it('sharing an imported post later fills it in, and it is still one save', async () => {
     await bring(older([{ code: 'A' }]));
     await shared('A', new Date());
