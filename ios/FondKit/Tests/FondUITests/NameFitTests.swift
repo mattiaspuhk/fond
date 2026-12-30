@@ -39,6 +39,13 @@ struct NameFitTests {
         #expect(fit(Self.names[14]).last?.text.hasSuffix("…") == true)
     }
 
+    @Test func aWordInPiecesLeavesNoLetterAlone() {
+        for site in ["cookiesandkitchens.com", "recipekitchens.com"] {
+            let pieces = NameFit(site, isGuess: false, width: 162, sizes: .card).lines.map(\.text)
+            #expect(pieces.count == 2 && pieces.allSatisfy { $0.count > 5 && !$0.contains(" ") }, "\(pieces)")
+        }
+    }
+
     @Test func onlyAlphabetsWithCapitalsGetHyphens() {
         #expect(fit("Llanfairpwllgwyngyll").first?.text.hasSuffix("-") == true)
         #expect(!fit(String(repeating: "東京", count: 12)).contains { $0.text.contains("-") })

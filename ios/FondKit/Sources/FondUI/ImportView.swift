@@ -10,8 +10,9 @@ struct ImportView: View {
 
     var body: some View {
         ScrollingPage {
+            if let problem { Label { Text(verbatim: problem) } icon: { Image(systemName: "exclamationmark.circle") } }
             if let running = session.lastImport, running.status == .saving {
-                ProgressView(value: Double(running.done), total: Double(max(running.total, 1))) { Text(verbatim: running.progress).monospacedDigit() }
+                ProgressView(value: Double(running.done), total: Double(max(running.total, 1))) { Text(verbatim: running.progress).monospacedDigit() }.tint(.primary)
                 Text("You can leave this page. Fond goes on by itself.").foregroundStyle(QuietText())
             } else if let over = session.lastImport {
                 Label { Text(verbatim: over.result) } icon: { Image(systemName: over.status == .done ? "checkmark.circle" : "exclamationmark.circle") }
@@ -22,7 +23,6 @@ struct ImportView: View {
                 Label("Instagram tells you when the file is ready, which can take days. Download it, and tap it in the Files app to unpack it.", systemImage: "3.circle")
                 Label("Come back here and choose saved_posts.json. It's in the folder your_instagram_activity, under saved.", systemImage: "4.circle")
             }
-            if let problem { Label { Text(verbatim: problem) } icon: { Image(systemName: "exclamationmark.circle") } }
         } action: {
             Button { isChoosing = true } label: {
                 Text(session.lastImport == nil ? "Choose the file" : "Choose another file").frame(maxWidth: .infinity)

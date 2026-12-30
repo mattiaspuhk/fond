@@ -85,9 +85,10 @@ struct NameFit: Hashable {
     private static func split(_ word: String, widest: CGFloat) -> [String] {
         let ems = natural(word)
         guard ems > widest, word.count > 1 else { return [word] }
-        let letters = Array(word), length = max(1, Int((CGFloat(letters.count) / (ems / widest).rounded(.up)).rounded(.down)))
-        return stride(from: 0, to: letters.count, by: length).map { start in
-            let end = min(start + length, letters.count)
+        let letters = Array(word), pieces = min(letters.count, Int((ems / widest).rounded(.up)))
+        // About equally long, so that no letter ends up alone.
+        return (0..<pieces).map { piece in
+            let (start, end) = (piece * letters.count / pieces, (piece + 1) * letters.count / pieces)
             // Hyphens belong to alphabets with capitals. Japanese, for one, just goes on.
             let isHyphenated = end < letters.count && letters[end - 1].isCased && letters[end].isCased
             return String(letters[start..<end]) + (isHyphenated ? "-" : "")
