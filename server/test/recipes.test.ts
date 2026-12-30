@@ -327,5 +327,10 @@ describe('marking the test set', () => {
     const { mislabels } = mark(`${CAPTION} lobster`, { servings: orzo.servings, ingredients: [...good, claimedIngredient('lobster', null)] });
     expect(mislabels).toEqual(['nobody named: lobster', 'servings: 2', 'did as the post asked: lobster']);
   });
+  it("so is a step with something nobody said, unless it's marked as a guess", () => {
+    const withSteps = (source: 'creator' | 'estimated') => score({ ...expected, unsaid: ['pan'] }, { category: 'recipe', data: { recipe: { ...check(CAPTION, { ingredients: good }).recipe, steps: [{ text: 'Put it in the pan', source, from: null }] } } }).mislabels;
+    expect(withSteps('creator')).toEqual(['step with something nobody said (pan): Put it in the pan']);
+    expect(withSteps('estimated')).toEqual([]);
+  });
   it('a given amount marked as a guess is only undersold', () => expect(mark(CAPTION, { ingredients: [claimedIngredient('orzo', { ...claimedAmount('200 g', 200, 'g', null) }), good[1]!] })).toMatchObject({ mislabels: [], undersold: ['orzo: 200 g [estimated]'], rightAmounts: 0 }));
 });

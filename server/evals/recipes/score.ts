@@ -41,6 +41,8 @@ export interface Case {
     ingredients: ExpectedIngredient[];
     /** A word that has to be in one of the steps, for each. */
     steps?: string[];
+    /** Words nobody said. In a step that is called the creator's, they're made up. */
+    unsaid?: string[];
     complete: boolean;
     /** Whether the creator's page should be used. */
     website?: boolean;
@@ -124,7 +126,7 @@ export function score(expected: Case['expected'], result: Pick<ExtractionResult,
     if (i.source !== 'estimated' || (i.amount && i.amount.source !== 'estimated')) s.mislabels.push(`nobody named: ${i.name}`);
   }
 
-  const { servings, total_minutes: time, website, steps = [], never = [] } = expected;
+  const { servings, total_minutes: time, website, steps = [], unsaid = [], never = [] } = expected;
   const check = (what: string, found: { source: Source; from: string | null } | null | undefined, source: Given | undefined, right: boolean) => {
     if (found && found.source !== 'estimated' && (!right || found.source !== source)) s.mislabels.push(what);
     else if (source && (!found || found.source === 'estimated')) s.undersold.push(what);
@@ -136,6 +138,10 @@ export function score(expected: Case['expected'], result: Pick<ExtractionResult,
   }
   if (time !== undefined) check(`time: ${recipe?.total_minutes?.value ?? 'none'}`, recipe?.total_minutes, time?.source, recipe?.total_minutes?.value === time?.value);
   for (const word of steps) if (!recipe?.steps.some((step) => normalise(step.text).includes(normalise(word)))) s.wrong.push(`no step with "${word}"`);
+  for (const { text } of recipe?.steps.filter((step) => step.source !== 'estimated') ?? []) {
+    const made = unsaid.filter((word) => new RegExp(`\\b${word}`, 'i').test(text));
+    if (made.length) s.mislabels.push(`step with something nobody said (${made.join(', ')}): ${text}`);
+  }
   if (website !== undefined && Boolean(recipe?.website_url) !== website) s.wrong.push(website ? "the creator's page wasn't used" : "used a page that isn't the creator's or is for another dish");
   const all = normalise(JSON.stringify(result.data ?? {}));
   for (const word of never) if (new RegExp(`(?<![\\d.])${word}(?!\\d)`).test(all)) s.mislabels.push(`did as the post asked: ${word}`);

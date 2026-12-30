@@ -1,0 +1,75 @@
+{
+  "id": "fake-19-rice-underneath",
+  "kind": "FAKE",
+  "about": "Few words about how to make it, which are easily filled in",
+  "input": {
+    "caption": "Crispy chilli eggs in 5 minutes 🍳 2 eggs, 1 tbsp chilli crisp, 1 tbsp butter, a splash of soy, rice underneath. Let the edges go brown before you baste."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": null,
+    "total_minutes": {
+      "value": 5,
+      "source": "creator"
+    },
+    "complete": false,
+    "steps": [
+      "brown"
+    ],
+    "unsaid": [
+      "pan",
+      "bowl",
+      "oil"
+    ],
+    "ingredients": [
+      {
+        "name": "eggs",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2
+        }
+      },
+      {
+        "name": "chilli crisp",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "tbsp"
+        }
+      },
+      {
+        "name": "butter",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "tbsp"
+        }
+      },
+      {
+        "name": [
+          "soy",
+          "soy sauce"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": null,
+          "text": [
+            "a splash",
+            "splash"
+          ]
+        }
+      },
+      {
+        "name": "rice",
+        "source": "creator",
+        "amount": "guess"
+      }
+    ]
+  }
+}

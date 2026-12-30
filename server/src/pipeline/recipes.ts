@@ -66,7 +66,8 @@ servings: how many people it feeds, or how many pieces it makes.
 total_minutes: how long the whole dish takes, from start to finish. "creator" only when the post gives that time itself, never when you add up steps. The time of one step isn't the time of the dish. null when you can't tell.
 
 steps: how to make it, in order. One short plain sentence for each, in your own words and in the post's language, with every temperature, time and amount the post gives. Leave out talk that isn't about cooking.
-- source: "creator" when the post says or writes this step, otherwise "estimated". Never invent steps.
+- Add nothing the post doesn't say: no pan, tool, heat or place of your own. "On a bed of mash" becomes "Serve on mash". A step nobody describes is left out, unless the dish can't be made without it.
+- source: "creator" when the post says or writes everything in this step, otherwise "estimated".
 - evidence: the exact words that give this step, copied character for character, as short as possible but with every number that is in your sentence. null when estimated.
 
 If the post holds no recipe, ingredients and steps are empty.`;
