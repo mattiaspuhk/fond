@@ -98,6 +98,13 @@ struct SavedMapView: View {
         withAnimation(reduceMotion ? nil : .smooth) { camera = .rect(all.insetBy(dx: -max(all.width * 0.45, street), dy: -max(all.height * 0.2, street))) }
     }
 
+    /// The sheet covers more than half of the map, so the pin goes in the upper part.
+    private func showAboveItsSheet(_ pin: SavedMap.Pin) {
+        let middle = MKMapPoint(pin.spot.coordinate)
+        let width = 2000 * MKMapPointsPerMeterAtLatitude(pin.spot.coordinate.latitude), height = width * 1.8
+        camera = .rect(MKMapRect(x: middle.x - width / 2, y: middle.y - height * 0.18, width: width, height: height))
+    }
+
     /// "Show on map" on a save's page.
     private func showWhatTheyAskedFor() {
         guard let shown = map.shown else { return }
@@ -105,7 +112,7 @@ struct SavedMapView: View {
         switch shown {
         case .looking: tapped = nil
         case .at(let id):
-            show(map.pins(.init()).filter { $0.id == id })
+            if let pin = map.pins(.init()).first(where: { $0.id == id }) { showAboveItsSheet(pin) }
             tapped = id
             map.stopShowing()
         case .gone:
@@ -408,7 +415,7 @@ private struct MissingPlaces: View {
                     }
                 }
                 if !rest.isEmpty {
-                    Text("Apple Maps has nothing that is surely \(asked.isEmpty ? "one of these" : "one of the rest"). Tap one to pick the right place.").foregroundStyle(QuietText())
+                    Text("Fond didn't find these on Apple Maps. Tap one to look for it yourself.").foregroundStyle(QuietText())
                     RowGroup {
                         ForEach(rest, id: \.entry.id) { item in
                             Button { find(item.entry) } label: { Row(item.entry.place.headline, value: item.entry.place.whereItIs, symbol: "magnifyingglass") }
@@ -431,6 +438,10 @@ private struct IsItThisOne: View {
     let spots: [Spot]
     let confirm: (Spot) -> Void
     let findAnother: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Below each other when the text is too large for next to each other.
+    private var row: AnyLayout { typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10)) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -456,7 +467,7 @@ private struct IsItThisOne: View {
                 ForEach(Array(spots.enumerated()), id: \.element.id) { i, spot in
                     if let item = spot.item {
                         Button { confirm(spot) } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            row {
                                 Text(verbatim: "\(i + 1)").fontWeight(.bold).monospacedDigit()
                                 NameAndAddress(item: item).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
                                 Text("This one").fontWeight(.semibold)

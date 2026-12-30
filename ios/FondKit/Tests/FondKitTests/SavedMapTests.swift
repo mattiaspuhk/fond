@@ -211,7 +211,9 @@ private func spot(_ id: String, _ name: String, city: String? = nil, within: [St
         #expect(try await suggested("Lume", a: .travelSpot, sight("1", "Lume Walking Tour", hasKind: false)).isEmpty)
         #expect(try await suggested("Lume Viewpoint", a: .travelSpot, sight("1", "Leeds Castle"), sight("2", "Leeds Park")).isEmpty)
         #expect(try await suggested("Lume", country: "UK", a: .travelSpot, sight("1", "Lume Hill", country: "PT")).isEmpty)
-        #expect(try await suggested("Secret Beach", city: nil, a: .travelSpot, sight("1", "Secret Beach"), sight("2", "Secret Beach", at: 5)).isEmpty)
+        #expect(try await suggested("Viewpoint 2", city: nil, a: .travelSpot, sight("1", "Viewpoint 2")).isEmpty) // nothing says which country
+        #expect(try await suggested("Lume Rock", city: nil, country: "Norway", a: .travelSpot, sight("1", "Lume Rock", city: nil)) == ["1"])
+        #expect(try await suggested("Secret Beach", city: nil, country: "Norway", a: .travelSpot, sight("1", "Secret Beach"), sight("2", "Secret Beach", at: 5)).isEmpty)
     }
 
     @Test func offersAFewBranchesAndTheOneInTheRightNeighbourhood() async throws {

@@ -39,7 +39,7 @@ extension Wanted {
     @MainActor private func isThere(_ spot: Spot, _ middle: (String) async throws -> Spot?) async throws -> Bool {
         // Apple doesn't say it for every mountain.
         if let mine = country.flatMap(Self.code), let its = spot.country, mine != its { return false }
-        guard city != nil else { return !isFood }
+        guard city != nil else { return !isFood && country.flatMap(Self.code) != nil }
         // On the street they named, however far that goes.
         if let area, spot.mentions(area), isInTown(spot, .exact) { return true }
         if let around = try await neighbourhood(middle) { return spot.location.distance(from: around.location) <= Self.reach(around) }
