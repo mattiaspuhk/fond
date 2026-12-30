@@ -94,6 +94,7 @@ public final class SampleServer: ClientTransport {
             ]),
             save(3, "travel_spot", title: "Five views in Lisbon worth the climb", places: (1...5).map { #"{"name":"Viewpoint \#($0)","source":"creator"}"# }),
             save(26, "travel_spot", places: [#"{"name":"Cadini di Misurina","source":"estimated","country":{"value":"Italy","source":"estimated"}}"#]),
+            save(27, "other", state: "reading", more: #","paused_until":"\#(Date.now.addingTimeInterval(9 * 3600).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))""#),
             save(50, "recipe", title: "One-pan orzo with lemon and feta", more: complete),
             save(75, "outfit", title: "Three ways to wear a linen jacket"),
             save(200, "home_tech", title: "A lamp that clips onto a shelf"),

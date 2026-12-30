@@ -70,7 +70,9 @@ const Save = z.object({
   id: z.uuid(), saved_at: z.iso.datetime(), category: Category, title: Detail.optional(), places: z.array(Place),
   /** Left out when Fond didn't look for one. Without ingredients when it did and found none. */
   recipe: Recipe.optional(),
-  state: z.enum(['reading', 'read', 'unreadable']), url: z.string().optional(),
+  state: z.enum(['reading', 'read', 'unreadable']),
+  /** Only with "reading". Today's spending limit is reached, and Fond goes on reading then. */
+  paused_until: z.iso.datetime().optional(), url: z.string().optional(),
   note: z.string().optional(), done: z.boolean(),
 }).openapi('Save');
 /** Names are the person's own words. Apple's terms allow keeping its Place ID, but not its names, addresses or coordinates. */
@@ -216,7 +218,7 @@ export function appApiRoutes({ db, checkSignIn, disconnectApple, encryptionKey }
   });
   app.openapi(routes.me, async (c) => c.json(await meOf(c.get('user')), 200));
   app.openapi(routes.changeMe, async (c) => c.json(await meOf(await setMapsApp(db, c.get('user').id, c.req.valid('json').maps_app)), 200));
-  const shown = ({ savedAt, ...save }: ListedSave) => ({ ...save, saved_at: savedAt.toISOString() });
+  const shown = ({ savedAt, pausedUntil, ...save }: ListedSave) => ({ ...save, saved_at: savedAt.toISOString(), paused_until: pausedUntil?.toISOString() });
   const page = ({ saves, next }: Page) => ({ saves: saves.map(shown), next });
   app.openapi(routes.saves, async (c) => c.json(page(await listSaves(db, c.get('user').id, c.req.valid('query').after)), 200));
   app.openapi(routes.search, async (c) => c.json(page(await searchSaves(db, c.get('user').id, c.req.valid('json'))), 200));

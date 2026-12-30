@@ -219,6 +219,11 @@ describe('the privacy and terms pages', () => {
     expect(await (await app().request(path)).text()).toContain('write to the Fond team');
   });
 
+  it('the notice says who sees what because of recipes and the map', async () => {
+    const text = await (await t.app.request('/privacy')).text();
+    for (const said of ['Fond opens web pages for recipes', 'The website sees the address of our server', 'When you open the Map tab, it sends the names and cities']) expect(text).toContain(said);
+  });
+
   it('the notice names the days that the clean-up keeps to', async () => {
     const text = await (await t.app.request('/privacy')).text();
     expect(text).toContain(`about ${KEEP_MESSAGES_DAYS} days after they arrive`);

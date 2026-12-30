@@ -162,6 +162,8 @@ export const posts = pgTable('posts', {
   mediaUrlAt: at('media_url_at'),
   /** Goes up when the post gains something worth extracting again: a caption, a first media link. */
   contentVersion: integer('content_version').notNull().default(1),
+  /** Set when a day's money ran out before it was read: when Fond goes on. Only means something while that's ahead. */
+  waitsUntil: at('waits_until'),
   /** Payload from the first save, for debugging. */
   firstPayload: jsonb('first_payload'),
   firstSeenAt: at('first_seen_at').notNull().defaultNow(),

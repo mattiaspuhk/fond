@@ -145,7 +145,11 @@ describe.skipIf(!server)('on a real Postgres', () => {
       for (const mid of ['FAKE_MID_ADA_1', 'FAKE_MID_ADA_2']) await queue.sendReply(mid, db);
       for (const { id } of await sql`select id from posts where caption like 'FAKE caption GONE%'`) await extractPost(db, id, placeholderExtractor, new AbortController().signal);
 
-      const traces = new RegExp(`_ADA|fake\\.ada|${ada!.id}`, 'g');
+      const [alone] = await sql`select id from posts where caption = 'FAKE caption GONE2'`;
+      await sql`update extractions set category = 'recipe', data = ${sql.json({ recipe: { ingredients: [{ name: 'FAKE_ORZO_ADA' }], website_url: 'https://fakekitchen.com/_ADA' } })} where post_id = ${alone!.id}`;
+      await queue.readLater(alone!.id, new Date(Date.now() + 86_400_000));
+
+      const traces = new RegExp(`_ADA|${alone!.id}|fake\\.ada|${ada!.id}`, 'g');
       const before = await everything();
       expect(before.match(traces)!.length).toBeGreaterThan(20);
       expect(before).toMatch(/pgboss\.\w+: .*FAKE_MID_ADA_1/);

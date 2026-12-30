@@ -10,7 +10,7 @@ import { NoUsableAnswer, type AskClaude } from './claude.ts';
 import { names, normalise, type Source } from './evidence.ts';
 import { extractPlaces, type FoundPlace } from './places.ts';
 import { MEDIA, type Material } from './post.ts';
-import { findRecipePage, type PageFinder } from './recipePage.ts';
+import { findRecipePage, type Looked, type PageFinder } from './recipePage.ts';
 import { completeness, extractRecipe, type Recipe } from './recipes.ts';
 import { readScreen } from './screenText.ts';
 
@@ -29,6 +29,8 @@ export interface PostData {
   possible: FoundPlace[];
   /** Left out when this post wasn't searched for a recipe, or the search failed. Its ingredients are [] when there is none. */
   recipe?: Recipe;
+  /** Only while the creator's page is still being looked for. */
+  looked?: Looked;
 }
 
 const HAS_PLACES: readonly (Category | null)[] = ['food_place', 'travel_spot'];
@@ -105,10 +107,13 @@ export function postExtractor({ ask, askAboutVideo, pages, readVideo, videoSende
         if (!recipe) return done(result);
         // "Dinner ideas" and a list leaves the category open until the creator names what goes in.
         if (data.maybe && recipe.ingredients.filter((i) => i.source === 'creator').length < 2) return done(result);
-        const withRecipe = (found: Recipe): ExtractionResult => ({ ...result, category, data: { ...data, maybe: null, recipe: found } satisfies PostData });
+        const { looked = {}, ...before } = data;
+        const withRecipe = (found: Recipe): ExtractionResult => ({ ...result, category, data: { ...before, maybe: null, recipe: found } satisfies PostData });
         if (pages && lacksAmounts(recipe)) {
-          await job.keep({ ...withRecipe(recipe), video });
-          const page = await attempt(findRecipePage(pages, ask, material, result.title, job));
+          const { data: soFar, ...first } = withRecipe(recipe);
+          const keep = () => job.keep({ ...first, data: { ...soFar, looked }, video });
+          await keep();
+          const page = await attempt(findRecipePage(pages, ask, material, result.title, job, looked, keep));
           const withPage = page && (await read({ ...material, page: page.text }));
           if (withPage) recipe = fuller({ ...withPage, website_url: usesPage(withPage) ? page.url : null }, recipe)!;
         }

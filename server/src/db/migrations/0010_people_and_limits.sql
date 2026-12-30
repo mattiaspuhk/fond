@@ -5,6 +5,7 @@ CREATE TABLE "deletions" (
 	"deleted_at" timestamp with time zone NOT NULL
 );
 --> statement-breakpoint
+ALTER TABLE "posts" ADD COLUMN "waits_until" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "usage_events" ADD COLUMN "user_id" uuid;--> statement-breakpoint
 ALTER TABLE "webhook_events" ADD COLUMN "sender_ids" text[] DEFAULT '{}'::text[] NOT NULL;--> statement-breakpoint
 CREATE INDEX "deletions_sender_hash" ON "deletions" USING btree ("sender_hash");--> statement-breakpoint

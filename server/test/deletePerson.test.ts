@@ -37,6 +37,12 @@ async function annAndBob() {
   await t.db.insert(placeCorrections).values({ saveId: theirs!.id, foundName: 'FAKE_FOUND_ANN', city: 'FAKE_CITY_ANN' });
   await t.db.insert(sessions).values({ tokenHash: 'FAKE_SESSION_ANN', userId: ann.id });
   await t.db.insert(usageEvents).values({ id: newId(), postId: theirs!.postId, userId: ann.id, provider: 'anthropic', step: 'places', costUsd: 0.01 });
+  // A recipe that is known, and one whose page is still being looked for.
+  const [alone] = await t.db.select({ id: posts.id }).from(posts).where(eq(posts.caption, 'FAKE caption 2'));
+  const data = { recipe: { ingredients: [{ name: 'FAKE_ORZO' }], website_url: 'https://fakekitchen.com/orzo' }, looked: { found: ['https://fakekitchen.com/other'] } };
+  await t.db.update(extractions).set({ category: 'recipe', data }).where(eq(extractions.postId, alone!.id));
+  await t.db.insert(extractions).values({ id: newId(), postId: alone!.id, status: 'pending', pipelineVersion: 'FAKE', contentVersion: 1, data });
+  await t.queue.readLater(alone!.id, days(1));
   await createApiToken(t.asDb, ann.id, 'FAKE_AGENT_ANN');
   await newLinkCode(t.asDb, ann.id);
   const [message] = await t.db.select().from(inboundMessages).where(eq(inboundMessages.userId, ann.id));
@@ -48,7 +54,8 @@ async function annAndBob() {
 describe('deleting someone', () => {
   it('leaves nothing about them in any table, and everything about the others', async () => {
     const { ann, bob } = await annAndBob();
-    const traces = [/ann/i, new RegExp(ann.id)];
+    const [alone] = await t.db.select({ id: posts.id }).from(posts).where(eq(posts.caption, 'FAKE caption 2'));
+    const traces = [/ann/i, new RegExp(ann.id), new RegExp(alone!.id), /FAKE_ORZO/, /fakekitchen/, /FAKE caption 2/];
     const before = await everything();
     for (const trace of traces) expect(before).toMatch(trace);
     expect(before).toContain('pgboss.job'); // so that the queue was searched too

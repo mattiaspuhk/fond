@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { listSaves } from '../src/accounts/savesList.ts';
 import { costsByWeek, extractions, posts, saves, usageEvents, users } from '../src/db/schema.ts';
 import type { ExtractionJob } from '../src/jobs/extractPost.ts';
 import { EXTRACT_POST, READ_LATER } from '../src/jobs/queue.ts';
@@ -8,7 +9,7 @@ import { loadLimits } from '../src/lib/config.ts';
 import { newId } from '../src/lib/ids.ts';
 import { askClaude } from '../src/pipeline/claude.ts';
 import { postExtractor } from '../src/pipeline/postExtractor.ts';
-import { fakeClaude, foodPlace, placeClaim, testServer } from './helpers.ts';
+import { claimedIngredient, claimedRecipe, fakeClaude, foodPlace, placeClaim, testServer } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof testServer>>;
 let errors: ReturnType<typeof vi.spyOn>;
@@ -39,6 +40,7 @@ async function nextDay() {
   await t.client.exec(`update usage_events set created_at = created_at - interval '1 day'; update pgboss.job set start_after = now() where name = '${READ_LATER}'`);
   await t.drain();
 }
+const shown = async () => (await listSaves(t.asDb, (await t.db.select().from(users))[0]!.id)).saves;
 const current = () => t.db.select().from(extractions).where(eq(extractions.isCurrent, true));
 
 describe('the limit for everyone together', () => {
@@ -51,10 +53,23 @@ describe('the limit for everyone together', () => {
     expect(await t.db.select().from(extractions)).toMatchObject([{ status: 'pending', isCurrent: false, category: 'food_place' }]);
     const [job] = await waiting();
     expect(job!.startAfter).toEqual(tomorrow());
+    expect(await shown()).toMatchObject([{ state: 'reading', pausedUntil: tomorrow() }]);
 
     await nextDay();
     expect(claude.requests).toHaveLength(2); // only the places
     expect(await current()).toMatchObject([{ status: 'done', category: 'food_place', data: { places: [{ name: 'Bao' }] } }]);
+    expect((await shown())[0]).toMatchObject({ state: 'read', pausedUntil: undefined });
+  });
+
+  it('reached between filing a recipe and reading it: the next day only the recipe is paid for', async () => {
+    const claude = await server({ everyone: CALL, person: 1 }, { ...foodPlace, category: 'recipe' }, claimedRecipe({ ingredients: [claimedIngredient('bao', null)] }));
+    await t.deliver(share('FAKE_A'));
+    await t.drain();
+    expect(claude.requests).toHaveLength(1);
+    expect((await shown())[0]!.pausedUntil).toEqual(tomorrow());
+    await nextDay();
+    expect(claude.requests).toHaveLength(2);
+    expect(await current()).toMatchObject([{ status: 'done', category: 'recipe', data: { recipe: { ingredients: [{ name: 'bao' }] } } }]);
   });
 
   it('is reported once a day, however many posts wait', async () => {

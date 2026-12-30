@@ -6,7 +6,7 @@ import { arrayContains, asc, eq, inArray, notExists, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { deletions, extractions, inboundMessages, posts, saves, users, webhookEvents } from '../db/schema.ts';
 import { peopleIn, withoutMessages } from '../instagram/people.ts';
-import { forgetMessages } from '../jobs/queue.ts';
+import { forgetJobs } from '../jobs/queue.ts';
 import { decrypt } from '../lib/encrypt.ts';
 import { reportError } from '../lib/errors.ts';
 import { hashToken, newToken } from '../lib/tokens.ts';
@@ -45,7 +45,7 @@ async function deleteRows(tx: Db, who: Who): Promise<Omit<Deleted, 'leftAtApple'
   let postIds: string[] = [];
   if (user) {
     postIds = (await tx.select({ id: saves.postId }).from(saves).where(eq(saves.userId, user.id))).map((save) => save.id);
-    await forgetMessages(tx, tx.select({ mid: inboundMessages.mid }).from(inboundMessages).where(eq(inboundMessages.userId, user.id)));
+    await forgetJobs(tx, 'mid', tx.select({ mid: inboundMessages.mid }).from(inboundMessages).where(eq(inboundMessages.userId, user.id)));
     // Takes the saves, notes, corrections, sessions, agents, link code and records of messages with it.
     await tx.delete(users).where(eq(users.id, user.id));
   }
@@ -92,8 +92,9 @@ export async function takeDelivery(tx: Db, eventId: string): Promise<typeof webh
   return payload === null ? null : { ...event, payload };
 }
 
-/** Deletes those of these posts that nobody has saved, with what was found in them. */
+/** Deletes those of these posts that nobody has saved, with what was found in them and the jobs about them. */
 export async function letGoOfPosts(db: Db, postIds: string[]): Promise<void> {
+  const gone: string[] = [];
   // One at a time, so that this never holds one post while it waits for another.
   for (const id of postIds) {
     const it = eq(posts.id, id);
@@ -108,8 +109,10 @@ export async function letGoOfPosts(db: Db, postIds: string[]): Promise<void> {
       }
       await tx.delete(extractions).where(eq(extractions.postId, id));
       await tx.delete(posts).where(it);
+      gone.push(id);
     });
   }
+  if (gone.length) await forgetJobs(db, 'postId', gone);
 }
 
 /** Posts that a deletion left behind because it was cut short. Every other post has a save. */

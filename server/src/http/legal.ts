@@ -9,7 +9,7 @@ const CHANGED = '30 December 2026';
 /** contact is HTML. */
 export const privacy = (contact: string): string => `<h1>Fond privacy notice</h1>
 <p>Last changed ${CHANGED}. Fond is in a private test.</p>
-<p>You save Instagram posts to a collection you share with Fond. Fond works out what's in them, such as the name and city of a restaurant, and keeps that for you in the app. This page says what we keep, for how long, and who else sees it. We don't sell your data or use it for advertising, and neither the app nor these pages have cookies or trackers.</p>
+<p>You save Instagram posts to a collection you share with Fond. Fond works out what's in them, such as the name and city of a restaurant or the ingredients of a recipe, and keeps that for you in the app. This page says what we keep, for how long, and who else sees it. We don't sell your data or use it for advertising, and neither the app nor these pages have cookies or trackers.</p>
 
 <h2>What we keep, and for how long</h2>
 <dl>
@@ -22,7 +22,7 @@ export const privacy = (contact: string): string => `<h1>Fond privacy notice</h1
 <dt>Your saves</dt>
 <dd>What you saved and when, your notes, and what you moved, marked or put right. Kept until you delete your account. A single save that you delete disappears from the app and from your agents at once, but stays on our server, marked as deleted, until you delete your account.</dd>
 <dt>The posts you saved</dt>
-<dd>The caption, the links and what Fond found: what kind of post it is, a title, a line about it, and the places in it, with short quotes that name them. Everyone who saved the same post shares this, but nobody sees who else did. Kept for as long as one person has a record of saving it.</dd>
+<dd>The caption, the links and what Fond found: what kind of post it is, a title, a line about it, the places in it, and its recipe, with short quotes that show where a place or an amount came from. The steps of a recipe are in our own words. If something came from a web page, its address too. Everyone who saved the same post shares this, but nobody sees who else did. Kept for as long as one person has a record of saving it.</dd>
 <dt>Your sign-in with Apple</dt>
 <dd>If you use the app: the number Apple gives us for you, and an encrypted key that lets us disconnect Fond from your Apple Account later. We don't ask Apple for your name or email. Kept until you delete your account. We also keep a scrambled key for each phone you're signed in on, until you sign out.</dd>
 <dt>The AI agents you connect</dt>
@@ -33,13 +33,16 @@ export const privacy = (contact: string): string => `<h1>Fond privacy notice</h1
 
 <h2>AI reads the posts</h2>
 <p>We send posts to Anthropic, an American company whose AI model Claude works out what they're about. It gets the caption and, if we know it, the name of the account that posted it. It doesn't get your name, your number, your notes or your messages.</p>
-<p>For people who agreed to it, for now only the Fond team, Fond also reads the video of a post. Our own server downloads it, takes still pictures from it and writes down what is said. The pictures, the words shown on screen and the words spoken go to Anthropic. The sound doesn't. The video, the pictures and the sound are deleted from our server straight after, and we don't keep what was said or shown, apart from short quotes that name a place.</p>
+<p>For people who agreed to it, for now only the Fond team, Fond also reads the video of a post. Our own server downloads it, takes still pictures from it and writes down what is said. The pictures, the words shown on screen and the words spoken go to Anthropic. The sound doesn't. The video, the pictures and the sound are deleted from our server straight after, and we don't keep what was said or shown, apart from short quotes that name a place or give an amount in a recipe.</p>
+
+<h2>Fond opens web pages for recipes</h2>
+<p>When a caption leaves amounts out and links to a web page, our server may open that page to look for the recipe, and send that recipe to Anthropic along with the post. The website sees the address of our server, that it's Fond's bot, and which page it opened. We don't tell it who you are or who saved the post. Fond asks the site first whether bots may read the page, and never opens pages on Instagram, Facebook, Threads or TikTok.</p>
 
 <h2>Who else sees it</h2>
 <ul>
 <li><strong>Railway</strong>, an American company, runs our server and database, so everything on this page is stored there.</li>
 <li><strong>Meta</strong> runs Instagram. Your messages to Fond, and Fond's to you, go through it.</li>
-<li><strong>Apple</strong> handles signing in. When you look for a place in the app, your iPhone sends what you type to Apple Maps.</li>
+<li><strong>Apple</strong> handles signing in. When you look for a place in the app, your iPhone sends what you type to Apple Maps. When you open the Map tab, it sends the names and cities of your saved places, to find them on the map.</li>
 <li><strong>Sentry</strong>, an American company, may get a report when something breaks. It can hold the number of a message or a post, never what a message or a post says.</li>
 <li><strong>Your own AI agent</strong>, if you connect one in the app's Settings. It can read all your saves and notes, and can't change anything. What it does with them is up to you and whoever makes it. You can take its access away at any time.</li>
 </ul>
@@ -63,7 +66,7 @@ export const terms = (contact: string): string => `<h1>Fond terms</h1>
 <p>You save Instagram posts to a collection you share with Fond. Fond reads them with AI and files them for you. How it handles your data is in the <a href="/privacy">privacy notice</a>.</p>
 
 <h2>Fond can be wrong</h2>
-<p>What Fond worked out by itself is marked "probably". It can also misread what a post says. Check anything that matters, such as an address or opening hours, before you rely on it. The same goes for what an AI agent makes of your saves.</p>
+<p>What Fond worked out by itself is marked "probably". It can also misread what a post says. Check anything that matters, such as an address, opening hours, or an ingredient you're allergic to, before you rely on it. The same goes for what an AI agent makes of your saves.</p>
 
 <h2>What we ask of you</h2>
 <ul>

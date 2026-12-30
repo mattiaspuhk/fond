@@ -22,6 +22,14 @@ export interface RecipePage {
 const MAX_PAGES = 3;
 
 const Compared = z.object({ same_dish: z.boolean(), same_creator: z.boolean() });
+
+/** What was already paid for while looking, so that the next try of the job doesn't pay again. */
+export interface Looked {
+  /** What the search gave. */
+  found?: string[];
+  /** Claude's answer about each page, by address. */
+  compared?: Record<string, z.infer<typeof Compared>>;
+}
 const COMPARE = `You compare a social media post with a recipe from a web page. You get the post's words, sometimes its author's handle, and the page's site and recipe inside <website>.
 
 ${DATA_RULE}
@@ -31,13 +39,19 @@ same_creator: true only when whoever wrote the page is clearly the post's author
 
 /**
  * A page the caption links to, or else one a search finds. A search only runs when the post says who made it, because
- * a recipe for the same dish by someone else isn't the creator's.
+ * a recipe for the same dish by someone else isn't the creator's. Adds each paid answer to `looked`, and then calls keep.
  */
-export async function findRecipePage({ fetchPage, search }: PageFinder, ask: AskClaude, post: Material, title: string | null, call: Pick<Question<unknown>, 'signal' | 'mayPay' | 'recordUsage'>): Promise<RecipePage | null> {
+export async function findRecipePage(
+  { fetchPage, search }: PageFinder, ask: AskClaude, post: Material, title: string | null, call: Pick<Question<unknown>, 'signal' | 'mayPay' | 'recordUsage'>, looked: Looked, keep: () => Promise<void>,
+): Promise<RecipePage | null> {
   const { authorHandle: handle } = post;
   const linked = await firstMatch(linksIn(post.words.caption), () => true);
   if (linked || !search || !handle || !title) return linked;
-  return firstMatch(await search(`${title} recipe ${handle.replace(/^@/, '')}`, call), (recipe, url, sameCreator) => sameCreator && isBy(handle, recipe, url));
+  if (!looked.found) {
+    looked.found = await search(`${title} recipe ${handle.replace(/^@/, '')}`, call);
+    await keep();
+  }
+  return firstMatch(looked.found, (recipe, url, sameCreator) => sameCreator && isBy(handle, recipe, url));
 
   async function firstMatch(urls: string[], isTheirs: (recipe: PageRecipe, url: string, sameCreator: boolean) => boolean): Promise<RecipePage | null> {
     const allowed = [...new Set(urls)].filter((url) => checkFetch(url, 'GET', { kind: 'web-page' }).allowed);
@@ -50,8 +64,13 @@ export async function findRecipePage({ fetchPage, search }: PageFinder, ask: Ask
       const recipe = page && recipesIn(page.html)[0];
       if (!recipe) continue;
       const text = asText(recipe);
-      const { same_dish, same_creator } = await ask({ step: 'same_dish', system: COMPARE, user: postAsData({ ...post, stills: [], page: `Website: ${new URL(page.url).hostname}\n${text}` }), schema: Compared, effort: 'low', ...call });
-      if (same_dish && isTheirs(recipe, page.url, same_creator)) return { url: page.url.replace(/#.*$/, ''), text };
+      let answer = looked.compared?.[page.url];
+      if (!answer) {
+        answer = await ask({ step: 'same_dish', system: COMPARE, user: postAsData({ ...post, stills: [], page: `Website: ${new URL(page.url).hostname}\n${text}` }), schema: Compared, effort: 'low', ...call });
+        looked.compared = { ...looked.compared, [page.url]: answer };
+        await keep();
+      }
+      if (answer.same_dish && isTheirs(recipe, page.url, answer.same_creator)) return { url: page.url.replace(/#.*$/, ''), text };
     }
     return null;
   }

@@ -257,6 +257,26 @@ describe("the creator's own page", () => {
     expect(again.requests).toHaveLength(2);
   });
 
+  it('nothing that was paid for is paid for again when the limit is reached in between', async () => {
+    const { pages, searched } = web({ [url]: HTML() }, [url]);
+    const search = pages.search;
+    const steps = [filed, orzo, isIt, withFeta];
+    const [claude, prices] = [fakeClaude(...steps), [] as string[]];
+    const counted = { ...pages, search: async (words: string, call: Parameters<NonNullable<PageFinder['search']>>[1]) => { await call.mayPay(); prices.push('search'); return search!(words); } };
+    let earlier: ExtractionResult | null = null, days = 0, data;
+    for (; !data; days++) {
+      let calls = 0; // one paid call a day
+      const mayPay = async () => { if (calls++) throw new Error('Over the limit'); };
+      const today = await extract(CAPTION, claude, { pages: counted, author: 'fakekitchen', earlier, mayPay });
+      prices.push(...today.usage.map((u) => u.step));
+      ({ data } = today);
+      earlier = today.kept.at(-1) ?? earlier;
+    }
+    expect([days, prices, searched.length]).toEqual([5, ['categorise', 'recipe', 'search', 'same_dish', 'recipe'], 1]);
+    expect(data.recipe!.website_url).toBe(url);
+    expect(data).not.toHaveProperty('looked');
+  });
+
   describe('from a search', () => {
     const search = (found: string[], html = HTML()) => web(Object.fromEntries(found.map((u) => [u, html])), found);
     it('only runs when the post says who made it', async () => {
@@ -302,6 +322,13 @@ it('a web search takes addresses from the results, never from what Claude writes
   expect(found).toEqual(['https://fakekitchen.com/orzo']);
   expect(usage).toMatchObject([{ step: 'search', costUsd: 0.0102 }]);
   expect(sent!.tools[0]).toMatchObject({ max_uses: 1, blocked_domains: expect.arrayContaining(['instagram.com', 'tiktok.com']) });
+});
+
+it('a web search is not sent when paying is refused', async () => {
+  const fetch = vi.fn();
+  const call = { signal: new AbortController().signal, mayPay: async () => { throw new Error('No money'); }, recordUsage: async () => {} };
+  await expect(searchWeb({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch })('lemon orzo', call)).rejects.toThrow('No money');
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it('searching is off unless it is turned on', () => {

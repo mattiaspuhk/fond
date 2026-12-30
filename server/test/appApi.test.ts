@@ -220,6 +220,20 @@ describe('the saves', () => {
     expect(await state([{ status: 'failed', isCurrent: false }])).toBe('unreadable');
   });
 
+  it('say until when reading is paused, only while they wait', async () => {
+    const paused = async (waitsUntil: Date, rows: Partial<typeof extractions.$inferInsert>[] = []) => {
+      await t.db.delete(extractions); await t.db.delete(saves);
+      const postId = await savePost(me, {}, { waitsUntil });
+      for (const row of rows) await read(postId, row);
+      return (await list()).saves[0].paused_until;
+    };
+    const [later, before] = [new Date(Date.now() + 3_600_000), new Date(Date.now() - 1000)];
+    expect(await paused(later)).toBe(later.toISOString());
+    expect(await paused(later, [{ status: 'pending', isCurrent: false }])).toBe(later.toISOString());
+    expect(await paused(before)).toBeUndefined();
+    expect(await paused(later, [{ data: { sources: {}, places: null, possible: [] } }])).toBeUndefined(); // someone else's money read it
+  });
+
   it('come with their recipe, whose every value is, and without the quotes', async () => {
     const given = { source: 'creator', from: 'caption' };
     const recipe = {
@@ -608,7 +622,8 @@ describe('leaving', () => {
     const [annId, bobId] = ['FAKE_ANN', 'FAKE_BOB'].map((sub) => everyone.find((u) => u.appleSub === sub)!.id);
     await t.db.update(users).set({ igSenderId: 'FAKE_SENDER_ANN', igUsername: 'fake.ann' }).where(eq(users.id, annId!));
     const shared = await savePost(annId!, { note: 'FAKE_NOTE_ANN' }, { caption: 'FAKE caption' });
-    await read(shared, { title: 'Bao' });
+    const from = { source: 'creator', from: 'caption' };
+    await read(shared, { title: 'Bao', data: { sources: {}, places: null, possible: [], recipe: { servings: null, total_minutes: null, ingredients: [{ name: 'flour', ...from, part: null, preparation: null, optional: false, amount: { text: '500 g', ...from } }], steps: [], website_url: null } } });
     await savePost(annId!, { note: 'FAKE_NOTE_DELETED', deletedAt: new Date() });
     await t.db.insert(saves).values({ id: newId(), userId: bobId!, postId: shared, source: 'ig_dm', note: 'FAKE_NOTE_BOB' });
     const { body: agent } = await call('POST', '/v1/agent-tokens', { token: ann, body: { name: 'FAKE agent' } });
@@ -621,7 +636,7 @@ describe('leaving', () => {
       exported_at: expect.any(String), account_made_at: expect.any(String), instagram: { username: 'fake.ann' },
       saves: listed.saves, agents: [{ id: agent.saved.id, name: 'FAKE agent', created_at: expect.any(String) }],
     });
-    expect(body.saves).toMatchObject([{ note: 'FAKE_NOTE_ANN', title: { value: 'Bao' } }]);
+    expect(body.saves).toMatchObject([{ note: 'FAKE_NOTE_ANN', title: { value: 'Bao' }, recipe: { ingredients: [{ name: 'flour', amount: { value: '500 g', source: 'creator' } }] } }]);
     expect(JSON.stringify(body)).not.toMatch(new RegExp(`BOB|DELETED|FAKE_SENDER|${agent.token}`));
     expect((await call('GET', '/v1/me/export', { token: bob })).body.saves).toMatchObject([{ note: 'FAKE_NOTE_BOB' }]);
   });

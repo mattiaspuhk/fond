@@ -25,7 +25,9 @@ struct BoardView: View {
                         Spacer()
                         SettingsButton().labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
                     }
-                    if !list.reading.isEmpty { ReadingBar(saves: list.reading) }
+                    let looking = list.reading.filter { !$0.isPaused() }
+                    if !looking.isEmpty { ReadingBar(saves: looking) }
+                    if let pause = list.reading.pause() { PausedBar(why: pause) }
                 }
                 if list.hasLoaded, list.saves.isEmpty { FirstSave(width: width) }
                 if width > 0 { ForEach(list.sections, id: \.category) { section($0.category, $0.saves) } }
@@ -186,16 +188,35 @@ struct ReadingBar: View {
             HStack { title; Spacer(); when }
             VStack(alignment: .leading) { title; when }
         }
-        .foregroundStyle(QuietText())
-        .padding(.horizontal, 18)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .background(.fill.tertiary, in: SaveCard.shape)
-        .accessibilityElement(children: .combine)
+        .quietBar()
     }
 
     private var title: some View { Text(verbatim: saves.count == 1 ? saves[0].headline : "Looking at \(saves.count) new saves").font(.headline) }
     private var when: some View { Text(saves[0].savedAt, format: .relative(presentation: .named)).font(.subheadline) }
+}
+
+/// Instead of looking stuck: today's limit is reached, and the saves are safe.
+struct PausedBar: View {
+    let why: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Reading is paused").font(.headline)
+            Text(verbatim: why).font(.subheadline)
+        }
+        .quietBar()
+    }
+}
+
+private extension View {
+    func quietBar() -> some View {
+        foregroundStyle(QuietText())
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .background(.fill.tertiary, in: SaveCard.shape)
+            .accessibilityElement(children: .combine)
+    }
 }
 
 /// The board before anything is on it.

@@ -1,5 +1,5 @@
 {
-  "id": "a9b930a3-96de-4042-9b7a-cf0fe802d47f",
+  "id": "5020008e-8fa8-45bd-8117-16ab37754108",
   "prevId": "4a053bc6-df29-40ca-b379-d28689322e6f",
   "version": "7",
   "dialect": "postgresql",
@@ -785,6 +785,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 1
+        },
+        "waits_until": {
+          "name": "waits_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "first_payload": {
           "name": "first_payload",

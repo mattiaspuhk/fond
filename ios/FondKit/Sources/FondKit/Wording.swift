@@ -28,6 +28,22 @@ extension Save {
 }
 
 extension Save {
+    /// True while the day's limit keeps Fond from reading it. The app may have been open since yesterday, so the time counts.
+    public func isPaused(now: Date = .now) -> Bool { state == .reading && pausedUntil.map { $0 > now } == true }
+}
+
+extension [Save] {
+    /// Why these aren't read yet, and when they will be. nil when nothing keeps Fond from reading them.
+    public func pause(now: Date = .now) -> String? {
+        let waiting = filter { $0.isPaused(now: now) }
+        guard let until = waiting.compactMap(\.pausedUntil).max() else { return nil }
+        let when = DateFormatter()
+        (when.dateStyle, when.timeStyle, when.doesRelativeDateFormatting, when.formattingContext) = (.medium, .short, true, .middleOfSentence)
+        return "Fond has reached its limit for the day. \(waiting.count == 1 ? "1 save is" : "\(waiting.count) saves are") waiting, and it goes on \(when.string(from: until))."
+    }
+}
+
+extension Save {
     /// What Fond knows about where the only place is, and how it knows.
     /// `canFix`: only the city is a guess. When the place is one too, "Find another" covers both.
     public var facts: [(text: String, source: String, canFix: Bool)] {

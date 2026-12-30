@@ -181,6 +181,10 @@
               "unreadable"
             ]
           },
+          "paused_until": {
+            "type": "string",
+            "format": "date-time"
+          },
           "url": {
             "type": "string"
           },

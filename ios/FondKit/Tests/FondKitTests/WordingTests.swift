@@ -44,6 +44,24 @@ struct WordingTests {
     }
 }
 
+struct PauseWordingTests {
+    private func reading(_ more: String = "") throws -> Save { try decoded(save("a", #""places":[],"state":"reading"\#(more)"#)) }
+
+    @Test func saysHowManyWaitAndUntilWhen() throws {
+        let now = Date.now // which the decoder in these tests gives every date
+        let paused = try reading(#","paused_until":"2026-12-31T00:05:00.000Z""#)
+        let earlier = now.addingTimeInterval(-3600)
+        let one = try #require([paused, try reading()].pause(now: earlier))
+        #expect(one.hasPrefix("Fond has reached its limit for the day. 1 save is waiting, and it goes on "))
+        #expect([paused, paused].pause(now: earlier)?.contains("2 saves are waiting") == true)
+    }
+
+    @Test func saysNothingWhenNothingWaitsOrTheTimeHasCome() throws {
+        #expect(try [reading()].pause() == nil)
+        #expect(try [reading(#","paused_until":"2026-12-31T00:05:00.000Z""#)].pause(now: .now.addingTimeInterval(60)) == nil)
+    }
+}
+
 struct RecipeWordingTests {
     private func made(_ recipe: String, category: String = "recipe") throws -> Save {
         try decoded(save("a", #""title":{"value":"Orzo","source":"estimated"},"places":[],"state":"read","recipe":{"steps":[],\#(recipe)}"#, category: category))

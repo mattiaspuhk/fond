@@ -1,5 +1,5 @@
 /** The job queue: pg-boss, stored in our own Postgres. Queue names and rules live here. */
-import { sql, type SQLWrapper } from 'drizzle-orm';
+import { inArray, sql, type SQLWrapper } from 'drizzle-orm';
 import { fromDrizzle, PgBoss, type ConstructorOptions, type DrizzleTransactionLike, type Queue } from 'pg-boss';
 import type { Db } from '../db/client.ts';
 import { reportError } from '../lib/errors.ts';
@@ -84,8 +84,8 @@ export function jobQueue(boss: PgBoss): JobQueue {
   };
 }
 
-/** Deletes every job about these messages, finished ones too. A message ID belongs to the person who sent it. */
-export async function forgetMessages(tx: Db, mids: SQLWrapper): Promise<void> {
-  const [queue] = await tx.select({ exists: sql<boolean>`to_regclass('pgboss.job') is not null` }).from(sql`(select 1) one`);
-  if (queue!.exists) await tx.execute(sql`delete from pgboss.job where data->>'mid' in ${mids}`);
+/** Deletes every job about these messages or posts, finished ones too. A message ID belongs to the person who sent it. */
+export async function forgetJobs(db: Db, about: 'mid' | 'postId', ids: SQLWrapper | string[]): Promise<void> {
+  const [queue] = await db.select({ exists: sql<boolean>`to_regclass('pgboss.job') is not null` }).from(sql`(select 1) one`);
+  if (queue!.exists) await db.execute(sql`delete from pgboss.job where ${inArray(sql`data->>${sql.raw(`'${about}'`)}`, ids)}`);
 }
