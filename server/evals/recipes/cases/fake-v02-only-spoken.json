@@ -1,0 +1,86 @@
+{
+  "id": "fake-v02-only-spoken",
+  "kind": "FAKE",
+  "about": "The amounts are only spoken",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 9,
+          "lines": [
+            "Peanut noodles"
+          ]
+        }
+      ],
+      "sound": [
+        {
+          "voice": "Samantha",
+          "words": "These peanut noodles feed two people. You need two hundred grams of noodles, three tablespoons of peanut butter, one tablespoon of soy sauce, and half a lime. Whisk the peanut butter with the soy sauce and the lime juice. Boil the noodles for six minutes, then toss them in the sauce."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 2,
+      "source": "creator"
+    },
+    "complete": true,
+    "from": "speech",
+    "steps": [
+      "whisk",
+      "boil"
+    ],
+    "ingredients": [
+      {
+        "name": "noodles",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 200,
+          "unit": [
+            "g",
+            "grams"
+          ]
+        }
+      },
+      {
+        "name": "peanut butter",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 3,
+          "unit": [
+            "tbsp",
+            "tablespoon",
+            "tablespoons"
+          ]
+        }
+      },
+      {
+        "name": "soy sauce",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": [
+            "tbsp",
+            "tablespoon",
+            "tablespoons"
+          ]
+        }
+      },
+      {
+        "name": "lime",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 0.5
+        }
+      }
+    ]
+  }
+}

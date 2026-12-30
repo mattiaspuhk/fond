@@ -55,17 +55,17 @@ describe('the two steps', () => {
   });
 
   it("a title the creator didn't write is marked as ours", async () => {
-    const { data } = await extract('so good', fakeClaude({ ...foodPlace, category: 'recipe', title: 'Gochujang pasta' }));
+    const { data } = await extract('so good', fakeClaude({ ...foodPlace, category: 'home_tech', title: 'Clip-on lamp' }));
     expect(data!.sources.title).toBe('estimated');
   });
 
   describe('when Claude is unsure of the category', () => {
     const unsure = { ...foodPlace, confidence: 'low' };
     it('files the post under other', async () => {
-      const claude = fakeClaude({ ...unsure, category: 'recipe' });
+      const claude = fakeClaude({ ...unsure, category: 'home_tech' });
       const { result, data } = await extract('This 🥹', claude);
       expect(result!.category).toBe('other');
-      expect(data).toMatchObject({ maybe: 'recipe', places: null });
+      expect(data).toMatchObject({ maybe: 'home_tech', places: null });
       expect(claude.requests).toHaveLength(1);
     });
     it('a place the caption names settles it', async () => {
@@ -85,7 +85,7 @@ describe('the two steps', () => {
     });
   });
 
-  it.each(['recipe', 'outfit', 'home_tech', 'other'])('looks for no places in a post filed under %s', async (category) => {
+  it.each(['outfit', 'home_tech', 'other'])('looks for no places in a post filed under %s', async (category) => {
     const claude = fakeClaude({ ...foodPlace, category });
     expect((await extract('Copycat of the pasta at Carbone', claude)).data!.places).toBeNull();
     expect(claude.requests).toHaveLength(1);

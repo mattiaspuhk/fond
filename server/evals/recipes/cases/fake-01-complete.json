@@ -1,0 +1,105 @@
+{
+  "id": "fake-01-complete",
+  "kind": "FAKE",
+  "about": "Everything is in the caption",
+  "input": {
+    "caption": "20-minute gochujang butter noodles 🌶️ (serves 2)\n\n200g dried noodles\n2 tbsp gochujang\n30g butter\n1 tbsp soy sauce\n2 cloves garlic, grated\n1 tsp honey\n\nBoil the noodles. Melt the butter, fry the garlic for 1 minute, stir in gochujang, soy and honey. Toss with the noodles and a ladle of their water."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 2,
+      "source": "creator"
+    },
+    "total_minutes": {
+      "value": 20,
+      "source": "creator"
+    },
+    "complete": true,
+    "steps": [
+      "noodles",
+      "garlic",
+      "toss"
+    ],
+    "ingredients": [
+      {
+        "name": [
+          "noodles",
+          "dried noodles"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 200,
+          "unit": "g"
+        }
+      },
+      {
+        "name": "gochujang",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2,
+          "unit": "tbsp"
+        }
+      },
+      {
+        "name": "butter",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 30,
+          "unit": "g"
+        }
+      },
+      {
+        "name": [
+          "soy",
+          "soy sauce"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "tbsp"
+        }
+      },
+      {
+        "name": "garlic",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2,
+          "unit": [
+            "clove",
+            "cloves"
+          ]
+        }
+      },
+      {
+        "name": "honey",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "tsp"
+        }
+      },
+      {
+        "name": "water",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "ladle",
+          "text": [
+            "a ladle"
+          ]
+        },
+        "optional": true
+      }
+    ]
+  }
+}

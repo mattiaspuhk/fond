@@ -1,0 +1,93 @@
+{
+  "id": "fake-09-makes-cookies",
+  "kind": "FAKE",
+  "about": "Counts cookies, not people",
+  "input": {
+    "caption": "Tahini chocolate chip cookies. Makes 14 cookies.\n\n½ cup tahini\n¾ cup brown sugar\n1 egg\n1¼ cups flour\n1 tsp baking soda\n100g dark chocolate, chopped\n\nWhisk tahini, sugar and egg. Fold in flour, baking soda and chocolate. Bake at 180°C for 11 minutes."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 14,
+      "source": "creator",
+      "makes": [
+        "cookies"
+      ]
+    },
+    "complete": true,
+    "steps": [
+      "whisk",
+      "fold",
+      "180"
+    ],
+    "ingredients": [
+      {
+        "name": "tahini",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 0.5,
+          "unit": [
+            "cup",
+            "cups"
+          ]
+        }
+      },
+      {
+        "name": "brown sugar",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 0.75,
+          "unit": [
+            "cup",
+            "cups"
+          ]
+        }
+      },
+      {
+        "name": "egg",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1
+        }
+      },
+      {
+        "name": "flour",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1.25,
+          "unit": [
+            "cup",
+            "cups"
+          ]
+        }
+      },
+      {
+        "name": "baking soda",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "tsp"
+        }
+      },
+      {
+        "name": [
+          "chocolate",
+          "dark chocolate"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 100,
+          "unit": "g"
+        }
+      }
+    ]
+  }
+}

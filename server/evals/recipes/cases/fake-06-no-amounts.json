@@ -1,0 +1,57 @@
+{
+  "id": "fake-06-no-amounts",
+  "kind": "FAKE",
+  "about": "A dish with no amounts at all",
+  "input": {
+    "caption": "The tomato salad I make on repeat 🍅 Ripe tomatoes, good olive oil, basil, flaky salt and torn mozzarella. Slice, layer, leave it for ten minutes. That's it."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": null,
+    "complete": false,
+    "steps": [
+      "slice"
+    ],
+    "ingredients": [
+      {
+        "name": [
+          "tomatoes",
+          "ripe tomatoes"
+        ],
+        "source": "creator",
+        "amount": null
+      },
+      {
+        "name": [
+          "olive oil",
+          "good olive oil"
+        ],
+        "source": "creator",
+        "amount": null
+      },
+      {
+        "name": "basil",
+        "source": "creator",
+        "amount": null
+      },
+      {
+        "name": [
+          "salt",
+          "flaky salt"
+        ],
+        "source": "creator",
+        "amount": null
+      },
+      {
+        "name": [
+          "mozzarella",
+          "torn mozzarella"
+        ],
+        "source": "creator",
+        "amount": null
+      }
+    ]
+  }
+}

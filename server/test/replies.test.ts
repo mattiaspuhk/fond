@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CATEGORIES } from '../src/lib/categories.ts';
 import { byteLength, MAX_TEXT_BYTES } from '../src/meta/sendMessage.ts';
+import type { Source } from '../src/pipeline/evidence.ts';
+import type { Recipe } from '../src/pipeline/recipes.ts';
 import * as messages from '../src/replies/messages.ts';
 import { answerTo, saveReply, type Place, type Saved } from '../src/replies/saveReply.ts';
 
@@ -54,6 +56,28 @@ describe('the answer to a save', () => {
     expect(reply(null, { category: 'recipe', title: 'Miso aubergine' })).toBe('🥘 Saved to Recipes: Miso aubergine');
     expect(reply(null, { category: 'other', title: 'Cat on a skateboard' })).toBe('📌 Saved under Other: Cat on a skateboard');
     expect(reply(null, { category: 'other', title: null })).toBe("📌 Saved under Other.\nI couldn't tell what it is.");
+  });
+
+  describe('a recipe', () => {
+    const amount = (source: Source | null) => ({ ...known, source: 'creator' as const, amount: source && { ...nothing, text: '1', quantity: 1, source } });
+    const nothing = { quantity_max: null, unit: null, evidence: null, from: null };
+    const known = { name: 'orzo', from: null, part: null, preparation: null, optional: false };
+    const about = (sources: (Source | null)[], over: Partial<Recipe> = {}) =>
+      reply(null, { category: 'recipe', title: 'Lemon orzo', data: { places: null, recipe: { servings: { value: 2, value_max: null, makes: null, source: 'creator', from: 'caption' }, total_minutes: null, ingredients: sources.map(amount), steps: [], website_url: null, ...over } } }).split('\n');
+    it('says whose the amounts are', () => {
+      expect(about(['creator', 'creator'])).toEqual(['🥘 Saved to Recipes: Lemon orzo', 'All 2 amounts are from the creator. Serves 2.']);
+      expect(about(['creator', 'creator', 'website', 'estimated', 'estimated', null])[1]).toBe('Of its 6 amounts, 2 are from the creator, 1 is from the website, 2 are my guesses and 1 is missing. Serves 2.');
+      expect(about(['website', 'website'])[1]).toBe('Of its 2 amounts, 2 are from the website. Serves 2.');
+    });
+    it('says so when there are none, or no ingredients', () => {
+      expect(about([null, null])[1]).toBe('It names 2 ingredients, but no amounts.');
+      expect(about([])[1]).toBe("I couldn't find the ingredients in it.");
+    });
+    it('counts what it makes, and never states guessed servings', () => {
+      const servings = { value: 12, value_max: 14, makes: 'cookies', source: 'creator' as const, from: 'caption' as const };
+      expect(about(['creator'], { servings })[1]).toBe('The amount is from the creator. Makes 12-14 cookies.');
+      expect(about(['creator'], { servings: { ...servings, source: 'estimated', from: null } })[1]).toBe('The amount is from the creator.');
+    });
   });
 
   it('a post that could not be read is still saved, and the reply does not claim to know why', () => {

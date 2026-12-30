@@ -1,0 +1,64 @@
+{
+  "id": "fake-v05-no-amounts",
+  "kind": "FAKE",
+  "about": "Spoken, with no amounts at all",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 7,
+          "lines": [
+            "My lazy fried rice"
+          ]
+        }
+      ],
+      "sound": [
+        {
+          "voice": "Daniel",
+          "words": "Fry some leftover rice in a hot pan, push it to the side, crack in the eggs, then add peas and soy sauce. Finish with spring onions."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": null,
+    "complete": false,
+    "steps": [
+      "fry",
+      "egg"
+    ],
+    "ingredients": [
+      {
+        "name": [
+          "rice",
+          "leftover rice"
+        ],
+        "source": "creator",
+        "amount": null
+      },
+      {
+        "name": "eggs",
+        "source": "creator",
+        "amount": null
+      },
+      {
+        "name": "peas",
+        "source": "creator",
+        "amount": null
+      },
+      {
+        "name": "soy sauce",
+        "source": "creator",
+        "amount": null
+      },
+      {
+        "name": "spring onions",
+        "source": "creator",
+        "amount": null
+      }
+    ]
+  }
+}

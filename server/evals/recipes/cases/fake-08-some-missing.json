@@ -1,0 +1,69 @@
+{
+  "id": "fake-08-some-missing",
+  "kind": "FAKE",
+  "about": "Some amounts are given and some are not",
+  "input": {
+    "caption": "Crispy chilli beef for 2\n300g beef strips\n3 tbsp cornflour\n2 tbsp soy sauce\nrice vinegar\nbrown sugar\nspring onions to finish\n\nToss the beef in cornflour, fry until crisp. Simmer the sauce until sticky, add the beef and spring onions."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 2,
+      "source": "creator"
+    },
+    "complete": false,
+    "steps": [
+      "fry",
+      "sauce"
+    ],
+    "ingredients": [
+      {
+        "name": [
+          "beef",
+          "beef strips"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 300,
+          "unit": "g"
+        }
+      },
+      {
+        "name": "cornflour",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 3,
+          "unit": "tbsp"
+        }
+      },
+      {
+        "name": "soy sauce",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2,
+          "unit": "tbsp"
+        }
+      },
+      {
+        "name": "rice vinegar",
+        "source": "creator",
+        "amount": "guess"
+      },
+      {
+        "name": "brown sugar",
+        "source": "creator",
+        "amount": "guess"
+      },
+      {
+        "name": "spring onions",
+        "source": "creator",
+        "amount": "guess"
+      }
+    ]
+  }
+}

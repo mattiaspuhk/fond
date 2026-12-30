@@ -1,0 +1,103 @@
+{
+  "id": "fake-14-found-by-search",
+  "kind": "FAKE",
+  "about": "No link, but the post says who made it",
+  "input": {
+    "author": "fakekitchen",
+    "caption": "Lemon orzo with feta 🍋 200g orzo, 1 lemon, feta, spinach, stock.",
+    "pages": {
+      "https://www.othercook.com/orzo": "other-cook.html",
+      "https://www.fakekitchen.com/lemon-orzo": "lemon-orzo.html"
+    },
+    "search": [
+      "https://www.othercook.com/orzo",
+      "https://www.fakekitchen.com/lemon-orzo"
+    ]
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 3,
+      "source": "website"
+    },
+    "complete": true,
+    "website": true,
+    "ingredients": [
+      {
+        "name": "orzo",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 200,
+          "unit": "g"
+        }
+      },
+      {
+        "name": "lemon",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1
+        }
+      },
+      {
+        "name": "feta",
+        "source": "creator",
+        "amount": {
+          "source": "website",
+          "quantity": 150,
+          "unit": "g"
+        }
+      },
+      {
+        "name": [
+          "spinach",
+          "baby spinach"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "website",
+          "quantity": 100,
+          "unit": "g"
+        }
+      },
+      {
+        "name": [
+          "stock",
+          "vegetable stock"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "website",
+          "quantity": 600,
+          "unit": "ml"
+        }
+      },
+      {
+        "name": "garlic",
+        "source": "website",
+        "amount": {
+          "source": "website",
+          "quantity": 2,
+          "unit": [
+            "clove",
+            "cloves"
+          ]
+        },
+        "optional": true
+      },
+      {
+        "name": "olive oil",
+        "source": "website",
+        "amount": {
+          "source": "website",
+          "quantity": 1,
+          "unit": "tbsp"
+        },
+        "optional": true
+      }
+    ]
+  }
+}

@@ -3,6 +3,7 @@ import { CATEGORY_LABELS, type Category } from '../lib/categories.ts';
 import { byteLength, MAX_TEXT_BYTES } from '../meta/sendMessage.ts';
 import type { Source } from '../pipeline/evidence.ts';
 import { shorten } from '../pipeline/post.ts';
+import { completeness, type Recipe } from '../pipeline/recipes.ts';
 
 interface Detail { value: string; source: Source }
 export interface Place { name: string; source: Source; city: Detail | null; country: Detail | null; area_hint: Detail | null }
@@ -11,7 +12,7 @@ export interface Saved {
   category: Category;
   title: string | null;
   /** Null when the post couldn't be read. Its places are only those we're sure enough of to state. */
-  data: { places: Place[] | null } | null;
+  data: { places: Place[] | null; recipe?: Recipe } | null;
 }
 
 const MAX_LISTED = 8;
@@ -41,7 +42,26 @@ export function saveReply(saved: Saved): string {
   if (places.length > 1) return fitted(first, places.map((p) => `• ${describe(p, !sharedCity(places))}`));
   if (places.length === 1) return withNote([first]);
   if (category === 'food_place' || category === 'travel_spot') return `${first}\nI couldn't find a specific place in it.`;
+  if (category === 'recipe' && data.recipe) return `${first}\n${aboutRecipe(data.recipe)}`;
   return category === 'other' && !title ? `${first}\nI couldn't tell what it is.` : first;
+}
+
+/** Whose amounts they are, and how many it serves when somebody said so. */
+function aboutRecipe(recipe: Recipe): string {
+  const { ingredients: all, from_creator, from_website, estimated, unknown } = completeness(recipe);
+  if (!all) return "I couldn't find the ingredients in it.";
+  if (unknown === all) return `${all === 1 ? 'It names 1 ingredient' : `It names ${all} ingredients`}, but no amounts.`;
+
+  const { servings } = recipe;
+  const count = servings && `${servings.value}${servings.value_max ? `-${servings.value_max}` : ''}`;
+  const serves = !servings || servings.source === 'estimated' ? '' : servings.makes ? ` Makes ${count} ${plain(servings.makes)}.` : ` Serves ${count}.`;
+  if (from_creator === all) return `${all === 1 ? 'The amount is' : `All ${all} amounts are`} from the creator.${serves}`;
+  const is = (n: number) => (n === 1 ? 'is' : 'are');
+  const parts = [
+    from_creator && `${from_creator} ${is(from_creator)} from the creator`, from_website && `${from_website} ${is(from_website)} from the website`,
+    estimated && `${estimated} ${estimated === 1 ? 'is my guess' : 'are my guesses'}`, unknown && `${unknown} ${is(unknown)} missing`,
+  ].filter(Boolean);
+  return `Of its ${all} amounts, ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]}.${serves}`;
 }
 
 /** The place, how many places, or else the title. */

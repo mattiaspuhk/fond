@@ -1,0 +1,67 @@
+{
+  "id": "fake-04-metric-and-cups",
+  "kind": "FAKE",
+  "about": "Grams next to cups",
+  "input": {
+    "caption": "Banana oat pancakes. Serves 2.\n\n1 cup (90 g) oats\n1/2 cup (120 ml) milk\n1 banana\n2 eggs\n1 1/2 tsp baking powder\n\nBlend everything until smooth, rest 5 minutes, fry in small rounds."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 2,
+      "source": "creator"
+    },
+    "complete": true,
+    "steps": [
+      "blend",
+      "fry"
+    ],
+    "ingredients": [
+      {
+        "name": "oats",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "cup"
+        }
+      },
+      {
+        "name": "milk",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 0.5,
+          "unit": "cup"
+        }
+      },
+      {
+        "name": "banana",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1
+        }
+      },
+      {
+        "name": "eggs",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2
+        }
+      },
+      {
+        "name": "baking powder",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1.5,
+          "unit": "tsp"
+        }
+      }
+    ]
+  }
+}

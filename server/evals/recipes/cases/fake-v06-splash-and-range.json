@@ -1,0 +1,102 @@
+{
+  "id": "fake-v06-splash-and-range",
+  "kind": "FAKE",
+  "about": "Spoken ranges and splashes, with sizes on screen",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 3,
+          "lines": [
+            "Mushroom ragu",
+            "serves 4"
+          ]
+        },
+        {
+          "seconds": 6,
+          "lines": [
+            "500 g mushrooms",
+            "1 x 400 g tin tomatoes"
+          ]
+        }
+      ],
+      "sound": [
+        {
+          "voice": "Daniel",
+          "words": "Fry the mushrooms with two to three cloves of garlic. Add a splash of red wine and the tinned tomatoes, and simmer it for twenty minutes."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 4,
+      "source": "creator"
+    },
+    "complete": true,
+    "steps": [
+      "fry",
+      "simmer"
+    ],
+    "ingredients": [
+      {
+        "name": "mushrooms",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 500,
+          "unit": "g"
+        }
+      },
+      {
+        "name": [
+          "tomatoes",
+          "tin tomatoes",
+          "tinned tomatoes"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": [
+            "400 g tin",
+            "tin",
+            "400 g",
+            "400g tin"
+          ]
+        }
+      },
+      {
+        "name": "garlic",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2,
+          "quantity_max": 3,
+          "unit": [
+            "clove",
+            "cloves"
+          ]
+        }
+      },
+      {
+        "name": [
+          "red wine",
+          "wine"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": null,
+          "text": [
+            "a splash",
+            "splash"
+          ]
+        }
+      }
+    ]
+  }
+}

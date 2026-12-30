@@ -1,0 +1,82 @@
+{
+  "id": "fake-07-estonian",
+  "kind": "FAKE",
+  "about": "Not in English",
+  "input": {
+    "caption": "Kiire kohupiimakook 🍰 Annab 8 tükki\n\n500 g kohupiima\n3 muna\n1,5 dl suhkrut\n2 spl mannat\n1 tl vanillsuhkrut\n\nSega kõik läbi, vala vormi ja küpseta 180 kraadi juures 40 minutit."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 8,
+      "source": "creator"
+    },
+    "complete": true,
+    "steps": [
+      "180"
+    ],
+    "ingredients": [
+      {
+        "name": [
+          "kohupiima",
+          "kohupiim"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 500,
+          "unit": "g"
+        }
+      },
+      {
+        "name": [
+          "muna",
+          "munad"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 3
+        }
+      },
+      {
+        "name": [
+          "suhkrut",
+          "suhkur"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1.5,
+          "unit": "dl"
+        }
+      },
+      {
+        "name": [
+          "mannat",
+          "manna"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2,
+          "unit": "spl"
+        }
+      },
+      {
+        "name": [
+          "vanillsuhkrut",
+          "vanillsuhkur"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "tl"
+        }
+      }
+    ]
+  }
+}

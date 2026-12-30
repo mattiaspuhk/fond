@@ -1,0 +1,97 @@
+{
+  "id": "fake-18-tins-and-pounds",
+  "kind": "FAKE",
+  "about": "Amounts that one number and one unit do not say",
+  "input": {
+    "caption": "Potato and chickpea curry, serves 4\n2 x 400g tins chickpeas\n1 lb 2 oz potatoes\n1 thumb ginger\n3 heaped tsp curry powder\n400ml coconut milk\nHandful of coriander, to serve (optional)\n\nFry the ginger and curry powder, add everything else and simmer for 25 minutes."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 4,
+      "source": "creator"
+    },
+    "complete": true,
+    "steps": [
+      "fry",
+      "simmer"
+    ],
+    "ingredients": [
+      {
+        "name": "chickpeas",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2,
+          "unit": [
+            "400g tins",
+            "400 g tins",
+            "tins"
+          ]
+        }
+      },
+      {
+        "name": [
+          "potatoes"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": null,
+          "text": [
+            "1 lb 2 oz"
+          ]
+        }
+      },
+      {
+        "name": "ginger",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "thumb",
+          "text": [
+            "1 thumb"
+          ]
+        }
+      },
+      {
+        "name": "curry powder",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 3,
+          "unit": [
+            "tsp",
+            "heaped tsp"
+          ]
+        }
+      },
+      {
+        "name": "coconut milk",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 400,
+          "unit": "ml"
+        }
+      },
+      {
+        "name": "coriander",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "handful",
+          "text": [
+            "handful",
+            "a handful",
+            "1 handful"
+          ]
+        }
+      }
+    ]
+  }
+}

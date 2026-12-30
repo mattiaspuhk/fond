@@ -161,7 +161,7 @@ describe('where a place comes from', () => {
     expect(data!.places).toBeNull();
   });
   it('a title taken from the video is the creator\'s only if they said it', async () => {
-    const title = async (words: string) => (await extract(footage(), fakeClaude(onScreen([words]), { ...foodPlace, category: 'recipe', title: 'Creamy orzo' }))).data!.sources.title;
+    const title = async (words: string) => (await extract(footage(), fakeClaude(onScreen([words]), { ...foodPlace, category: 'home_tech', title: 'Creamy orzo' }))).data!.sources.title;
     expect([await title('Creamy orzo'), await title('dinner')]).toEqual(['creator', 'estimated']);
   });
   it('keeps no more than a short quote', () => {

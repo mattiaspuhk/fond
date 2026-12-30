@@ -1,0 +1,103 @@
+{
+  "id": "fake-03-ranges-and-splashes",
+  "kind": "FAKE",
+  "about": "Ranges, and amounts without a number",
+  "input": {
+    "caption": "My weeknight dal for 4-6 people:\n250g red lentils\n2-3 cloves garlic\n1 onion\na splash of oil\na pinch of turmeric\n800 ml water\nsalt to taste\n\nFry onion and garlic in the oil, add turmeric, lentils and water, simmer 25-30 min, season."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 4,
+      "source": "creator",
+      "value_max": 6
+    },
+    "complete": true,
+    "steps": [
+      "fry",
+      "simmer"
+    ],
+    "ingredients": [
+      {
+        "name": [
+          "lentils",
+          "red lentils"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 250,
+          "unit": "g"
+        }
+      },
+      {
+        "name": "garlic",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2,
+          "quantity_max": 3,
+          "unit": [
+            "clove",
+            "cloves"
+          ]
+        }
+      },
+      {
+        "name": "onion",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1
+        }
+      },
+      {
+        "name": "oil",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": null,
+          "text": [
+            "a splash",
+            "splash"
+          ]
+        }
+      },
+      {
+        "name": "turmeric",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "pinch",
+          "text": [
+            "a pinch",
+            "pinch"
+          ]
+        }
+      },
+      {
+        "name": "water",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 800,
+          "unit": "ml"
+        }
+      },
+      {
+        "name": "salt",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": null,
+          "text": [
+            "to taste"
+          ]
+        }
+      }
+    ]
+  }
+}
