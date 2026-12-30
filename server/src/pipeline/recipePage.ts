@@ -33,7 +33,7 @@ same_creator: true only when whoever wrote the page is clearly the post's author
  * A page the caption links to, or else one a search finds. A search only runs when the post says who made it, because
  * a recipe for the same dish by someone else isn't the creator's.
  */
-export async function findRecipePage({ fetchPage, search }: PageFinder, ask: AskClaude, post: Material, title: string | null, call: Pick<Question<unknown>, 'signal' | 'recordUsage'>): Promise<RecipePage | null> {
+export async function findRecipePage({ fetchPage, search }: PageFinder, ask: AskClaude, post: Material, title: string | null, call: Pick<Question<unknown>, 'signal' | 'mayPay' | 'recordUsage'>): Promise<RecipePage | null> {
   const { authorHandle: handle } = post;
   const linked = await firstMatch(linksIn(post.words.caption), () => true);
   if (linked || !search || !handle || !title) return linked;

@@ -7,13 +7,17 @@
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { claimLink, newLinkCode } from '../src/accounts/accounts.ts';
+import { createApiToken } from '../src/accounts/apiTokens.ts';
+import { deletePerson } from '../src/accounts/deletePerson.ts';
 import { connect, runMigrations, type Db } from '../src/db/client.ts';
 import { drizzleStore } from '../src/db/store.ts';
 import { extractPost, placeholderExtractor, type Extractor } from '../src/jobs/extractPost.ts';
 import { processWebhook } from '../src/jobs/processWebhook.ts';
-import { createBoss, EXTRACT_POST, ensureQueues } from '../src/jobs/queue.ts';
+import { createBoss, EXTRACT_POST, ensureQueues, jobQueue } from '../src/jobs/queue.ts';
 import { startWorkers } from '../src/jobs/workers.ts';
+import { encrypt } from '../src/lib/encrypt.ts';
 import { newId } from '../src/lib/ids.ts';
+import { everyRow, TEST_KEY } from './helpers.ts';
 
 const server = process.env.TEST_DATABASE_URL;
 
@@ -110,5 +114,93 @@ describe.skipIf(!server)('on a real Postgres', () => {
     await startWorkers(boss, db, placeholderExtractor);
     await expect.poll(async () => (await sql`select status from extractions where post_id = ${id}`).map((e) => e.status), { timeout: 5000 }).toEqual(['failed']);
     await boss.stop({ graceful: false });
+  });
+
+  describe('deleting someone', () => {
+    const noJobs = { extractPost: async () => {}, sendReply: async () => {} };
+    const share = (sender: string, reel: string, mid: string) => ({
+      sender: { id: sender }, recipient: { id: 'FAKE_FOND' }, timestamp: Date.now() - 1000,
+      message: { mid, attachments: [{ type: 'ig_reel', payload: { url: `https://www.instagram.com/reel/${reel}/`, title: `FAKE caption ${reel}` } }] },
+    });
+    const store = (...messaging: object[]) => {
+      const payload = { object: 'instagram', entry: [{ id: 'FAKE_FOND', messaging }] };
+      return drizzleStore(db).insertWebhookEvent({ signatureValid: true, signedWith: null, object: 'instagram', payload, headers: {}, rawBody: JSON.stringify(payload) });
+    };
+    const everything = () => everyRow((query) => sql.unsafe(query));
+    const captions = async () => (await sql`select caption from posts where caption like 'FAKE caption GONE%' order by 1`).map((p) => p.caption);
+
+    it('one of two people who saved the same post: nothing of theirs is left in any table, and the other keeps everything', async () => {
+      const boss = createBoss({ connectionString: url, max: 2, supervise: false, schedule: false });
+      await boss.start();
+      await ensureQueues(boss);
+      const queue = jobQueue(boss);
+      const wanted = { mayAnswer: () => true };
+      await processWebhook(db, queue, await store(share('FAKE_GONE_ADA', 'GONE1', 'FAKE_MID_ADA_1'), share('FAKE_STAYS_BOB', 'GONE1', 'FAKE_MID_BOB_1')), placeholderExtractor, wanted);
+      await processWebhook(db, queue, await store(share('FAKE_GONE_ADA', 'GONE2', 'FAKE_MID_ADA_2')), placeholderExtractor, wanted);
+      const [ada] = await sql`update users set ig_username = 'fake.ada', apple_sub = 'FAKE_APPLE_ADA', apple_refresh_token = ${encrypt('FAKE_REFRESH', TEST_KEY)} where ig_sender_id = 'FAKE_GONE_ADA' returning id`;
+      await sql`update saves set note = 'FAKE_NOTE_ADA' where user_id = ${ada!.id}`;
+      await sql`insert into sessions (token_hash, user_id) values ('FAKE_SESSION_ADA', ${ada!.id})`;
+      await createApiToken(db, ada!.id, 'FAKE_AGENT_ADA');
+      await newLinkCode(db, ada!.id);
+      for (const mid of ['FAKE_MID_ADA_1', 'FAKE_MID_ADA_2']) await queue.sendReply(mid, db);
+      for (const { id } of await sql`select id from posts where caption like 'FAKE caption GONE%'`) await extractPost(db, id, placeholderExtractor, new AbortController().signal);
+
+      const traces = new RegExp(`_ADA|fake\\.ada|${ada!.id}`, 'g');
+      const before = await everything();
+      expect(before.match(traces)!.length).toBeGreaterThan(20);
+      expect(before).toMatch(/pgboss\.\w+: .*FAKE_MID_ADA_1/);
+
+      const disconnected: string[] = [];
+      const done = await deletePerson(db, { userId: ada!.id }, { encryptionKey: TEST_KEY, disconnect: async (token) => { disconnected.push(token); } });
+      expect(done).toMatchObject({ found: true, leftAtApple: false });
+      expect(disconnected).toEqual(['FAKE_REFRESH']);
+      const after = await everything();
+      expect(after.match(traces)).toBeNull();
+      expect(await captions()).toEqual(['FAKE caption GONE1']);
+      expect(after).not.toContain('FAKE caption GONE2'); // nor in what was found in it
+      expect(await sql`select count(*)::int saves, count(e.title)::int read from saves s join users u on u.id = s.user_id join extractions e on e.post_id = s.post_id where u.ig_sender_id = 'FAKE_STAYS_BOB'`).toEqual([{ saves: 1, read: 1 }]);
+      expect(after).toContain('FAKE_MID_BOB_1');
+      await boss.stop({ graceful: false });
+    });
+
+    it('while their messages are arriving and being handled: none of it comes back', async () => {
+      for (let round = 0; round < 10; round++) {
+        const [ada, bob] = [`FAKE_RACE_ADA_${round}`, `FAKE_RACE_BOB_${round}`];
+        const arrive = async (i: number) => {
+          await new Promise((r) => setTimeout(r, i * 2));
+          const messages = [share(ada, `RACE${round}x${i}`, `MID_${ada}_${i}`), share(bob, `RACE${round}x${i}`, `MID_${bob}_${i}`)];
+          await processWebhook(db, noJobs, await store(...(i % 2 ? messages : messages.reverse())), placeholderExtractor);
+        };
+        const remove = async () => { await new Promise((r) => setTimeout(r, round * 2)); await deletePerson(db, { senderId: ada }, null); };
+        await Promise.all([...Array.from({ length: 8 }, (_, i) => arrive(i)), remove()]);
+        expect(await everything()).not.toContain(ada);
+        expect(await sql`select count(*)::int n from saves s join users u on u.id = s.user_id where u.ig_sender_id = ${bob}`).toEqual([{ n: 8 }]);
+      }
+    }, 20_000);
+
+    it('while someone else saves the only post they had: the save and its post are both there', async () => {
+      for (let round = 0; round < 10; round++) {
+        const [ada, bob, reel] = [`FAKE_LAST_ADA_${round}`, `FAKE_LAST_BOB_${round}`, `LAST${round}`];
+        await processWebhook(db, noJobs, await store(share(ada, reel, `MID_${ada}`)), placeholderExtractor);
+        const saving = await store(share(bob, reel, `MID_${bob}`));
+        await Promise.all([deletePerson(db, { senderId: ada }, null), processWebhook(db, noJobs, saving, placeholderExtractor)]);
+        expect(await sql`select p.caption, count(k.key)::int keys from saves s join users u on u.id = s.user_id join posts p on p.id = s.post_id join post_keys k on k.post_id = p.id where u.ig_sender_id = ${bob} group by 1`).toEqual([{ caption: `FAKE caption ${reel}`, keys: 1 }]);
+        expect(await everything()).not.toContain(ada);
+      }
+    }, 20_000);
+
+    it('while the post is being read: the job ends quietly and leaves nothing', async () => {
+      await processWebhook(db, noJobs, await store(share('FAKE_READING_ADA', 'READING', 'MID_READING')), placeholderExtractor);
+      const [post] = await sql`select id from posts where caption = 'FAKE caption READING'`;
+      const run: Extractor['run'] = async (p, job) => {
+        await deletePerson(db, { senderId: 'FAKE_READING_ADA' }, null);
+        await job.recordUsage({ provider: 'anthropic', step: 'places', model: 'FAKE', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, costUsd: 0.01 });
+        return placeholderExtractor.run(p, job);
+      };
+      await extractPost(db, post!.id, { version: 'FAKE', run }, new AbortController().signal);
+      const left = await everything();
+      expect(left).not.toMatch(/READING/);
+      expect(await sql`select count(*)::int n from usage_events where post_id is null and user_id is null and cost_usd = 0.01`).toEqual([{ n: 1 }]);
+    });
   });
 });

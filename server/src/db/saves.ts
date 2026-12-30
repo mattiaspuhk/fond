@@ -36,8 +36,10 @@ async function upsertPost(tx: Db, shared: SharedPost, sentAt: Date): Promise<str
   for (const key of [...shared.keys].sort()) await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
 
   const known = await tx.selectDistinct({ id: postKeys.postId }).from(postKeys).where(inArray(postKeys.key, shared.keys));
+  // Fewer than are known when one is being deleted, because nobody else had saved it. Then it starts over.
+  const matches = known.length ? await tx.select().from(posts).where(inArray(posts.id, known.map((k) => k.id))).orderBy(posts.firstSeenAt, posts.id).for('update') : [];
   let postId: string;
-  if (known.length === 0) {
+  if (matches.length === 0) {
     postId = newId();
     await tx.insert(posts).values({
       id: postId, platform: shared.platform, platformPostId: shared.platformPostId, shortcode: shared.shortcode, url: shared.url,
@@ -45,7 +47,6 @@ async function upsertPost(tx: Db, shared: SharedPost, sentAt: Date): Promise<str
       mediaUrlAt: shared.mediaUrl ? sentAt : null, firstPayload: shared.payload as object | null, firstSeenAt: sentAt,
     });
   } else {
-    const matches = await tx.select().from(posts).where(inArray(posts.id, known.map((k) => k.id))).orderBy(posts.firstSeenAt, posts.id).for('update');
     const [keep, ...duplicates] = matches;
     postId = keep!.id;
     for (const duplicate of duplicates) await mergePost(tx, postId, duplicate.id);

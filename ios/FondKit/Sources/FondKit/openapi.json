@@ -487,10 +487,27 @@
           "found_name"
         ]
       },
-      "AgentTokens": {
+      "Export": {
         "type": "object",
         "properties": {
-          "tokens": {
+          "exported_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "account_made_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "instagram": {
+            "$ref": "#/components/schemas/InstagramAccount"
+          },
+          "saves": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Save"
+            }
+          },
+          "agents": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AgentToken"
@@ -498,7 +515,10 @@
           }
         },
         "required": [
-          "tokens"
+          "exported_at",
+          "account_made_at",
+          "saves",
+          "agents"
         ]
       },
       "AgentToken": {
@@ -524,6 +544,31 @@
           "id",
           "name",
           "created_at"
+        ]
+      },
+      "Deleted": {
+        "type": "object",
+        "properties": {
+          "left_at_apple": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "left_at_apple"
+        ]
+      },
+      "AgentTokens": {
+        "type": "object",
+        "properties": {
+          "tokens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentToken"
+            }
+          }
+        },
+        "required": [
+          "tokens"
         ]
       },
       "NewAgentToken": {
@@ -747,6 +792,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteMe",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account and everything about them is gone, and they are signed out everywhere",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deleted"
                 }
               }
             }
@@ -1010,6 +1085,38 @@
           },
           "404": {
             "description": "Not one of theirs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/export": {
+      "get": {
+        "operationId": "exportMe",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Everything the app shows them, in one file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Export"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signed out",
             "content": {
               "application/json": {
                 "schema": {

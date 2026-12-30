@@ -3,9 +3,11 @@ import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { claimLink, countSaves, previewLink, setMapsApp, signedInUser, signIn, signOut, type LinkRefusal } from '../accounts/accounts.ts';
 import { SignInRefused, type CheckSignIn } from '../accounts/apple.ts';
+import { deletePerson } from '../accounts/deletePerson.ts';
+import { exportAccount } from '../accounts/exportAccount.ts';
 import { createApiToken, listApiTokens, revokeApiToken, type ApiToken } from '../accounts/apiTokens.ts';
 import { changeSave, deleteSave } from '../accounts/changeSave.ts';
-import { listSaves, type SavesPage as Page } from '../accounts/savesList.ts';
+import { listSaves, type ListedSave, type SavesPage as Page } from '../accounts/savesList.ts';
 import { overview, searchSaves } from '../accounts/searchSaves.ts';
 import type { Db } from '../db/client.ts';
 import type { users } from '../db/schema.ts';
@@ -18,6 +20,8 @@ import { bearer } from './headers.ts';
 export interface AppApiDeps {
   db: Db;
   checkSignIn: CheckSignIn;
+  /** Takes Fond out of someone's Apple Account, with the refresh token from when they signed in. */
+  disconnectApple: (refreshToken: string) => Promise<void>;
   /** 32 bytes. For Apple's refresh tokens. */
   encryptionKey: Buffer;
 }
@@ -93,6 +97,14 @@ const NewAgentToken = z.object({ token: z.string(), saved: AgentToken }).openapi
 const AgentTokens = z.object({ tokens: z.array(AgentToken) }).openapi('AgentTokens');
 const AgentName = z.object({ name: z.string().max(100) }).refine(({ name }) => name.trim() && !name.includes('\0')).openapi('AgentName');
 
+/** Their Instagram account, saves and agents, as the app shows them. */
+const Export = z.object({
+  exported_at: z.iso.datetime(), account_made_at: z.iso.datetime(), instagram: Me.shape.instagram,
+  saves: z.array(Save), agents: z.array(AgentToken),
+}).openapi('Export');
+/** left_at_apple: Apple couldn't be asked to disconnect Fond, so only the person can still do it. */
+const Deleted = z.object({ left_at_apple: z.boolean() }).openapi('Deleted');
+
 const REFUSALS = ['link_expired', 'already_linked', 'instagram_taken'] as const satisfies readonly LinkRefusal[];
 const ApiError = z.object({ error: z.enum(['bad_request', 'signed_out', 'sign_in_refused', 'not_found', ...REFUSALS]) }).openapi('ApiError');
 
@@ -116,6 +128,11 @@ const routes = {
   changeMe: createRoute({
     method: 'patch', path: '/v1/me', operationId: 'changeMe', security, request: body(MeChange),
     responses: { 200: json(Me, 'Changed'), ...signedOut, ...badRequest },
+  }),
+  export: createRoute({ method: 'get', path: '/v1/me/export', operationId: 'exportMe', security, responses: { 200: json(Export, 'Everything the app shows them, in one file'), ...signedOut } }),
+  deleteMe: createRoute({
+    method: 'delete', path: '/v1/me', operationId: 'deleteMe', security,
+    responses: { 200: json(Deleted, 'The account and everything about them is gone, and they are signed out everywhere'), ...signedOut },
   }),
   saves: createRoute({
     method: 'get', path: '/v1/saves', operationId: 'listSaves', security, request: { query: z.object({ after: z.uuid().optional() }) },
@@ -161,7 +178,7 @@ const routes = {
   }),
 };
 
-export function appApiRoutes({ db, checkSignIn, encryptionKey }: AppApiDeps) {
+export function appApiRoutes({ db, checkSignIn, disconnectApple, encryptionKey }: AppApiDeps) {
   const app = new OpenAPIHono<{ Variables: { user: User } }>({
     // The default answer repeats what was sent.
     defaultHook: (result, c) => (result.success ? undefined : c.json({ error: 'bad_request' as const }, 400)),
@@ -199,7 +216,8 @@ export function appApiRoutes({ db, checkSignIn, encryptionKey }: AppApiDeps) {
   });
   app.openapi(routes.me, async (c) => c.json(await meOf(c.get('user')), 200));
   app.openapi(routes.changeMe, async (c) => c.json(await meOf(await setMapsApp(db, c.get('user').id, c.req.valid('json').maps_app)), 200));
-  const page = ({ saves, next }: Page) => ({ saves: saves.map(({ savedAt, ...save }) => ({ ...save, saved_at: savedAt.toISOString() })), next });
+  const shown = ({ savedAt, ...save }: ListedSave) => ({ ...save, saved_at: savedAt.toISOString() });
+  const page = ({ saves, next }: Page) => ({ saves: saves.map(shown), next });
   app.openapi(routes.saves, async (c) => c.json(page(await listSaves(db, c.get('user').id, c.req.valid('query').after)), 200));
   app.openapi(routes.search, async (c) => c.json(page(await searchSaves(db, c.get('user').id, c.req.valid('json'))), 200));
   app.openapi(routes.overview, async (c) => c.json(await overview(db, c.get('user').id), 200));
@@ -208,6 +226,16 @@ export function appApiRoutes({ db, checkSignIn, encryptionKey }: AppApiDeps) {
   app.openapi(routes.deleteSave, async (c) =>
     (await deleteSave(db, c.get('user').id, c.req.valid('param').id)) ? c.body(null, 204) : c.json({ error: 'not_found' as const }, 404));
   const agentToken = ({ id, name, createdAt, lastUsedAt }: ApiToken) => ({ id, name, created_at: createdAt.toISOString(), last_used_at: lastUsedAt?.toISOString() });
+  app.openapi(routes.export, async (c) => {
+    const user = c.get('user');
+    const { saves, agents } = await exportAccount(db, user.id);
+    const { instagram } = await meOf(user);
+    return c.json({ exported_at: new Date().toISOString(), account_made_at: user.createdAt.toISOString(), instagram, saves: saves.map(shown), agents: agents.map(agentToken) }, 200);
+  });
+  app.openapi(routes.deleteMe, async (c) => {
+    const { leftAtApple } = await deletePerson(db, { userId: c.get('user').id }, { disconnect: disconnectApple, encryptionKey });
+    return c.json({ left_at_apple: leftAtApple }, 200);
+  });
   app.openapi(routes.agentTokens, async (c) => c.json({ tokens: (await listApiTokens(db, c.get('user').id)).map(agentToken) }, 200));
   app.openapi(routes.createAgentToken, async (c) => {
     const { token, ...saved } = await createApiToken(db, c.get('user').id, c.req.valid('json').name.trim());

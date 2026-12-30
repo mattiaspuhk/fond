@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { EventStore } from '../db/store.ts';
+import { peopleIn } from '../instagram/people.ts';
 import { verifySignature } from '../meta/signature.ts';
 import { reportError } from '../lib/errors.ts';
 import { parseForJsonb } from '../lib/json.ts';
@@ -13,6 +14,7 @@ export interface WebhookSecret {
 
 export function metaWebhookRoutes(deps: { store: EventStore; enqueue?: ((eventId: string) => Promise<void>) | undefined; secrets: WebhookSecret[]; verifyToken: string }) {
   const app = new Hono();
+  const countUnsigned = counter();
 
   // Meta's setup check.
   app.get('/webhooks/meta', (c) => {
@@ -33,17 +35,17 @@ export function metaWebhookRoutes(deps: { store: EventStore; enqueue?: ((eventId
     // Meta's docs don't say whether the Meta app secret or the Instagram app secret signs
     // Instagram Login webhooks, so we accept either and record which one matched.
     const matched = deps.secrets.find((s) => verifySignature(bytes, header, s.value));
-    const valid = matched !== undefined;
-    // Anyone can post here. Note a delivery that Meta didn't sign, but don't fill the database with it.
-    const rawBody = valid ? new TextDecoder().decode(bytes) : '';
+    if (!matched) {
+      countUnsigned();
+      return c.text('Invalid signature', 401);
+    }
+    const rawBody = new TextDecoder().decode(bytes);
 
-    let payload: unknown = { _not_kept: 'bad signature', bytes: bytes.length };
-    if (valid) {
-      try {
-        payload = parseForJsonb(rawBody);
-      } catch {
-        payload = { _unparseable_body: true };
-      }
+    let payload: unknown;
+    try {
+      payload = parseForJsonb(rawBody);
+    } catch {
+      payload = { _unparseable_body: true };
     }
     const object =
       payload && typeof payload === 'object' && typeof (payload as { object?: unknown }).object === 'string'
@@ -51,21 +53,37 @@ export function metaWebhookRoutes(deps: { store: EventStore; enqueue?: ((eventId
         : null;
 
     const eventId = await deps.store.insertWebhookEvent({
-      signatureValid: valid,
-      signedWith: matched?.name ?? null,
+      signatureValid: true,
+      signedWith: matched.name,
       object,
       payload,
       headers: safeHeaders(c.req.raw.headers),
       rawBody,
+      senderIds: peopleIn(payload),
     });
 
-    if (valid && deps.enqueue) {
+    if (deps.enqueue) {
       // The delivery is already stored, so a queue problem must not make Meta send it again.
       await deps.enqueue(eventId).catch((err) => reportError(err, { source: 'enqueue webhook', eventId }));
     }
 
-    return valid ? c.text('OK', 200) : c.text('Invalid signature', 401);
+    return c.text('OK', 200);
   });
 
   return app;
+}
+
+/**
+ * Anyone can post here, so a delivery that Meta didn't sign is counted and not stored. One line a minute at most. A
+ * steady trickle after changing a secret means that real ones are being refused.
+ */
+function counter(): () => void {
+  let refused = 0;
+  return () => {
+    if (refused++ > 0) return;
+    setTimeout(() => {
+      console.warn(`[webhook] refused ${refused} without a valid signature in the last minute`);
+      refused = 0;
+    }, 60_000).unref();
+  };
 }

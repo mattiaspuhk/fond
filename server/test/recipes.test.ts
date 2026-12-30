@@ -149,7 +149,7 @@ async function extract(caption: string | null, claude: ReturnType<typeof fakeCla
   const post = { id: 'p1', platform: 'instagram', authorHandle: author, caption, mediaUrl: footage ? 'https://lookaside.fbsbx.com/FAKE' : null } as Parameters<Extractor['run']>[0];
   const ask = askClaude({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch: claude.fetch });
   const run = postExtractor({ ask, askAboutVideo: ask, ...(pages && { pages }), ...(footage && { readVideo: async () => footage }) })
-    .run(post, { signal: new AbortController().signal, recordUsage: async (u) => { usage.push(u); }, earlier: null, fromVideo: null, mayReadVideo: true, keep: async (p) => { kept.push(p); }, ...job });
+    .run(post, { signal: new AbortController().signal, mayPay: async () => {}, recordUsage: async (u) => { usage.push(u); }, earlier: null, fromVideo: null, mayReadVideo: true, keep: async (p) => { kept.push(p); }, ...job });
   const [result, error] = await run.then((r) => [r, undefined] as const, (e: unknown) => [undefined, e] as const);
   return { result, error, data: result?.data as PostData | null | undefined, kept, usage };
 }
@@ -298,7 +298,7 @@ it('a web search takes addresses from the results, never from what Claude writes
       usage: { input_tokens: 1000, output_tokens: 200, server_tool_use: { web_search_requests: 1 } },
       content: [{ type: 'web_search_tool_result', tool_use_id: 'x', content: [{ type: 'web_search_result', url: 'https://fakekitchen.com/orzo', title: 'x', encrypted_content: 'x' }] }, { type: 'text', text: 'Also see https://evil.example.com/' }] });
   };
-  const found = await searchWeb({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch })('lemon orzo', { signal: new AbortController().signal, recordUsage: async (u) => { usage.push(u); } });
+  const found = await searchWeb({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch })('lemon orzo', { signal: new AbortController().signal, mayPay: async () => {}, recordUsage: async (u) => { usage.push(u); } });
   expect(found).toEqual(['https://fakekitchen.com/orzo']);
   expect(usage).toMatchObject([{ step: 'search', costUsd: 0.0102 }]);
   expect(sent!.tools[0]).toMatchObject({ max_uses: 1, blocked_domains: expect.arrayContaining(['instagram.com', 'tiktok.com']) });

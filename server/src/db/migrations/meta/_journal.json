@@ -71,6 +71,13 @@
       "when": 1798662361715,
       "tag": "0009_maps_app",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798665080186,
+      "tag": "0010_people_and_limits",
+      "breakpoints": true
     }
   ]
 }

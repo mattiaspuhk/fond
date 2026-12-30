@@ -86,7 +86,7 @@ async function runCase(c: Case, model: string, run: number): Promise<Outcome> {
   try {
     if (c.input.video) await watch(c);
     started = Date.now();
-    const result = await extractors.get(model)!.run(toPost(c), { signal: AbortSignal.timeout(240_000), recordUsage: async (u) => { usage.push(u); }, earlier: null, fromVideo: null, mayReadVideo: true, keep: async () => {} });
+    const result = await extractors.get(model)!.run(toPost(c), { signal: AbortSignal.timeout(240_000), mayPay: async () => {}, recordUsage: async (u) => { usage.push(u); }, earlier: null, fromVideo: null, mayReadVideo: true, keep: async () => {} });
     // A refused or cut-off answer counts as a wrong one. A call that never got through says nothing about quality.
     return { ...base, result, score: score(c.expected, result), ms: Date.now() - started, ...(result.error ? { error: result.error } : {}) };
   } catch (err) {

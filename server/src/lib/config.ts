@@ -18,9 +18,13 @@ export interface AppConfig {
   shareCaptureToken: string;
   gitCommit: string;
   contactEmail: string | undefined;
+  publicUrl: string | undefined;
 }
 
 const gitCommit = (): string => optional('RAILWAY_GIT_COMMIT_SHA') ?? optional('GIT_COMMIT') ?? 'unknown';
+
+/** Such as https://fond.example. */
+const publicUrl = (): string | undefined => optional('PUBLIC_BASE_URL')?.replace(/\/+$/, '');
 
 export function loadAppConfig(): AppConfig {
   return {
@@ -29,6 +33,7 @@ export function loadAppConfig(): AppConfig {
     metaVerifyToken: required('META_VERIFY_TOKEN'),
     shareCaptureToken: required('SHARE_CAPTURE_TOKEN'),
     contactEmail: optional('FOND_CONTACT_EMAIL'),
+    publicUrl: publicUrl(),
     gitCommit: gitCommit(),
   };
 }
@@ -52,6 +57,15 @@ export const loadVideoConfig = () => ({ videoSenders: list('FOND_VIDEO_SENDERS')
 /** Off unless FOND_RECIPE_SEARCH is "on". A search costs about a cent. */
 export const loadRecipeConfig = () => ({ search: optional('FOND_RECIPE_SEARCH') === 'on' });
 
+/** In US dollars a day (UTC), for Claude and our own server together. Over it, saves are kept and read the next day. */
+export const loadLimits = () => ({ everyone: dollars('FOND_DAILY_LIMIT_USD', 2), person: dollars('FOND_DAILY_LIMIT_PER_PERSON_USD', 0.5) });
+
+function dollars(name: string, otherwise: number): number {
+  const amount = Number(optional(name) ?? otherwise);
+  if (!Number.isFinite(amount) || amount < 0) throw new Error(`${name} is an amount in US dollars, such as 2 or 0.50. 0 reads nothing.`);
+  return amount;
+}
+
 /** Null unless FOND_REPLY_SENDERS lists sender IDs, or says "everyone". Then the worker needs the Fond account's token. */
 export const loadReplyConfig = () => {
   const senders = list('FOND_REPLY_SENDERS');
@@ -60,7 +74,7 @@ export const loadReplyConfig = () => {
     senders,
     from: { accessToken: required('META_ACCESS_TOKEN'), accountId: required('META_INSTAGRAM_ACCOUNT_ID'), graphVersion: optional('META_GRAPH_VERSION') ?? 'v27.0' },
     /** Where links to the app start, such as https://fond.example. Without it, nobody is offered one. */
-    appUrl: optional('PUBLIC_BASE_URL')?.replace(/\/+$/, ''),
+    appUrl: publicUrl(),
   };
 };
 

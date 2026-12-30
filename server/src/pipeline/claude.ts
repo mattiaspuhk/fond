@@ -24,6 +24,8 @@ export interface Question<T> {
   schema: z.ZodType<T>;
   effort: 'low' | 'medium' | 'high';
   signal: AbortSignal;
+  /** Throws when today's money is spent. Asked before every call. */
+  mayPay: () => Promise<void>;
   recordUsage: (usage: Usage) => Promise<void>;
 }
 
@@ -41,7 +43,8 @@ export function askClaude(options: { model: string; apiKey?: string | undefined;
   // Ten steps of two one-minute tries fit inside extract-post's time. The queue retries after that.
   const anthropic = new Anthropic({ ...client, timeout: 60_000, maxRetries: 1 });
 
-  return async ({ step, system, user, schema, effort, signal, recordUsage }) => {
+  return async ({ step, system, user, schema, effort, signal, mayPay, recordUsage }) => {
+    await mayPay();
     let message: Anthropic.Message;
     try {
       // Not messages.parse(): when the answer is cut off or refused it throws, which loses the token
@@ -75,13 +78,14 @@ function usageOf(step: string, model: string, { usage }: Anthropic.Message): Usa
 }
 
 /** Finds web addresses for these words. */
-export type SearchWeb = (words: string, call: Pick<Question<unknown>, 'signal' | 'recordUsage'>) => Promise<string[]>;
+export type SearchWeb = (words: string, call: Pick<Question<unknown>, 'signal' | 'mayPay' | 'recordUsage'>) => Promise<string[]>;
 
 /** Claude's web search. The addresses come from the search's own results, never from what Claude writes. */
 export function searchWeb({ model, ...client }: { model: string; apiKey?: string | undefined; fetch?: typeof fetch }): SearchWeb {
   costUsd(model, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
   const anthropic = new Anthropic({ ...client, timeout: 60_000, maxRetries: 1 });
-  return async (words, { signal, recordUsage }) => {
+  return async (words, { signal, mayPay, recordUsage }) => {
+    await mayPay();
     let message: Anthropic.Message;
     try {
       message = await anthropic.messages.create({

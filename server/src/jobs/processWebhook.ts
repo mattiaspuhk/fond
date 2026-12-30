@@ -1,8 +1,10 @@
 import { and, eq, isNull, lt } from 'drizzle-orm';
+import { takeDelivery } from '../accounts/deletePerson.ts';
 import type { Db } from '../db/client.ts';
 import { recordShare, upsertUser } from '../db/saves.ts';
 import { inboundMessages, saves, users, webhookEvents } from '../db/schema.ts';
 import { readMessages, type InboundMessage } from '../instagram/messages.ts';
+import { peopleIn } from '../instagram/people.ts';
 import { reportError } from '../lib/errors.ts';
 import { needsExtraction, type Extractor } from './extractPost.ts';
 import type { JobQueue } from './queue.ts';
@@ -17,7 +19,7 @@ export async function processWebhook(
 ): Promise<{ saves: number }> {
   return db.transaction(async (transaction) => {
     const tx = transaction as unknown as Db;
-    const [event] = await tx.select().from(webhookEvents).where(eq(webhookEvents.id, eventId)).for('update');
+    const event = await takeDelivery(tx, eventId);
     if (!event || !event.signatureValid || event.processedAt) return { saves: 0 };
 
     const messages = readMessages(event);
@@ -38,7 +40,7 @@ export async function processWebhook(
       // Otherwise the answer waits until the posts have been read. See queueReplies.
       if (wantsAnswer && toRead === 0) await queue.sendReply(message.mid!, tx);
     }
-    await tx.update(webhookEvents).set({ processedAt: new Date(), processError: null }).where(eq(webhookEvents.id, eventId));
+    await tx.update(webhookEvents).set({ processedAt: new Date(), processError: null, senderIds: peopleIn(event.payload) }).where(eq(webhookEvents.id, eventId));
     return { saves: messages.reduce((n, m) => n + m.shares.length, 0) };
   });
 }

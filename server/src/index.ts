@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Server } from 'node:http';
 import { serve } from '@hono/node-server';
-import { appleSignIn, SignInRefused } from './accounts/apple.ts';
+import { appleDisconnect, appleSignIn, SignInRefused } from './accounts/apple.ts';
 import { createApp } from './app.ts';
 import { connect } from './db/client.ts';
 import { drizzleStore } from './db/store.ts';
@@ -18,9 +18,9 @@ const { db, close } = connect(url);
 
 function iphoneApp() {
   // The app's API without Apple's keys. Nobody gets in through Apple, only through localPrototype below.
-  if (isLocal) return { db, checkSignIn: async () => { throw new SignInRefused('There is no Sign in with Apple on this Mac'); }, encryptionKey: randomBytes(32), teamId: 'local', bundleId: 'local' };
+  if (isLocal) return { db, checkSignIn: async () => { throw new SignInRefused('There is no Sign in with Apple on this Mac'); }, disconnectApple: async () => {}, encryptionKey: randomBytes(32), teamId: 'local', bundleId: 'local' };
   const apple = loadIphoneAppConfig();
-  return apple ? { ...apple, db, checkSignIn: appleSignIn(apple) } : undefined;
+  return apple ? { ...apple, db, checkSignIn: appleSignIn(apple), disconnectApple: appleDisconnect(apple) } : undefined;
 }
 
 // This service only adds jobs. src/worker.ts runs them.

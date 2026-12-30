@@ -20,7 +20,7 @@ async function extract(caption: string | null, claude: ReturnType<typeof fakeCla
   const post = { id: 'p1', platform: 'instagram', authorHandle: author, caption, mediaUrl: null } as Parameters<Extractor['run']>[0];
   const ask = askClaude({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch: claude.fetch });
   const run = postExtractor({ ask, askAboutVideo: ask })
-    .run(post, { signal: new AbortController().signal, recordUsage: async (u) => { usage.push(u); }, earlier: null, fromVideo: null, mayReadVideo: false, keep: async (p) => { kept.push(p); }, ...job });
+    .run(post, { signal: new AbortController().signal, mayPay: async () => {}, recordUsage: async (u) => { usage.push(u); }, earlier: null, fromVideo: null, mayReadVideo: false, keep: async (p) => { kept.push(p); }, ...job });
   const [result, error] = await run.then((r) => [r, undefined] as const, (e: unknown) => [undefined, e] as const);
   return { result, error, data: result?.data as PostData | null | undefined, usage, kept };
 }

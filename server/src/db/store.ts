@@ -10,6 +10,8 @@ export interface NewWebhookEvent {
   payload: unknown;
   headers: Record<string, string>;
   rawBody: string;
+  /** See peopleIn in src/instagram/people.ts. */
+  senderIds?: string[];
 }
 
 export interface NewShareEvent {

@@ -46,7 +46,7 @@ async function extract(video: Footage | Error, claude: ReturnType<typeof fakeCla
   const usage: Usage[] = [];
   const post = { id: 'p1', platform: 'instagram', authorHandle: author, caption, mediaUrl: LINK } as Parameters<Extractor['run']>[0];
   const result = await postExtractor({ ask: askWith(claude), askAboutVideo: askWith(claude, 'claude-opus-5-5'), readVideo: reader(video).read })
-    .run(post, { signal: new AbortController().signal, recordUsage: async (u) => { usage.push(u); }, earlier: null, fromVideo: null, mayReadVideo: true, keep: async (p) => { kept.push(p); }, ...job });
+    .run(post, { signal: new AbortController().signal, mayPay: async () => {}, recordUsage: async (u) => { usage.push(u); }, earlier: null, fromVideo: null, mayReadVideo: true, keep: async (p) => { kept.push(p); }, ...job });
   return { result, data: result.data as PostData | null, kept, usage };
 }
 

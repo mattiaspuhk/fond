@@ -5,6 +5,7 @@ import type { Db } from './db/client.ts';
 import type { EventStore } from './db/store.ts';
 import { appApiRoutes, type AppApiDeps } from './http/appApi.ts';
 import { appLinkRoutes } from './http/appLinks.ts';
+import { dataDeletionRoutes } from './http/dataDeletion.ts';
 import { localPrototypeRoutes, type LocalPrototypeDeps } from './http/localPrototype.ts';
 import { mcpRoutes } from './http/mcp.ts';
 import { metaWebhookRoutes, type WebhookSecret } from './http/metaWebhook.ts';
@@ -23,8 +24,10 @@ export interface AppDeps {
   shareCaptureToken: string;
   gitCommit: string;
   contactEmail?: string | undefined;
-  /** Lets people's own agents read their saves at /mcp. */
+  /** Lets people's own agents read their saves at /mcp, and Meta ask for someone's data to be deleted. */
   agents?: { db: Db } | undefined;
+  /** The server's public address, without a slash at the end. */
+  publicUrl?: string | undefined;
   /** The iPhone app's API and links. Left out until there is an app to sign in with. */
   iphoneApp?: (AppApiDeps & { teamId: string; bundleId: string }) | undefined;
   /** Signing in without Apple. Only ever set by isLocalPrototype(). */
@@ -68,7 +71,11 @@ export function createApp(deps: AppDeps) {
   app.route('/', pageRoutes(deps.contactEmail));
   app.route('/', shareCaptureRoutes({ store: deps.store, token: deps.shareCaptureToken }));
 
-  if (deps.agents) app.route('/', mcpRoutes(deps.agents));
+  if (deps.agents) {
+    app.route('/', mcpRoutes(deps.agents));
+    const apple = deps.iphoneApp ? { disconnect: deps.iphoneApp.disconnectApple, encryptionKey: deps.iphoneApp.encryptionKey } : null;
+    app.route('/', dataDeletionRoutes({ db: deps.agents.db, secrets: secrets.map((s) => s.value), apple, publicUrl: deps.publicUrl, contactEmail: deps.contactEmail }));
+  }
   if (deps.iphoneApp) {
     app.route('/', appApiRoutes(deps.iphoneApp));
     app.route('/', appLinkRoutes(deps.iphoneApp));

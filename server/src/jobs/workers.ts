@@ -1,14 +1,17 @@
 import type { PgBoss, WorkOptions } from 'pg-boss';
 import type { Db } from '../db/client.ts';
 import { describeError, reportError } from '../lib/errors.ts';
+import { cleanUp } from './cleanUp.ts';
 import { extractPost, recordFailedExtraction, type Extractor } from './extractPost.ts';
 import { markWebhookFailed, processWebhook } from './processWebhook.ts';
-import { EXTRACT_POST, GAVE_UP, jobQueue, PROCESS_WEBHOOK, SEND_REPLY, SWEEP_WEBHOOKS, type ExtractPostJob, type ProcessWebhookJob, type SendReplyJob } from './queue.ts';
+import { CLEAN_UP, EXTRACT_POST, GAVE_UP, jobQueue, PROCESS_WEBHOOK, READ_LATER, SEND_REPLY, SWEEP_WEBHOOKS, type ExtractPostJob, type JobQueue, type ProcessWebhookJob, type SendReplyJob } from './queue.ts';
 import { noReplies, queueReplies, sendReply, type Replies } from './sendReply.ts';
+import { NO_LIMITS, OverLimit, tomorrow, type Limits } from './spending.ts';
 import { sweepWebhooks } from './sweepWebhooks.ts';
 
-export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor, replies: Replies = noReplies): Promise<void> {
+export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor, replies: Replies = noReplies, limits: Limits = NO_LIMITS): Promise<void> {
   const queue = jobQueue(boss);
+  const waitForTomorrow = waiter(queue);
 
   // Without burstWhenBatchFull, pg-boss waits two seconds after every job, however many are queued.
   const work = <T extends object>(name: string, atOnce: number, run: (data: T, signal: AbortSignal) => Promise<unknown>) =>
@@ -28,8 +31,8 @@ export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor, r
     for (const { data, sourceName, sourceOutput } of jobs) {
       const error = (sourceOutput as { message?: string } | null)?.message ?? 'Stopped without an error';
       reportError(new Error(error), { job: sourceName ?? 'unknown', ...data });
-      if (data.eventId) await markWebhookFailed(db, data.eventId, error);
-      if (data.postId) {
+      if (data?.eventId) await markWebhookFailed(db, data.eventId, error);
+      if (data?.postId) {
         await recordFailedExtraction(db, data.postId, error, extractor);
         await queueReplies(db, queue, data.postId);
       }
@@ -37,13 +40,34 @@ export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor, r
   });
   await work<ProcessWebhookJob>(PROCESS_WEBHOOK, 2, (d) => processWebhook(db, queue, d.eventId, extractor, replies));
   await work<ExtractPostJob>(EXTRACT_POST, 4, async (d, signal) => {
-    await extractPost(db, d.postId, extractor, signal);
+    try {
+      await extractPost(db, d.postId, extractor, signal, limits);
+    } catch (err) {
+      if (!(err instanceof OverLimit)) throw err;
+      return waitForTomorrow(d.postId, err);
+    }
     await queueReplies(db, queue, d.postId);
   });
+  await work<ExtractPostJob>(READ_LATER, 1, (d) => queue.extractPost(d.postId, db));
   // One at a time, so the first message, which says Fond is a bot, always comes before the others.
   await work<SendReplyJob>(SEND_REPLY, 1, (d) => sendReply(db, replies, d.mid, extractor));
   await work(SWEEP_WEBHOOKS, 1, () => sweepWebhooks(db, queue));
   await boss.schedule(SWEEP_WEBHOOKS, '* * * * *');
+  await work(CLEAN_UP, 1, () => cleanUp(db));
+  await boss.schedule(CLEAN_UP, '30 3 * * *');
+}
+
+/** Puts a post off until there is money again. Reports it once a day when that's because of everyone together. */
+function waiter(queue: Pick<JobQueue, 'readLater'>) {
+  let reported = 0;
+  return async (postId: string, { whose, message }: OverLimit): Promise<void> => {
+    const next = tomorrow();
+    await queue.readLater(postId, next);
+    console.info(`[limit] post ${postId} waits until ${next.toISOString()} (${whose})`);
+    if (whose !== 'everyone' || reported === next.getTime()) return;
+    reported = next.getTime();
+    reportError(new Error(message), { until: next.toISOString() });
+  };
 }
 
 /** Stops waiting when pg-boss says time is up. Otherwise one call that never answers would block its queue. */

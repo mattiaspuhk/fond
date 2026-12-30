@@ -135,6 +135,7 @@ const usesPage = ({ servings, total_minutes, ingredients, steps }: Recipe): bool
 async function watch(link: string | null, job: ExtractionJob, readVideo?: ReadVideo): Promise<{ video: VideoStatus | null; footage?: Footage }> {
   if (!link) return { video: null };
   if (!readVideo || !job.mayReadVideo) return { video: 'not_allowed' };
+  await job.mayPay(); // reading it is no use without the calls that follow
   try {
     return { video: 'read', footage: await readVideo(link, job) };
   } catch (err) {
