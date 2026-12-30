@@ -96,6 +96,26 @@ public final class SavesList {
         try await send(.confirm(save.places[0].name), for: save.id, undo: Undo(message: "It's \(save.name)", save: save.id, opposite: .confirm("")))
     }
 
+    /// The only place of this save is another one. `applePlaceID` is left out when it isn't on Apple's map.
+    public func correctPlace(_ save: Save, name: String, city: String, applePlaceID: String?) async throws {
+        guard save.places.count == 1, let name = name.kept(upTo: 500) else { return }
+        try await correct(save, PlaceChange(foundName: save.places[0].foundAs, name: name, city: city.kept(upTo: 200), applePlaceId: applePlaceID), saying: "It's \(name)")
+    }
+
+    /// The place is right, but it's in another city.
+    public func correctCity(_ save: Save, _ city: String) async throws {
+        guard save.places.count == 1, let city = city.kept(upTo: 200) else { return }
+        var change = save.places[0].asChange
+        change.city = city
+        try await correct(save, change, saying: "It's in \(city)")
+    }
+
+    private func correct(_ save: Save, _ change: PlaceChange, saying message: String) async throws {
+        let before = save.places[0]
+        guard before.corrected(change) != before else { return }
+        try await send(.place(change), for: save.id, undo: Undo(message: message, save: save.id, opposite: .putBack(before)))
+    }
+
     /// Takes it off the screen. The server hears about it from `finishUndo`.
     public func delete(_ save: Save) async throws {
         let earlier = finish(undo)

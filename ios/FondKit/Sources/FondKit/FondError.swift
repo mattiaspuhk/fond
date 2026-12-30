@@ -6,6 +6,7 @@ public typealias Me = Components.Schemas.Me
 public typealias Save = Components.Schemas.Save
 extension Save: Identifiable {}
 public typealias Place = Components.Schemas.Place
+public typealias PlaceChange = Components.Schemas.PlaceChange
 public typealias Category = Components.Schemas.Category
 /// How many saves there are in each category and city.
 public typealias Overview = Components.Schemas.Overview

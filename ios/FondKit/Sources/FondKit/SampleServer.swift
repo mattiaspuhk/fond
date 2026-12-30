@@ -32,7 +32,7 @@ public final class SampleServer: ClientTransport {
         case "getOverview":
             let categories = Category.allCases.map { category in Components.Schemas.CategoryCount(category: category, count: read.count { $0.category == category }) }
             let cities = Dictionary(grouping: read.filter { $0.places.contains { $0.city != nil } }) { $0.places.lazy.compactMap(\.city).first!.value }.map { name, saves in
-                CityCount(name: name, count: saves.count, probably: saves.count { $0.places.allSatisfy { $0.city?.source != .creator && $0.confirmed != true } })
+                CityCount(name: name, count: saves.count, probably: saves.count { $0.places.allSatisfy { ($0.city?.source ?? .estimated) == .estimated && $0.confirmed != true } })
             }
             answer = String(decoding: try JSONEncoder.fond.encode(Overview(categories: categories.filter { $0.count > 0 }, cities: cities.sorted { ($1.count, $0.name) < ($0.count, $1.name) })), as: UTF8.self)
         case "changeSave", "deleteSave":
@@ -40,7 +40,7 @@ public final class SampleServer: ClientTransport {
             var changes: [SaveChange] = [.delete]
             if operationID == "changeSave", let body {
                 let sent = try JSONDecoder().decode(Components.Schemas.SaveChange.self, from: try await Data(collecting: body, upTo: 10_000))
-                changes = [sent.category.map(SaveChange.move), sent.note.map(SaveChange.note), sent.done.map(SaveChange.done), sent.confirmedPlace.map(SaveChange.confirm)].compactMap(\.self)
+                changes = [sent.category.map(SaveChange.move), sent.note.map(SaveChange.note), sent.done.map(SaveChange.done), sent.confirmedPlace.map(SaveChange.confirm), sent.place.map { Self.change($0, to: id) }].compactMap(\.self)
             }
             saves.withLock { saves in saves = saves.compactMap { save in save.id == id ? changes.reduce(save) { save, change in save.flatMap(change.applied) } : save } }
             return (HTTPResponse(status: .noContent), nil)
@@ -48,6 +48,12 @@ public final class SampleServer: ClientTransport {
         default: return (HTTPResponse(status: .notImplemented), nil)
         }
         return (HTTPResponse(status: .ok, headerFields: [.contentType: "application/json"]), HTTPBody(answer))
+    }
+
+    /// With only its found name, a place goes back to what was found.
+    private static func change(_ place: PlaceChange, to id: Save.ID?) -> SaveChange {
+        let found = made.first { $0.id == id }?.places.first { $0.name == place.foundName }
+        return place.name == nil && place.city == nil ? found.map(SaveChange.putBack) ?? .place(place) : .place(place)
     }
 
     private var read: [Save] { saves.withLock(\.self).filter { $0.state != .reading } }

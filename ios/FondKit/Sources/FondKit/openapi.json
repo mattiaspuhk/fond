@@ -209,7 +209,8 @@
         "enum": [
           "creator",
           "website",
-          "estimated"
+          "estimated",
+          "user"
         ]
       },
       "Place": {
@@ -235,6 +236,12 @@
             "enum": [
               true
             ]
+          },
+          "found_name": {
+            "type": "string"
+          },
+          "apple_place_id": {
+            "type": "string"
           }
         },
         "required": [
@@ -333,8 +340,36 @@
           "confirmed_place": {
             "type": "string",
             "maxLength": 500
+          },
+          "place": {
+            "$ref": "#/components/schemas/PlaceChange"
           }
         }
+      },
+      "PlaceChange": {
+        "type": "object",
+        "properties": {
+          "found_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "apple_place_id": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "found_name"
+        ]
       },
       "LinkPreview": {
         "type": "object",
@@ -655,7 +690,7 @@
         },
         "responses": {
           "204": {
-            "description": "Changed. An empty note or confirmed_place takes it away"
+            "description": "Changed. An empty note or confirmed_place takes it away. A place with only its found_name goes back to what Fond found"
           },
           "400": {
             "description": "Not a request the app makes",

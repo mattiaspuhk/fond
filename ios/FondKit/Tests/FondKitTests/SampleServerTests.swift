@@ -42,6 +42,19 @@ import Testing
         #expect(list.saves.count == count - 1 && list.saves[1].category == .recipe)
     }
 
+    @Test func remembersAPlaceThatWasPutRight() async throws {
+        let list = SavesList(session: Session.sample())
+        try await list.refresh()
+        let guess = try #require(list.saves.first { $0.name == "Casa Lume" })
+        try await list.correctPlace(guess, name: "Bao", city: "Leeds", applePlaceID: "IFAKE1")
+        try await list.refresh()
+        #expect(list.latest(guess.id)?.headline == "Bao")
+        #expect(try await list.overview().cities.first { $0.name == "Leeds" }?.probably == 0)
+        try await list.takeBack()
+        try await list.refresh()
+        #expect(list.latest(guess.id) == guess)
+    }
+
     @Test func startsOverEveryTime() async throws {
         try await Session.sample().claim(#require(LinkCode(SampleServer.link)))
         let again = Session.sample()

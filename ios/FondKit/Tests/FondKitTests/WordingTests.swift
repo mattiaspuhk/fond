@@ -61,6 +61,23 @@ struct SavePageWordingTests {
         #expect(URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems == [URLQueryItem(name: "q", value: "Tom & Ann's, São Paulo")])
     }
 
+    @Test func suggestsTheirWordsForTheCardAndNeverAWrongGuessedCity() throws {
+        func suggest(_ typed: String, in town: String?, fond city: String, _ source: String = "estimated") throws -> [String] {
+            let place = try made(#"{"name":"Casa Lume","source":"estimated","city":{"value":"\#(city)","source":"\#(source)"}}"#).places[0]
+            let words = place.suggestion(for: typed, in: town)
+            return [words.name, words.city]
+        }
+        #expect(try suggest(" Casa Lume, Porto ", in: "Porto", fond: "Porto") == ["Casa Lume", "Porto"])
+        #expect(try suggest("Casa Lume, Porto", in: "Porto-Vecchio", fond: "Porto") == ["Casa Lume", ""])
+        #expect(try suggest("Casa Lume, Porto", in: nil, fond: "Porto") == ["Casa Lume", "Porto"])
+        #expect(try suggest("Bao London", in: "London", fond: "Porto") == ["Bao", "London"])
+        #expect(try suggest("bao sao paulo", in: "São Paulo", fond: "Porto") == ["bao", "sao paulo"])
+        #expect(try suggest("Bao", in: "London", fond: "Porto") == ["Bao", ""])
+        #expect(try suggest("Bao", in: "Lisboa", fond: "Lisbon", "creator") == ["Bao", "Lisbon"])
+        #expect(try suggest("Porto", in: "Porto", fond: "Porto") == ["Porto", "Porto"])
+        #expect(try suggest("Newport", in: "Port", fond: "Port") == ["Newport", "Port"])
+    }
+
     @Test func saysWhyThereIsNothingToPlay() throws {
         #expect(try made("").origin().hasPrefix("Saved from your shared collection "))
         #expect(try !made("", #","url":"https://www.instagram.com/reel/FAKE/""#).origin().contains("nothing to play"))

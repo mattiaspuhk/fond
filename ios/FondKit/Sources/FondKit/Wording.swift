@@ -28,11 +28,12 @@ extension Save {
 
 extension Save {
     /// What Fond knows about where the only place is, and how it knows.
-    public var facts: [(text: String, source: String)] {
+    /// `canFix`: only the city is a guess. When the place is one too, "Find another" covers both.
+    public var facts: [(text: String, source: String, canFix: Bool)] {
         guard places.count == 1, let place = places.first else { return [] }
         return [place.area, place.city, place.country].compactMap(\.self).map { detail in
-            if place.confirmed == true, detail.source == .estimated { return (detail.value, "You said so") }
-            return (detail.source == .estimated ? "Probably \(detail.value)" : detail.value, detail.source.label)
+            if place.confirmed == true, detail.source == .estimated { return (detail.value, "You said so", false) }
+            return (detail.source == .estimated ? "Probably \(detail.value)" : detail.value, detail.source.label, detail == place.city && detail.source == .estimated && !place.isGuess)
         }
     }
 
@@ -53,6 +54,7 @@ private extension Components.Schemas.Source {
         case .creator: "The creator said so"
         case .website: "From the website"
         case .estimated: "Fond's guess"
+        case .user: "You said so"
         }
     }
 }
@@ -64,8 +66,13 @@ extension Place {
     /// The name, with "Probably" in front of it when it's a guess.
     public var headline: String { isGuess ? "Probably \(name)" : name }
 
-    /// Apple Maps, looking for this place. Every place opens there, because Fond doesn't match them to a map yet.
+    /// Apple Maps: the place itself when someone picked it on the map, otherwise a search for it.
     public var mapsLink: URL {
+        if let applePlaceId {
+            var link = URLComponents(string: "https://maps.apple.com/place")!
+            link.queryItems = [URLQueryItem(name: "place-id", value: applePlaceId)]
+            return link.url!
+        }
         var link = URLComponents(string: "https://maps.apple.com/")!
         link.queryItems = [URLQueryItem(name: "q", value: ([name] + [area?.source == .estimated ? nil : area, city ?? country].compactMap { $0?.value }).joined(separator: ", "))]
         return link.url!

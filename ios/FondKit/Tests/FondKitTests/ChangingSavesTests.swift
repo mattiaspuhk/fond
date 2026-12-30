@@ -48,6 +48,40 @@ import Testing
         #expect(sent(server).last == #"PATCH /v1/saves/a {"confirmed_place":""}"#)
     }
 
+    @Test func puttingAPlaceRightMakesItTheirsAndCanBeTakenBack() async throws {
+        let (list, server) = try await list(ok, ok, ok, ok, ok)
+        let before = list.saves[0].places
+        try await list.correctPlace(list.saves[0], name: " Bao ", city: "London", applePlaceID: "IFAKE1")
+        let place = list.saves[0].places[0]
+        #expect(list.saves[0].headline == "Bao" && list.saves[0].detail == "London" && place.source == .user && place.city?.source == .user)
+        #expect(place.mapsLink.absoluteString == "https://maps.apple.com/place?place-id=IFAKE1" && list.undo?.message == "It's Bao")
+        try await list.correctPlace(list.saves[0], name: "Buns", city: "", applePlaceID: nil)
+        try await list.takeBack()
+        #expect(list.saves[0].places == [place])
+        try await list.correctPlace(list.saves[0], name: "Bao", city: "London", applePlaceID: "IFAKE1") // nothing new
+        try await list.correctPlace(list.saves[0], name: "  ", city: "London", applePlaceID: nil)
+        #expect(server.seen.count == 4)
+        let sent = try server.seen.dropFirst().map { try JSONDecoder().decode(Components.Schemas.SaveChange.self, from: Data($0.body.utf8)).place }
+        #expect(sent == [
+            PlaceChange(foundName: "Casa Lume", name: "Bao", city: "London", applePlaceId: "IFAKE1"),
+            PlaceChange(foundName: "Casa Lume", name: "Buns"),
+            PlaceChange(foundName: "Casa Lume", name: "Bao", city: "London", applePlaceId: "IFAKE1"),
+        ])
+        #expect(SaveChange.putBack(before[0]).body.place == PlaceChange(foundName: "Casa Lume"))
+    }
+
+    @Test func fixingTheCityLeavesTheCreatorsNameAlone() async throws {
+        let bao = save("a", #""places":[{"name":"Bao","source":"creator","area":{"value":"Soho","source":"creator"},"city":{"value":"Leeds","source":"estimated"},"country":{"value":"UK","source":"estimated"}}],"state":"read""#)
+        let (list, server) = try await list(ok, ok, saves: [bao])
+        #expect(list.saves[0].facts.map(\.canFix) == [false, true, false])
+        try await list.correctCity(list.saves[0], "London")
+        #expect(list.saves[0].places[0].source == .creator && list.saves[0].detail == "Soho, London")
+        #expect(list.saves[0].facts.map(\.source) == ["The creator said so", "You said so"] && !list.saves[0].facts.contains(where: \.canFix))
+        try await list.takeBack()
+        #expect(list.saves[0].detail == "Soho, probably Leeds")
+        #expect(sent(server).last == #"PATCH /v1/saves/a {"place":{"found_name":"Bao"}}"#)
+    }
+
     @Test func aDeletionIsSentOnlyOnceItCannotBeTakenBack() async throws {
         let (list, server) = try await list(ok)
         try await list.delete(list.saves[0])

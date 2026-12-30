@@ -8,6 +8,8 @@ struct SavePage: View {
     @Binding var problem: String?
     @State private var isMoving = false
     @State private var isWriting = false
+    @State private var isFinding = false
+    @State private var isFixingCity = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -34,6 +36,8 @@ struct SavePage: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu("More", systemImage: "ellipsis") {
+                    // Also for a place that isn't a guess: the creator or an earlier pick can be wrong too.
+                    if onlyPlace != nil { Button("Find another place", systemImage: "mappin.and.ellipse") { isFinding = true } }
                     Button("Delete", systemImage: "trash", role: .destructive) {
                         dismiss()
                         run { try await list.delete(save) }
@@ -43,6 +47,12 @@ struct SavePage: View {
         }
         .sheet(isPresented: $isMoving) { MoveSheet(current: save.category) { category in run { try await list.move(save, to: category) } } }
         .sheet(isPresented: $isWriting) { NoteSheet(note: save.note ?? "") { note in run { try await list.setNote(save, note) } } }
+        .sheet(isPresented: $isFinding) {
+            if let onlyPlace {
+                FindPlaceSheet(place: onlyPlace) { name, city, id in run { try await list.correctPlace(save, name: name, city: city, applePlaceID: id) } }
+            }
+        }
+        .sheet(isPresented: $isFixingCity) { CitySheet(city: onlyPlace?.city?.value ?? "") { city in run { try await list.correctCity(save, city) } } }
         .sensoryFeedback(.success, trigger: save.done) { $1 }
     }
 
@@ -67,7 +77,10 @@ struct SavePage: View {
                 Text("Is this the place?").font(.headline)
                 Text("Fond worked it out. Nobody says it in the post.").font(.subheadline).foregroundStyle(QuietText())
             }
-            Button { run { try await list.confirmPlace(save) } } label: { Text("Yes, it is").frame(maxWidth: .infinity) }.secondButton()
+            SideBySide {
+                Button { run { try await list.confirmPlace(save) } } label: { Text("Yes, it is").frame(maxWidth: .infinity) }.secondButton()
+                Button { isFinding = true } label: { Text("Find another").frame(maxWidth: .infinity) }.secondButton()
+            }
         }
         .padding(16)
         .background(.fill.quaternary, in: SaveCard.shape)
@@ -82,7 +95,15 @@ struct SavePage: View {
                 }
             }
         } else if !save.facts.isEmpty {
-            RowGroup { ForEach(Array(save.facts.enumerated()), id: \.offset) { _, fact in Row(fact.text, value: fact.source).accessibilityElement(children: .combine) } }
+            RowGroup {
+                ForEach(Array(save.facts.enumerated()), id: \.offset) { _, fact in
+                    if fact.canFix {
+                        Button { isFixingCity = true } label: { Row(fact.text, value: "\(fact.source) · Fix", symbol: "chevron.right") }
+                    } else {
+                        Row(fact.text, value: fact.source).accessibilityElement(children: .combine)
+                    }
+                }
+            }
         }
     }
 
