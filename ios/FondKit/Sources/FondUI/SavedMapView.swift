@@ -14,10 +14,13 @@ struct SavedMapView: View {
     @State private var tapped: SavedMap.Pin.ID?
     @State private var finding: SavedMap.Entry?
     @State private var path = NavigationPath()
+    /// Fond couldn't be reached, in words.
+    @State private var notLoaded: String?
     /// Apple Maps couldn't be reached.
     @State private var isCutOff = false
     @Namespace private var cards
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(list: SavesList, problem: Binding<String?>) {
         (self.list, _problem) = (list, problem)
@@ -33,7 +36,7 @@ struct SavedMapView: View {
                 .opensSaves(of: list, growingIn: cards, problem: $problem)
         }
         // Every time the tab opens, because there may be new saves.
-        .task { problem = await problemWith { try await map.load() } ?? problem }
+        .task { await load() }
         .task(id: LookUp(filter: filter, isOpen: map.waiting(.init()) > 0 && finding == nil && !isCutOff)) { await lookUp() }
         .sheet(item: $finding) { entry in
             FindPlaceSheet(place: entry.place, title: entry.isPicked ? "Find another" : "Find it on the map") { name, city, id in
@@ -98,9 +101,11 @@ struct SavedMapView: View {
     @ViewBuilder private var status: some View {
         let (missing, waiting, all) = (map.missing(filter).count, map.waiting(filter), map.entries(filter).count)
         VStack(alignment: .trailing, spacing: 8) {
-            if isCutOff {
-                Button { isCutOff = false } label: { Text("Apple Maps can't be reached. Try again").multilineTextAlignment(.leading).pill() }
-            } else if !map.hasLoaded, problem == nil {
+            if let notLoaded {
+                Button { Task { await load() } } label: { Text("\(Text(verbatim: notLoaded)) \(Text("Try again").underline())").multilineTextAlignment(.leading).pill() }
+            } else if isCutOff {
+                Button { isCutOff = false } label: { Text("Apple Maps can't be reached. \(Text("Try again").underline())").multilineTextAlignment(.leading).pill() }
+            } else if !map.hasLoaded {
                 Text("Getting your places").pill()
             } else if waiting > 0 {
                 VStack(alignment: .leading, spacing: 2) {
@@ -129,6 +134,11 @@ struct SavedMapView: View {
     private struct Missing: Hashable {}
     private struct LookUp: Equatable { let filter: SavedMap.Filter, isOpen: Bool }
 
+    private func load() async {
+        notLoaded = nil
+        notLoaded = await problemWith { try await map.load() }
+    }
+
     /// Not while someone is searching for a place themselves, so that they get Apple's answers first.
     private func lookUp() async {
         guard finding == nil, !isCutOff else { return }
@@ -150,8 +160,8 @@ struct SavedMapView: View {
         }
         var taken: [CGRect] = []
         return Set(zip(pins, points).filter { pin, point in
-            let width = PinView.width(of: pin) + 4
-            let frame = CGRect(x: point.x - width / 2, y: point.y - 20, width: width, height: 40)
+            let size = PinView.size(of: pin, typeSize)
+            let frame = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
             guard !taken.contains(where: frame.intersects) else { return false }
             taken.append(frame)
             return true
@@ -174,20 +184,24 @@ private struct PinView: View {
     let hasName: Bool
 
     static let widest: CGFloat = 240
-    /// Text on the map stays this size, as Apple's own does.
-    private static let size: CGFloat = 14
-    private static let guess = MonaSans.font(size: size, weight: 400, width: 88), sure = MonaSans.font(size: size, weight: 800, width: 88)
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var size: CGFloat { Self.textSize(typeSize) }
 
-    static func width(of pin: SavedMap.Pin) -> CGFloat {
-        let name = MonaSans.measure(pin.entry.place.name, size: size, weight: 800, width: 88)
-        return min(widest, name + (pin.isPicked ? 0 : MonaSans.measure("Probably ", size: size, weight: 400, width: 88)) + 42)
+    private static func textSize(_ typeSize: DynamicTypeSize) -> CGFloat { typeSize.isAccessibilitySize ? 20 : 14 }
+
+    /// With its name.
+    static func size(of pin: SavedMap.Pin, _ typeSize: DynamicTypeSize) -> CGSize {
+        let text = textSize(typeSize)
+        let name = MonaSans.measure(pin.entry.place.name, size: text, weight: 800, width: 88)
+        let guess = pin.isPicked ? 0 : MonaSans.measure("Probably ", size: text, weight: 400, width: 88)
+        return CGSize(width: min(widest, name + guess + 28 + text) + 4, height: text + 26)
     }
     private static let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
     var body: some View {
         let category = pin.entry.save.category
         HStack(spacing: 6) {
-            Image(systemName: category.symbol).font(.system(size: 13, weight: .semibold))
+            Image(systemName: category.symbol).font(.system(size: size - 1, weight: .semibold))
             if hasName { name.lineLimit(1) }
         }
         .padding(.horizontal, hasName ? 10 : 7)
@@ -208,8 +222,10 @@ private struct PinView: View {
     }
 
     private var name: Text {
-        let name = Text(verbatim: pin.entry.place.name).font(Font(Self.sure))
-        return pin.isPicked ? name : Text("\(Text(verbatim: "Probably").font(Font(Self.guess))) \(name)")
+        let name = Text(verbatim: pin.entry.place.name).font(Font(MonaSans.font(size: size, weight: 800, width: 88)))
+        if pin.isPicked { return name }
+        let guess = Text(verbatim: "Probably ").font(Font(MonaSans.font(size: size, weight: 400, width: 88)))
+        return Text("\(guess)\(name)")
     }
 }
 
@@ -271,19 +287,25 @@ private struct PinSheet: View {
     let confirm: (SavedMap.Entry) -> Void
     let findAnother: (SavedMap.Entry) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var height: CGFloat = 0
     @ScaledMetric(relativeTo: .title2) private var nameSize: CGFloat = 20
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(spacing: 8) { ForEach(pin.entries) { entry in card(entry) } }.padding(16)
+                VStack(spacing: 8) { ForEach(pin.entries) { entry in card(entry) } }
+                    .padding(16)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .fixedSize(horizontal: false, vertical: pin.entries.count == 1)
-            if let item = pin.spot.item { AppleCard(item: item) { dismiss() }.ignoresSafeArea(edges: .bottom) }
+            // As tall as it has to be, as long as something of Apple's card shows.
+            .frame(maxHeight: height)
+            .layoutPriority(1)
+            if let item = pin.spot.item { AppleCard(item: item) { dismiss() }.frame(minHeight: 170).ignoresSafeArea(edges: .bottom) }
         }
         .padding(.top, 12)
-        .presentationDetents([.fraction(0.62), .large])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.62), .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(.background) // glass over a map is hard to read
     }
@@ -367,6 +389,6 @@ private struct MissingPlaces: View {
             .padding(16)
         }
         .overlay { if missing.isEmpty { ContentUnavailableView("Everything is on the map", systemImage: "checkmark.circle") } }
-        .bigTitle("Not on the map yet")
+        .bigTitle("Not on the map")
     }
 }

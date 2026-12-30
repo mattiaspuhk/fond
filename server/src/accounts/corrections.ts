@@ -69,7 +69,8 @@ function withKeys(found: ListedPlace[]): ListedPlace[] {
 
 function withCorrection(place: ListedPlace, { foundName, name, city, applePlaceId }: Correction): ListedPlace {
   const town = city ? said(city, place.city) : undefined;
-  const sameTown = town !== undefined && place.city !== undefined && normalise(town.value) === normalise(place.city.value);
+  // Only saying that it is this one says nothing new about where.
+  const sameTown = town && place.city ? normalise(town.value) === normalise(place.city.value) : !town && !place.city && name !== null && normalise(name) === normalise(place.name);
   const known = {
     area: place.area?.source === 'estimated' ? undefined : place.area,
     city: town,

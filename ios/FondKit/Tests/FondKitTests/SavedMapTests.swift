@@ -4,7 +4,7 @@ import Testing
 @testable import FondKit
 
 private func spot(_ id: String, _ name: String, city: String? = nil, within: [String] = [], country: String? = nil, isFood: Bool = true, at: Double = 0) -> Spot {
-    Spot(id: id, name: name, city: city, within: within, country: country, isFood: isFood, location: CLLocation(latitude: at, longitude: 0), item: nil)
+    Spot(id: id, name: name, city: city, within: within, country: country, isFood: isFood, isSight: !isFood, location: CLLocation(latitude: at, longitude: 0), item: nil)
 }
 
 /// Apple Maps, but FAKE. One degree is about 111 km.
@@ -54,7 +54,8 @@ private func spot(_ id: String, _ name: String, city: String? = nil, within: [St
         #expect(try await fits("The Lume", "Lume Lisbon"))
         #expect(try await fits("Lume", "Lume Alfama", area: "Alfama"))
         #expect(try await !fits("Lume", "Lume Alfama"))
-        #expect(try await !fits("Lume", "Lume Bar", isFood: false))
+        #expect(try await !fits("Lume", "Lume Lisbon", isFood: false)) // could be a shop
+        #expect(try await !fits("St. Lume", "St Lume Bakery"))
         #expect(try await !fits("Lume", "Casa Lume"))
         #expect(try await !fits("Lume Bar", "Bar Luma"))
         #expect(try await !fits("Lisbon", "Bar"))
@@ -83,6 +84,7 @@ private func spot(_ id: String, _ name: String, city: String? = nil, within: [St
         #expect(try await match(wanted("Lake", country: "Slovenia", .travelSpot), lake) == nil)
         #expect(try await match(wanted("Lake Lume", country: "Italy", .travelSpot), lake) == nil)
         #expect(try await match(wanted("Lake Lume", .travelSpot), lake) == nil)
+        #expect(try await match(wanted("Lake Lume", country: "Slovenia", .travelSpot), spot("2", "Lake Lume", country: "SI")) == nil) // a restaurant
     }
 }
 

@@ -47,10 +47,11 @@ private extension Spot {
     init(_ item: MKMapItem, id: String) {
         let address = item.addressRepresentations
         let food: Set<MKPointOfInterestCategory> = [.restaurant, .cafe, .bakery, .brewery, .winery, .distillery, .nightlife, .foodMarket]
+        let sights: Set<MKPointOfInterestCategory> = [.beach, .castle, .fortress, .hiking, .landmark, .museum, .nationalMonument, .nationalPark, .park]
         self.init(
             id: id, name: item.name ?? "", city: address?.cityName,
             within: address?.cityWithContext?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? [],
-            country: address?.region?.identifier, isFood: item.pointOfInterestCategory.map(food.contains) ?? false,
+            country: address?.region?.identifier, isFood: item.pointOfInterestCategory.map(food.contains) ?? false, isSight: item.pointOfInterestCategory.map(sights.contains) ?? true,
             location: item.location, item: item
         )
     }

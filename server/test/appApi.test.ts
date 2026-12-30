@@ -398,6 +398,14 @@ describe('changing a save', () => {
       expect(await place()).toEqual({ name: 'Buns', source: 'user', area: stated('Soho'), found_name: 'Bao' });
     });
 
+    it('saying that it is this one keeps the country when there was no city', async () => {
+      await found({ name: 'Cadini', source: 'estimated', country: guessed('Italy') });
+      await change({ place: { found_name: 'Cadini', name: 'Cadini', apple_place_id: 'IFAKE1' } });
+      expect(await place()).toEqual({ name: 'Cadini', source: 'user', country: guessed('Italy'), found_name: 'Cadini', apple_place_id: 'IFAKE1' });
+      await change({ place: { found_name: 'Cadini', name: 'Bao', apple_place_id: 'IFAKE1' } });
+      expect((await place()).country).toBeUndefined();
+    });
+
     it('fixing only the city leaves the name a guess', async () => {
       await found(casa);
       await change({ place: { found_name: 'Casa Lume', city: 'Lisbon' } });

@@ -12,6 +12,8 @@ public struct Spot: Identifiable {
     /// "GB"
     let country: String?
     let isFood: Bool
+    /// Something to see, or Apple doesn't say what it is. Never a restaurant, hotel or shop.
+    let isSight: Bool
     let location: CLLocation
     /// For Apple's own card and nothing else. nil only in tests.
     public let item: MKMapItem?
@@ -68,25 +70,26 @@ struct Wanted: Hashable {
 
     enum NameFit { case exact, close }
 
-    /// close: one name is the other plus words that only say where or what it is, as in "Bao" and "Bao Soho".
+    /// close: one name is the other plus words that only say where it is, as in "Bao" and "Bao Soho". Only for food, because
+    /// "Alhambra Granada" can be a shop. And never a word such as "bakery", which can be another place of the same people.
     func nameFit(_ spot: Spot) -> NameFit? {
         let (mine, theirs) = (Self.words(name), Self.words(spot.name))
         guard !mine.isEmpty, !theirs.isEmpty else { return nil }
         // Apple says "Lake Bled, Slovenia".
         let land = Set(country.map(Self.words) ?? [])
         if mine == theirs || mine == theirs.filter({ !land.contains($0) }) { return .exact }
+        guard isFood, spot.isFood else { return nil }
         let (short, long) = mine.count < theirs.count ? (mine, theirs) : (theirs, mine)
         var extra: [String] = [], rest = short[...]
         for word in long { if word == rest.first { rest.removeFirst() } else { extra.append(word) } }
-        var harmless = Set([area, city, country, spot.city].compactMap(\.self).flatMap(Self.words)).union(spot.within.flatMap(Self.words))
-        if isFood, spot.isFood { harmless.formUnion(["restaurant", "restaurante", "ristorante", "cafe", "bar", "bistro", "bakery"]) }
+        let harmless = Set([area, city, country, spot.city].compactMap(\.self).flatMap(Self.words)).union(spot.within.flatMap(Self.words)).union(["restaurant", "restaurante", "ristorante"])
         return rest.isEmpty && harmless.isSuperset(of: extra) ? .close : nil
     }
 
     private func isInTown(_ spot: Spot, _ fit: NameFit) -> Bool {
         if let city { return ([spot.city].compactMap(\.self) + spot.within).contains { Self.words($0) == Self.words(city) } }
-        // A lake or a mountain often has no city. A restaurant's name is too common for that.
-        return !isFood && fit == .exact && country.flatMap(Self.code) != nil && !isInAnotherCountry(spot)
+        // A lake or a mountain often has no city. A restaurant's name is too common for that, and one can be called "Black Lake".
+        return !isFood && spot.isSight && fit == .exact && country.flatMap(Self.code) != nil && !isInAnotherCountry(spot)
     }
 
     private func isInAnotherCountry(_ spot: Spot) -> Bool {

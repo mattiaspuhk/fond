@@ -29,7 +29,7 @@ struct SettingsView: View {
                         }
                         .disabled(isChanging)
                     } footer: {
-                        Text("Google Maps gets the name and city, because a place you pick in Fond is one on Apple's map.")
+                        Text("Google Maps searches by name and city, so check that it finds the right one.")
                     }
                 }
                 #if DEBUG

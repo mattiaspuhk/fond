@@ -90,19 +90,21 @@ struct SavePage: View {
         }
     }
 
-    /// One of several places: a tap opens Maps, and the rest is under the dots. A guess asks right away.
+    /// One of several places: a tap opens Maps, and the rest is under the dots. A guess asks right away instead.
     private func placeRow(_ place: Place) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Button { openInMaps(place) } label: { Row(place.headline, value: place.whereItIs, symbol: "arrow.triangle.turn.up.right.diamond.fill") }
                     .accessibilityHint("Opens Maps")
-                Menu {
-                    Button("Find another place", systemImage: "mappin.and.ellipse") { finding = OnePlace(place) }
-                    if place.canFixCity { Button("Fix the city", systemImage: "building.2") { fixingCity = OnePlace(place) } }
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 50).contentShape(.rect)
+                if !place.isGuess {
+                    Menu {
+                        Button("Find another place", systemImage: "mappin.and.ellipse") { finding = OnePlace(place) }
+                        if place.canFixCity { Button("Fix the city", systemImage: "building.2") { fixingCity = OnePlace(place) } }
+                    } label: {
+                        Image(systemName: "ellipsis").dynamicTypeSize(...DynamicTypeSize.accessibility1).frame(width: 44, height: 50).contentShape(.rect)
+                    }
+                    .accessibilityLabel(Text(verbatim: ["More for \(place.name)", place.whereItIs].compactMap(\.self).joined(separator: ", ")))
                 }
-                .accessibilityLabel(Text(verbatim: "More for \(place.name)"))
             }
             if place.isGuess { yesOrAnother(place).padding([.horizontal, .bottom], 16).padding(.top, 2) }
         }
