@@ -220,9 +220,14 @@ describe('the privacy and terms pages', () => {
     expect(await (await app().request(path)).text()).toContain('write to the Fond team');
   });
 
-  it('the notice says who sees what because of recipes and the map', async () => {
+  it('the notice says who sees what because of web pages, recipes and the map', async () => {
     const text = await (await t.app.request('/privacy')).text();
-    for (const said of ['Fond opens web pages for recipes', 'The website sees the address of our server', 'When you open the Map tab, it sends the names, neighbourhoods and cities', 'if you chose Google Maps']) expect(text).toContain(said);
+    for (const said of ['When you add a link to a web page, our server opens that page', 'to look for the recipe', 'The website sees the address of our server', 'comes straight from that website to your iPhone', 'Of a web page you save, it gets the title', 'When you open the Map tab, it sends the names, addresses, neighbourhoods and cities', 'if you chose Google Maps']) expect(text).toContain(said);
+  });
+
+  it('the notice says what Fond takes from a file with old saves', async () => {
+    const text = await (await t.app.request('/privacy')).text();
+    for (const said of ['Fond takes the link to each post, when you saved it and the name of the account that posted it', "We don't keep the file", "We don't open the links"]) expect(text).toContain(said);
   });
 
   it('the notice says what comes with letting an AI agent in', async () => {

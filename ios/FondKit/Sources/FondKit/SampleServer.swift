@@ -113,10 +113,11 @@ public final class SampleServer: ClientTransport {
             connections.withLock { $0.removeAll { $0.id == id } }
             return (HTTPResponse(status: .noContent), nil)
         case "exportMe":
-            let export = AccountExport(exportedAt: .now, accountMadeAt: .now.addingTimeInterval(-30 * 86_400), instagram: isLinked.withLock(\.self) ? .init(username: "sample_account") : nil, mapsApp: mapsApp.withLock(\.self), saves: theirs, agents: agents.withLock(\.self), agentConnections: connections.withLock(\.self))
+            let export = AccountExport(exportedAt: .now, accountMadeAt: .now.addingTimeInterval(-30 * 86_400), instagram: isLinked.withLock(\.self) ? .init(username: "sample_account") : nil, mapsApp: mapsApp.withLock(\.self), saves: theirs, imports: imports.withLock(\.self).reversed().map { .init(id: $0.id, status: .init(rawValue: $0.status.rawValue)!, total: $0.total, done: $0.done, added: $0.added, known: $0.known, skipped: $0.skipped, startedAt: .now) }, agents: agents.withLock(\.self), agentConnections: connections.withLock(\.self))
             answer = String(decoding: try JSONEncoder.fond.encode(export), as: UTF8.self)
         case "deleteMe":
             saves.withLock { $0 = [] }
+            imports.withLock { $0 = [] }
             agents.withLock { $0 = [] }
             connections.withLock { $0 = [] }
             answer = #"{"left_at_apple":false}"#
@@ -179,7 +180,7 @@ public final class SampleServer: ClientTransport {
             save(290, "outfit", title: "The only white shirt you need"),
             save(300, "travel_spot", title: "A lake that stays warm until October"),
             save(310, "home_tech", title: "Hide the cables under your desk"),
-            save(320, "food_place", title: "Bakery Example", places: [#"{"name":"Bakery Example","source":"website","area":{"value":"1 Made-up Street","source":"website"},"city":{"value":"Leeds","source":"website"}}"#], more: page("bakery.example", picture: true), titleSource: "website"),
+            save(320, "food_place", title: "Bakery Example", places: [#"{"name":"Bakery Example","source":"website","address":{"value":"1 Made-up Street","source":"website"},"city":{"value":"Leeds","source":"website"}}"#], more: page("bakery.example", picture: true), titleSource: "website"),
             save(330, "recipe", title: "Overnight oats with plums", more: page("oats.example", picture: true) + fromPage, titleSource: "website"),
             save(340, "other", title: "How to repair a wool jumper", more: page("mending.example"), titleSource: "website"),
             save(400, "other", state: "unreadable"),
@@ -247,7 +248,7 @@ public final class SampleServer: ClientTransport {
 private extension Save {
     /// Roughly as the server does it, which also puts matching names first.
     func isFound(by search: Components.Schemas.Search) -> Bool {
-        let said: [String?] = [title?.value, note, category.name, author, website?.site] + (recipe?.ingredients.map(\.name) ?? []) + places.flatMap { place -> [String?] in [place.name, place.area?.value, place.city?.value, place.country?.value] }
+        let said: [String?] = [title?.value, note, category.name, author, website?.site] + (recipe?.ingredients.map(\.name) ?? []) + places.flatMap { place -> [String?] in [place.name, place.address?.value, place.area?.value, place.city?.value, place.country?.value] }
         let words = Self.words(said.compactMap(\.self).joined(separator: " "))
         return (search.category == nil || search.category == category)
             && (search.city == nil || places.contains { $0.city?.value == search.city })

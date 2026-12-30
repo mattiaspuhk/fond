@@ -92,8 +92,8 @@ export function jobQueue(boss: PgBoss): JobQueue {
   };
 }
 
-/** Deletes every job about these messages or posts, finished ones too. A message ID belongs to the person who sent it. */
-export async function forgetJobs(db: Db, about: 'mid' | 'postId', ids: SQLWrapper | string[]): Promise<void> {
+/** Deletes every job about these messages, posts or imports, finished ones too. A message ID belongs to the person who sent it. */
+export async function forgetJobs(db: Db, about: 'mid' | 'postId' | 'importId', ids: SQLWrapper | string[]): Promise<void> {
   const [queue] = await db.select({ exists: sql<boolean>`to_regclass('pgboss.job') is not null` }).from(sql`(select 1) one`);
   if (queue!.exists) await db.execute(sql`delete from pgboss.job where ${inArray(sql`data->>${sql.raw(`'${about}'`)}`, ids)}`);
 }

@@ -51,6 +51,20 @@ import Testing
         #expect(error?.message.contains(words) == true && list.saves.isEmpty)
     }
 
+    @Test func tooManyInAMinuteSaysToWait() async throws {
+        let list = SavesList(session: FakeServer(.refused(429, "too_many_requests")).session().0)
+        let error = await #expect(throws: FondError.refused(.tooManyRequests)) { try await list.add(linkIn: "example.com") }
+        #expect(error?.message.contains("Wait a minute") == true)
+    }
+
+    @Test func aPageThatHasToWaitForTomorrowSaysSo() async throws {
+        let paused = save("new", #""places":[],"state":"reading","paused_until":"2026-12-31T00:05:00.000Z",\#(site)"#, category: "other")
+        let list = SavesList(session: FakeServer(.ok(#"{"save":\#(reading("new")),"is_new":true}"#), .ok(paused), .fails(CancellationError())).session().0)
+        let added = try await list.add(linkIn: "example.com/orzo")
+        await list.follow(added.save, askingEvery: .zero)
+        #expect(list.reading.pause(now: .now.addingTimeInterval(-3600))?.contains("1 save is waiting") == true) // every date is now, in these tests
+    }
+
     // MARK: Old saves
 
     @Test func oldLinksStayOffTheBoardUntilTheyGetACategory() async throws {

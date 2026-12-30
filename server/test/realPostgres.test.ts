@@ -233,6 +233,28 @@ describe.skipIf(!server)('on a real Postgres', () => {
       }
     }, 20_000);
 
+    it('while their old saves are being brought in: none of it comes back', async () => {
+      const boss = createBoss({ connectionString: url, max: 2, supervise: false, schedule: false });
+      await boss.start();
+      await ensureQueues(boss);
+      const queue = jobQueue(boss);
+      for (let round = 0; round < 10; round++) {
+        const id = newId(), signal = new AbortController().signal;
+        await sql`insert into users (id, apple_sub) values (${id}, ${`FAKE_IMPORT_ADA_${round}`})`;
+        const file = JSON.stringify({ saved_saved_media: Array.from({ length: 500 }, (_, i) => ({ title: 'fake', string_map_data: { 'Saved on': { href: `https://www.instagram.com/p/ADAimport${round}x${i}/`, timestamp: 1_690_000_000 } } })) });
+        const { id: importId } = await startImport(db, queue, id, file) as Import;
+        const run = () => runImport(db, queue, importId, placeholderExtractor, signal);
+        const importing = run().catch(() => {}); // the part it was at has nobody to save for
+        await new Promise((r) => setTimeout(r, round * 25));
+        await deletePerson(db, { userId: id }, null);
+        await importing;
+        await run(); // the queue tries again, and there is nothing to do
+        const left = await everything();
+        for (const trace of [id, importId, 'ADAimport']) expect(left).not.toContain(trace);
+      }
+      await boss.stop({ graceful: false });
+    }, 30_000);
+
     it('while the post is being read: the job ends quietly and leaves nothing', async () => {
       await processWebhook(db, noJobs, await store(share('FAKE_READING_ADA', 'READING', 'MID_READING')), placeholderExtractor);
       const [post] = await sql`select id from posts where caption = 'FAKE caption READING'`;

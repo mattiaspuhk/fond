@@ -6,6 +6,7 @@ import { auth, Client, StreamableHTTPClientTransport, type OAuthClientProvider }
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claimLink, newLinkCode, newSession, signedInUser, signIn } from '../src/accounts/accounts.ts';
+import { createApiToken } from '../src/accounts/apiTokens.ts';
 import { SignInRefused, type AppleOnTheWeb } from '../src/accounts/apple.ts';
 import type { Db } from '../src/db/client.ts';
 import { agentConnections, agentConnectionTokens, extractions, posts, saves, users } from '../src/db/schema.ts';
@@ -104,7 +105,8 @@ const read = (token?: string) => t.app.request(`${at}/mcp`, {
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_saves', arguments: {} } }),
 });
 const works = async (token: string) => (await read(token)).status === 200;
-const howMany = async (token: string) => (JSON.parse(/^data: (.*)$/m.exec(await (await read(token)).text())![1]!) as { result: { structuredContent: { results: unknown[] } } }).result.structuredContent.results.length;
+const found = async (token: string) => (JSON.parse(/^data: (.*)$/m.exec(await (await read(token)).text())![1]!) as { result: { structuredContent: { results: unknown[] } } }).result.structuredContent;
+const howMany = async (token: string) => (await found(token)).results.length;
 
 describe('finding out how to sign in', () => {
   it('starts at the 401 of /mcp', async () => {
@@ -499,6 +501,20 @@ describe('in the app', () => {
     expect((await t.app.request(`${at}/v1/me`, { method: 'DELETE', headers: { authorization: `Bearer ${session}` } })).status).toBe(200);
     expect([await works(gone.access_token), await refused(await refresh(gone.refresh_token)), await refused(await swap(code)), await works(stays.access_token)]).toEqual([false, NO, NO, true]);
     expect([await (await page()).text(), (await answer({ answer: 'allow', who: 'demo' })).status]).toEqual([expect.not.stringContaining('Demo saves'), 200]); // it asks again
+  });
+
+  it('and one with a token see web pages and imported saves the same way', async () => {
+    const person = (await signedInUser(db, await signIn(db, { appleSub: 'FAKE_BOTH', appleRefreshToken: 'x' })))!.id;
+    const [page, old] = [newId(), newId()];
+    await t.db.insert(posts).values([{ id: page, platform: 'web', url: 'https://fakekitchen.com/bao' }, { id: old, platform: 'instagram', url: 'https://www.instagram.com/p/FAKE/' }]);
+    await t.db.insert(saves).values([{ id: newId(), userId: person, postId: page, source: 'share_sheet' }, { id: newId(), userId: person, postId: old, source: 'import', authorHandle: 'fake.kitchen' }]);
+    await t.db.insert(extractions).values({ id: newId(), postId: page, status: 'done', isCurrent: true, pipelineVersion: 'FAKE', contentVersion: 1, category: 'other', data: { sources: {}, places: null, possible: [] } });
+    const { token } = await createApiToken(db, person, 'FAKE');
+    const { access_token } = await connect();
+    await t.db.update(agentConnections).set({ userId: person });
+    const seen = await Promise.all([token, access_token].map(found));
+    expect(seen[0]).toMatchObject({ results: [{ platform: 'web' }], link_only_count: 1 });
+    expect(seen[1]).toEqual(seen[0]);
   });
 
   it('a connection from before Instagram was linked moves along', async () => {

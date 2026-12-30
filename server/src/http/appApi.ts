@@ -1,6 +1,6 @@
 /** What the iPhone app calls, all under /v1. pnpm openapi writes it down in openapi.json. */
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import type { Context } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { claimLink, countSaves, previewLink, setMapsApp, signedInUser, signIn, signOut, type LinkRefusal } from '../accounts/accounts.ts';
 import { SignInRefused, type CheckSignIn } from '../accounts/apple.ts';
@@ -20,10 +20,14 @@ import { encrypt } from '../lib/encrypt.ts';
 import { MAPS_APPS } from '../lib/mapsLink.ts';
 import { disconnect, listConnections, type AgentConnection as Connection } from '../oauth/connections.ts';
 import { SOURCES } from '../pipeline/evidence.ts';
+import { limiter } from '../lib/limiter.ts';
 import { bearer } from './headers.ts';
 
 export const IMPORTS_PATH = '/v1/imports';
 const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+/** For each person. More than anyone taps, and few enough that nobody can fill the queue. */
+const LINKS_PER_MINUTE = 30;
+const IMPORTS_PER_MINUTE = 5;
 
 export interface AppApiDeps {
   db: Db;
@@ -58,7 +62,9 @@ const LinkCode = z.object({ code: z.string().min(1).max(100) }).openapi('LinkCod
 const Source = z.enum([...SOURCES, 'user']).openapi('Source');
 const Detail = z.object({ value: z.string(), source: Source }).openapi('Detail');
 const Place = z.object({
-  name: z.string(), source: Source, area: Detail.optional(), city: Detail.optional(), country: Detail.optional(),
+  name: z.string(), source: Source,
+  /** Street and number, when a web page gave it. */
+  address: Detail.optional(), area: Detail.optional(), city: Detail.optional(), country: Detail.optional(),
   /** Left out unless it was a guess and the person said it's right. The source stays "estimated", because the creator still didn't say it. */
   confirmed: z.literal(true).optional(),
   /** What a change goes by. Left out when that's just the name. */
@@ -111,6 +117,7 @@ const ImportState = z.object({
   /** added: how many weren't there before. known: how many of those Fond had read already. skipped: what else was in the file. */
   added: z.int(), known: z.int(), skipped: z.int(),
 }).openapi('Import');
+const PastImport = z.object({ ...ImportState.shape, started_at: z.iso.datetime(), finished_at: z.iso.datetime().optional() }).openapi('PastImport');
 const Search = z.object({ words: z.string().max(200).optional(), category: Category.optional(), city: z.string().max(200).optional(), after: z.uuid().optional() })
   .refine(({ words, category, city }) => words?.trim() || category || city).openapi('Search');
 const Overview = z.object({
@@ -138,6 +145,8 @@ const AgentConnection = z.object({
 const Export = z.object({
   exported_at: z.iso.datetime(), account_made_at: z.iso.datetime(), instagram: Me.shape.instagram, maps_app: MapsApp,
   saves: z.array(Save),
+  /** The files of old saves they brought in, newest first. The posts in them are among the saves. */
+  imports: z.array(PastImport),
   /** Those with a token, and those that were let in by signing in. */
   agents: z.array(AgentToken), agent_connections: z.array(AgentConnection),
 }).openapi('Export');
@@ -149,7 +158,7 @@ const AgentConnections = z.object({ can_sign_in: z.boolean(), connections: z.arr
 const REFUSALS = ['link_expired', 'already_linked', 'instagram_taken'] as const satisfies readonly LinkRefusal[];
 const LINKS_REFUSED = ['not_a_link', 'from_instagram', 'from_tiktok'] as const satisfies readonly LinkRefused[];
 const FILES_REFUSED = ['unknown_file', 'collections_file'] as const satisfies readonly NotAnExport[];
-const ApiError = z.object({ error: z.enum(['bad_request', 'signed_out', 'sign_in_refused', 'not_found', 'too_big', ...REFUSALS, ...LINKS_REFUSED, ...FILES_REFUSED]) }).openapi('ApiError');
+const ApiError = z.object({ error: z.enum(['bad_request', 'signed_out', 'sign_in_refused', 'not_found', 'too_big', 'too_many_requests', ...REFUSALS, ...LINKS_REFUSED, ...FILES_REFUSED]) }).openapi('ApiError');
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({ description, content: { 'application/json': { schema } } });
 const body = <T extends z.ZodType>(schema: T) => ({ body: { required: true, content: { 'application/json': { schema } } } });
@@ -157,6 +166,7 @@ const security = [{ session: [] }];
 const signedOut = { 401: json(ApiError, 'Signed out') };
 const notFound = { 404: json(ApiError, 'Not one of theirs') };
 const byId = z.object({ id: z.uuid() });
+const tooMany = { 429: json(ApiError, 'Too many in a minute. retry-after says how many seconds to wait') };
 const badRequest = { 400: json(ApiError, 'Not a request the app makes') };
 const refusedLink = { 409: json(ApiError, 'One of the two accounts is linked to another one'), 410: json(ApiError, 'The code is unknown or too old') };
 
@@ -184,7 +194,7 @@ const routes = {
   // Sending it twice is fine: a page they have already is only found again.
   saveLink: createRoute({
     method: 'post', path: '/v1/saves', operationId: 'saveLink', security, request: body(NewLink),
-    responses: { 200: json(SavedLink, 'Saved. The page is read after this, which the state says'), 422: json(ApiError, 'Not something to save this way'), ...signedOut, ...badRequest },
+    responses: { 200: json(SavedLink, 'Saved. The page is read after this, which the state says'), 422: json(ApiError, 'Not something to save this way'), ...tooMany, ...signedOut, ...badRequest },
   }),
   save: createRoute({
     method: 'get', path: '/v1/saves/{id}', operationId: 'getSave', security, request: { params: byId },
@@ -193,7 +203,7 @@ const routes = {
   startImport: createRoute({
     method: 'post', path: IMPORTS_PATH, operationId: 'startImport', security,
     request: { body: { required: true, content: { 'application/octet-stream': { schema: z.any().openapi({ type: 'string', format: 'binary' }) } } } },
-    responses: { 202: json(ImportState, "Started. The file is Instagram's saved_posts.json, 20 MB at most, and isn't kept"), 413: json(ApiError, 'Too big'), 422: json(ApiError, 'Not a file Fond can read'), ...signedOut },
+    responses: { 202: json(ImportState, "Started. The file is Instagram's saved_posts.json, 20 MB at most, and isn't kept"), 413: json(ApiError, 'Too big'), 422: json(ApiError, 'Not a file Fond can read'), ...tooMany, ...signedOut },
   }),
   import: createRoute({
     method: 'get', path: `${IMPORTS_PATH}/{id}`, operationId: 'getImport', security, request: { params: byId },
@@ -264,6 +274,16 @@ export function appApiRoutes({ db, queue, checkSignIn, disconnectApple, encrypti
     return next();
   });
 
+  const atMost = (most: number): MiddlewareHandler<{ Variables: { user: User } }> => {
+    const secondsToWait = limiter(most);
+    return async (c, next) => {
+      const wait = secondsToWait(c.get('user').id);
+      return wait ? c.json({ error: 'too_many_requests' as const }, 429, { 'retry-after': String(wait) }) : next();
+    };
+  };
+  app.on('POST', routes.saveLink.path, atMost(LINKS_PER_MINUTE));
+  app.on('POST', IMPORTS_PATH, atMost(IMPORTS_PER_MINUTE)); // before the body is read
+
   const meOf = async (user: User) => ({ instagram: user.igSenderId ? { username: user.igUsername ?? undefined } : undefined, save_count: await countSaves(db, user.id), maps_app: user.mapsApp });
   const refuse = (c: Context, why: LinkRefusal) => c.json({ error: why }, why === 'link_expired' ? 410 : 409);
 
@@ -298,6 +318,7 @@ export function appApiRoutes({ db, queue, checkSignIn, disconnectApple, encrypti
   });
   app.use(IMPORTS_PATH, bodyLimit({ maxSize: MAX_IMPORT_BYTES, onError: (c) => c.json({ error: 'too_big' as const }, 413) }));
   const importOnly = ({ id, status, total, done, added, known, skipped }: Import) => ({ id, status, total, done, added, known, skipped });
+  const pastImport = (one: Import) => ({ ...importOnly(one), started_at: one.createdAt.toISOString(), finished_at: one.finishedAt?.toISOString() });
   app.openapi(routes.startImport, async (c) => {
     const started = await startImport(db, queue, c.get('user').id, await c.req.text());
     return typeof started === 'string' ? c.json({ error: started }, 422) : c.json(importOnly(started), 202);
@@ -316,9 +337,9 @@ export function appApiRoutes({ db, queue, checkSignIn, disconnectApple, encrypti
   const agentConnection = ({ id, name, clientId, connectedAt, lastUsedAt }: Connection) => ({ id, name, site: new URL(clientId).hostname, created_at: connectedAt.toISOString(), last_used_at: lastUsedAt?.toISOString() });
   app.openapi(routes.export, async (c) => {
     const user = c.get('user');
-    const { saves, agents, connections } = await exportAccount(db, user.id);
+    const { saves, imports, agents, connections } = await exportAccount(db, user.id);
     const { instagram, maps_app } = await meOf(user);
-    return c.json({ exported_at: new Date().toISOString(), account_made_at: user.createdAt.toISOString(), instagram, maps_app, saves: saves.map(shown), agents: agents.map(agentToken), agent_connections: connections.map(agentConnection) }, 200);
+    return c.json({ exported_at: new Date().toISOString(), account_made_at: user.createdAt.toISOString(), instagram, maps_app, saves: saves.map(shown), imports: imports.map(pastImport), agents: agents.map(agentToken), agent_connections: connections.map(agentConnection) }, 200);
   });
   app.openapi(routes.deleteMe, async (c) => {
     const { leftAtApple } = await deletePerson(db, { userId: c.get('user').id }, { disconnect: disconnectApple, encryptionKey });

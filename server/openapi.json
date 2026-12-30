@@ -86,6 +86,7 @@
               "sign_in_refused",
               "not_found",
               "too_big",
+              "too_many_requests",
               "link_expired",
               "already_linked",
               "instagram_taken",
@@ -263,6 +264,9 @@
           },
           "source": {
             "$ref": "#/components/schemas/Source"
+          },
+          "address": {
+            "$ref": "#/components/schemas/Detail"
           },
           "area": {
             "$ref": "#/components/schemas/Detail"
@@ -612,6 +616,12 @@
               "$ref": "#/components/schemas/Save"
             }
           },
+          "imports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PastImport"
+            }
+          },
           "agents": {
             "type": "array",
             "items": {
@@ -630,8 +640,59 @@
           "account_made_at",
           "maps_app",
           "saves",
+          "imports",
           "agents",
           "agent_connections"
+        ]
+      },
+      "PastImport": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "saving",
+              "done",
+              "failed"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "done": {
+            "type": "integer"
+          },
+          "added": {
+            "type": "integer"
+          },
+          "known": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "total",
+          "done",
+          "added",
+          "known",
+          "skipped",
+          "started_at"
         ]
       },
       "AgentToken": {
@@ -1119,6 +1180,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many in a minute. retry-after says how many seconds to wait",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }
@@ -1356,6 +1427,16 @@
           },
           "422": {
             "description": "Not a file Fond can read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many in a minute. retry-after says how many seconds to wait",
             "content": {
               "application/json": {
                 "schema": {

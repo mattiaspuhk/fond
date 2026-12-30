@@ -4,7 +4,7 @@
  */
 import { arrayContains, asc, desc, eq, inArray, notExists, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { deletions, extractions, inboundMessages, posts, saves, users, webhookEvents } from '../db/schema.ts';
+import { deletions, extractions, imports, inboundMessages, posts, saves, users, webhookEvents } from '../db/schema.ts';
 import { peopleIn, withoutMessages } from '../instagram/people.ts';
 import { forgetJobs } from '../jobs/queue.ts';
 import { decrypt } from '../lib/encrypt.ts';
@@ -46,7 +46,8 @@ async function deleteRows(tx: Db, who: Who): Promise<Omit<Deleted, 'leftAtApple'
   if (user) {
     postIds = (await tx.select({ id: saves.postId }).from(saves).where(eq(saves.userId, user.id))).map((save) => save.id);
     await forgetJobs(tx, 'mid', tx.select({ mid: inboundMessages.mid }).from(inboundMessages).where(eq(inboundMessages.userId, user.id)));
-    // Takes the saves, notes, corrections, sessions, agents, link code and records of messages with it.
+    await forgetJobs(tx, 'importId', tx.select({ id: sql`${imports.id}::text` }).from(imports).where(eq(imports.userId, user.id)));
+    // Takes the saves, imports, notes, corrections, sessions, agents, link code and records of messages with it.
     await tx.delete(users).where(eq(users.id, user.id));
   }
   const deliveries = senderId ? await takeOut(tx, senderId) : 0;

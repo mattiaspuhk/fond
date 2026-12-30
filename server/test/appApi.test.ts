@@ -618,6 +618,15 @@ describe('leaving', () => {
     await read(shared, { title: 'Bao', data: { sources: {}, places: null, possible: [], recipe: { servings: null, total_minutes: null, ingredients: [{ name: 'flour', ...from, part: null, preparation: null, optional: false, amount: { text: '500 g', ...from } }], steps: [], website_url: null } } });
     await savePost(annId!, { note: 'FAKE_NOTE_DELETED', deletedAt: new Date() });
     await t.db.insert(saves).values({ id: newId(), userId: bobId!, postId: shared, source: 'ig_dm', note: 'FAKE_NOTE_BOB' });
+    const page = await savePost(annId!, { source: 'share_sheet', savedAt: new Date('2026-12-02') }, { platform: 'web', url: 'https://fakekitchen.com/bao' });
+    await read(page, { data: { sources: {}, places: [{ name: 'Bao Example', source: 'website', city: null, country: null, area_hint: null, address: { value: '1 Fake Street', source: 'website' } }], possible: [], page: { url: 'https://fakekitchen.com/bao', image: null } } });
+    await savePost(annId!, { source: 'import', authorHandle: 'fake.kitchen', savedAt: new Date('2023-07-22') }, { url: 'https://www.instagram.com/p/FAKE/' });
+    const count = { total: 2, skipped: 0 };
+    const [brought, going] = [newId(), newId()];
+    await t.db.insert(imports).values([
+      { id: brought, userId: annId!, status: 'done', ...count, done: 2, added: 1, createdAt: new Date('2026-12-01'), finishedAt: new Date('2026-12-01') },
+      { id: going, userId: annId!, status: 'saving', ...count, links: [{ url: 'https://www.instagram.com/p/FAKE_WAITING/' }], createdAt: new Date('2026-12-02') }, { id: newId(), userId: bobId!, status: 'done', ...count },
+    ]);
     const { body: agent } = await call('POST', '/v1/agent-tokens', { token: ann, body: { name: 'FAKE agent' } });
     const { access, refresh } = await connectAgent(db, annId!, 'FAKE signed in');
     await connectAgent(db, bobId!, 'FAKE agent of BOB');
@@ -625,14 +634,19 @@ describe('leaving', () => {
     const { status, headers, body } = await call('GET', '/v1/me/export', { token: ann });
     expect(status).toBe(200);
     expect(headers.get('cache-control')).toBe('no-store');
-    const { body: listed } = await call('GET', '/v1/saves', { token: ann });
+    const lists = await Promise.all(['', '?only=links'].map(async (which) => (await call('GET', `/v1/saves${which}`, { token: ann })).body.saves));
     expect(body).toEqual({
       exported_at: expect.any(String), account_made_at: expect.any(String), instagram: { username: 'fake.ann' }, maps_app: 'google',
-      saves: listed.saves, agents: [{ id: agent.saved.id, name: 'FAKE agent', created_at: expect.any(String) }],
+      saves: lists.flat(), agents: [{ id: agent.saved.id, name: 'FAKE agent', created_at: expect.any(String) }],
+      imports: [
+        { id: going, status: 'saving', total: 2, done: 0, added: 0, known: 0, skipped: 0, started_at: '2026-12-02T00:00:00.000Z' },
+        { id: brought, status: 'done', total: 2, done: 2, added: 1, known: 0, skipped: 0, started_at: '2026-12-01T00:00:00.000Z', finished_at: '2026-12-01T00:00:00.000Z' },
+      ],
       agent_connections: [{ id: expect.any(String), name: 'FAKE signed in', site: 'agent.fakecorp.com', created_at: expect.any(String) }],
     });
-    expect(body.saves).toMatchObject([{ note: 'FAKE_NOTE_ANN', title: { value: 'Bao' }, recipe: { ingredients: [{ name: 'flour', amount: { value: '500 g', source: 'creator' } }] } }]);
-    expect(JSON.stringify(body)).not.toMatch(new RegExp(`BOB|DELETED|FAKE_SENDER|${agent.token}|${access}|${refresh}`));
+    expect(body.saves).toMatchObject([{ note: 'FAKE_NOTE_ANN', title: { value: 'Bao' }, recipe: { ingredients: [{ name: 'flour', amount: { value: '500 g', source: 'creator' } }] } },
+      { url: 'https://fakekitchen.com/bao', website: { site: 'fakekitchen.com' }, places: [{ name: 'Bao Example', address: { value: '1 Fake Street', source: 'website' } }] }, { url: 'https://www.instagram.com/p/FAKE/', author: 'fake.kitchen', state: 'link_only' }]);
+    expect(JSON.stringify(body)).not.toMatch(new RegExp(`BOB|DELETED|WAITING|FAKE_SENDER|${agent.token}|${access}|${refresh}`));
     expect((await call('GET', '/v1/me/export', { token: bob })).body.saves).toMatchObject([{ note: 'FAKE_NOTE_BOB' }]);
   });
 
@@ -703,5 +717,19 @@ describe('adding saves in the app', () => {
     expect((await upload(`{"saved_saved_media":[]}${' '.repeat(2 * 1024 * 1024)}`)).status).toBe(202);
     expect(await upload(' '.repeat(20 * 1024 * 1024 + 1))).toEqual({ status: 413, body: { error: 'too_big' } });
     expect((await upload(' '.repeat(2 * 1024 * 1024), {})).status).toBe(401); // before any of it is read
+  });
+
+  it('so many a minute for each person, and then it says how long to wait', async () => {
+    const link = () => call('POST', '/v1/saves', { token, body: { link: 'orzo' } });
+    const file = () => t.app.request('/v1/imports', { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: 'x' });
+    expect((await Promise.all(Array.from({ length: 30 }, link))).every((r) => r.status === 422)).toBe(true);
+    expect((await Promise.all(Array.from({ length: 5 }, file))).every((r) => r.status === 422)).toBe(true);
+    for (const res of [await link(), await file()]) {
+      expect(res.status).toBe(429);
+      expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
+    }
+    expect((await link()).body).toEqual({ error: 'too_many_requests' });
+    expect((await call('GET', '/v1/saves', { token })).status).toBe(200);
+    expect((await call('POST', '/v1/saves', { token: await signIn('FAKE_BOB'), body: { link: 'orzo' } })).status).toBe(422);
   });
 });

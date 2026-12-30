@@ -89,6 +89,8 @@ export interface FoundPlace {
   city: Sourced | null;
   country: Sourced | null;
   area_hint: Sourced | null;
+  /** Street and number. Only a web page's data gives it. */
+  address?: Sourced;
 }
 
 /** `possible` holds places the pictures may show, but that could as well be somewhere else. */

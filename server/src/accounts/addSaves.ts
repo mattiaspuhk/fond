@@ -46,6 +46,8 @@ export async function oneSave(db: Db, userId: string, saveId: string): Promise<L
   return row ? listed(row) : null;
 }
 
+/** Without the links, which can be thousands. */
+export const { links: _links, ...importColumns } = getTableColumns(imports);
 export type Import = Omit<typeof imports.$inferSelect, 'links'>;
 
 /** Reads the file at once, so that a wrong one is refused at once. The worker does the saving. */
@@ -62,7 +64,6 @@ export async function startImport(db: Db, queue: Pick<JobQueue, 'runImport'>, us
 
 /** Null when it isn't theirs. */
 export async function importOf(db: Db, userId: string, id: string): Promise<Import | null> {
-  const { links: _, ...columns } = getTableColumns(imports);
-  const [found] = await db.select(columns).from(imports).where(and(eq(imports.id, id), eq(imports.userId, userId)));
+  const [found] = await db.select(importColumns).from(imports).where(and(eq(imports.id, id), eq(imports.userId, userId)));
   return found ?? null;
 }

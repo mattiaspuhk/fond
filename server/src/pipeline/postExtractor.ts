@@ -5,7 +5,7 @@
 import type { ExtractionJob, ExtractionResult, Extractor, VideoStatus } from '../jobs/extractPost.ts';
 import type { Category } from '../lib/categories.ts';
 import { NoVideo, type Footage, type ReadVideo } from '../video/readVideo.ts';
-import { categorise } from './categorise.ts';
+import { categorise, type Categorisation } from './categorise.ts';
 import { NoUsableAnswer, type AskClaude } from './claude.ts';
 import { names, normalise, type Source } from './evidence.ts';
 import { extractPlaces, type FoundPlace } from './places.ts';
@@ -32,6 +32,8 @@ export interface PostData {
   recipe?: Recipe;
   /** Only while the creator's page is still being looked for. */
   looked?: Looked;
+  /** Only while a web page is still being read: how it was filed, so that isn't paid for twice. */
+  filed?: Categorisation;
   /** Only for a web page: where it was in the end, and its picture's address. The picture isn't copied. */
   page?: { url: string; image: string | null };
 }

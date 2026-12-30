@@ -157,7 +157,7 @@ describe('search_saves', () => {
     const { results, next_cursor, text } = await ask('search_saves', { query: 'bao' });
     expect(results).toEqual([{
       id, title: 'Bao', category: 'food_place', summary: 'Buns', author: 'fake.creator', platform: 'instagram', tags: ['bao'], saved_at: '2026-12-16T23:59:00.000Z', done: false, state: 'read',
-      places: [{ name: 'Bao', source: 'creator', is_guess: false, user_said: null, area: stated('Soho'), city: guessed('London'), country: null, maps_url: 'https://maps.apple.com/?q=Bao%2C%20Soho%2C%20London', maps_url_is_exact: false }],
+      places: [{ name: 'Bao', source: 'creator', is_guess: false, user_said: null, address: null, area: stated('Soho'), city: guessed('London'), country: null, maps_url: 'https://maps.apple.com/?q=Bao%2C%20Soho%2C%20London', maps_url_is_exact: false }],
       recipe_completeness: null,
     }]);
     expect(next_cursor).toBeNull();
@@ -286,7 +286,7 @@ describe("the user's own word", () => {
   it('a place they put right replaces the guess everywhere, with a link to the exact place', async () => {
     const id = await add('Dinner', { places: [casa] });
     await t.db.insert(placeCorrections).values({ saveId: id, foundName: 'Casa Lume', name: 'Bao', city: 'London', applePlaceId: 'I&FAKE' });
-    expect(await only(id)).toEqual({ name: 'Bao', source: 'user', is_guess: false, user_said: 'corrected', area: null, city: { value: 'London', source: 'user' }, country: null, maps_url: 'https://maps.apple.com/place?place-id=I%26FAKE', maps_url_is_exact: true });
+    expect(await only(id)).toEqual({ name: 'Bao', source: 'user', is_guess: false, user_said: 'corrected', address: null, area: null, city: { value: 'London', source: 'user' }, country: null, maps_url: 'https://maps.apple.com/place?place-id=I%26FAKE', maps_url_is_exact: true });
     expect([await placeNames({ city: 'London' }), await placeNames({ city: 'Porto' }), await titles({ query: 'lume' })]).toEqual([['Bao'], [], []]);
   });
 
@@ -347,6 +347,14 @@ describe('list_places', () => {
     expect(places).toHaveLength(5);
   });
 
+  it('keeps two branches apart by their address', async () => {
+    const at = (value: string) => ({ places: [place('Bao', 'London', { address: { value, source: 'website', from: 'website' } })] });
+    await add('One', at('1 Fake Street'));
+    await add('The same', at('1 fake street'));
+    await add('Two', at('2 Made-up Road'));
+    expect((await ask('list_places')).places.map((p: any) => p.saves.length).sort()).toEqual([1, 2]);
+  });
+
   it('joins by Place ID whatever they called it', async () => {
     for (const name of ['Bao', 'Bao buns']) await t.db.insert(placeCorrections).values({ saveId: await add(name, { places: [casaNova] }), foundName: 'Casa Nova', name, city: 'London', applePlaceId: 'IFAKE' });
     expect((await ask('list_places')).places).toMatchObject([{ name: 'Bao', saves: [{ title: 'Bao' }, { title: 'Bao buns' }] }]);
@@ -378,10 +386,10 @@ describe('saves that are not from the Instagram chat', () => {
 
   it('a web page comes with its address, and as said by the website', async () => {
     const by = { source: 'website' };
-    const id = await add('Bao Example', { post: page, data: { sources: { title: 'website' }, places: [{ ...place('Bao Example'), ...by, city: { value: 'London', ...by } }], possible: [], page: { url: page.url, image: 'https://fakekitchen.com/bao.jpg' } } });
+    const id = await add('Bao Example', { post: page, data: { sources: { title: 'website' }, places: [{ ...place('Bao Example'), ...by, address: { value: '1 Fake Street', ...by }, city: { value: 'London', ...by } }], possible: [], page: { url: page.url, image: 'https://fakekitchen.com/bao.jpg' } } });
     expect((await ask('search_saves', { query: 'fakekitchen.com' })).results).toMatchObject([{ id, platform: 'web', state: 'read', places: [{ name: 'Bao Example', source: 'website', is_guess: false, city: { value: 'London', source: 'website' } }] }]);
     expect(await ask('get_save', { id })).toMatchObject({ source_url: page.url, untrusted_caption: null });
-    expect((await ask('list_places')).places).toMatchObject([{ name: 'Bao Example', source: 'website' }]);
+    expect((await ask('list_places')).places).toMatchObject([{ name: 'Bao Example', source: 'website', address: { value: '1 Fake Street' }, maps_url: 'https://maps.apple.com/?q=Bao%20Example%2C%201%20Fake%20Street%2C%20London' }]);
   });
 
   it('old saves with only a link are counted, listed when asked for, and never described', async () => {

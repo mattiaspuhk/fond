@@ -17,6 +17,8 @@ export interface ListedPlace {
   name: string;
   source: Detail['source'];
   confirmed?: true | undefined;
+  /** Street and number. */
+  address?: Detail | undefined;
   area?: Detail | undefined;
   city?: Detail | undefined;
   country?: Detail | undefined;
@@ -114,7 +116,7 @@ export function listed({ save, url, waitsUntil, platform, author, found, gaveUp,
   return {
     id: save.id, savedAt: save.savedAt, url: url ?? undefined, category: effectiveCategory(save.category, found?.category),
     title: found?.title ? { value: found.title, source: data?.sources.title ?? 'estimated' } : undefined,
-    places: corrected((data?.places ?? []).map(({ name, source, area_hint, city, country }) => ({ name, source, confirmed: (source === 'estimated' && name === save.confirmedPlace) || undefined, area: detail(area_hint), city: detail(city), country: detail(country) })), corrections),
+    places: corrected((data?.places ?? []).map(({ name, source, address, area_hint, city, country }) => ({ name, source, confirmed: (source === 'estimated' && name === save.confirmedPlace) || undefined, address: detail(address ?? null), area: detail(area_hint), city: detail(city), country: detail(country) })), corrections),
     recipe: data?.recipe && listedRecipe(data.recipe),
     note: save.note ?? undefined, done: save.doneAt !== null,
     author: author ?? undefined, website: platform === 'web' && url ? { site: siteOf(data?.page?.url ?? url), image: data?.page?.image ?? undefined } : undefined,

@@ -1,9 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newLinkCode } from '../src/accounts/accounts.ts';
+import { saveLink, startImport, type Import } from '../src/accounts/addSaves.ts';
 import { createApiToken } from '../src/accounts/apiTokens.ts';
 import { deletePerson, type AppleAccess } from '../src/accounts/deletePerson.ts';
-import { deletions, extractions, inboundMessages, outboundMessages, placeCorrections, posts, saves, sessions, usageEvents, users, webhookEvents } from '../src/db/schema.ts';
+import { deletions, extractions, imports, inboundMessages, outboundMessages, placeCorrections, posts, saves, sessions, usageEvents, users, webhookEvents } from '../src/db/schema.ts';
 import { cleanUp, KEEP_MESSAGES_DAYS, KEEP_SENDER_HASH_DAYS } from '../src/jobs/cleanUp.ts';
 import { encrypt } from '../src/lib/encrypt.ts';
 import { newId } from '../src/lib/ids.ts';
@@ -27,6 +28,8 @@ const everything = () => everyRow(async (query) => (await t.client.query<Record<
 const days = (n: number) => new Date(Date.now() + n * 86_400_000);
 const apple = (disconnect = vi.fn(async (_token: string) => {})): AppleAccess & { disconnect: typeof disconnect } => ({ disconnect, encryptionKey: TEST_KEY });
 
+const file = (code: string) => JSON.stringify({ saved_saved_media: [{ title: `fake.creator.${code}`, string_map_data: { 'Saved on': { href: `https://www.instagram.com/p/${code}/`, timestamp: 1_690_000_000 } } }] });
+
 /** Ann and Bob both saved reel 1. Ann alone saved reel 2, and has a bit of everything there is. */
 async function annAndBob() {
   await t.deliver(delivery(share('FAKE_ANN', 1), share('FAKE_BOB', 1)));
@@ -44,6 +47,11 @@ async function annAndBob() {
   await t.db.update(extractions).set({ category: 'recipe', data }).where(eq(extractions.postId, alone!.id));
   await t.db.insert(extractions).values({ id: newId(), postId: alone!.id, status: 'pending', pipelineVersion: 'FAKE', contentVersion: 1, data });
   await t.queue.readLater(alone!.id, days(1));
+  // A web page, old saves that were brought in, and more that still are.
+  await saveLink(t.asDb, t.queue, ann.id, 'https://fakepages.com/FAKE_PAGE_ANN');
+  await startImport(t.asDb, t.queue, ann.id, file('OLD_ANN'));
+  await t.drain();
+  const { id: importId } = await startImport(t.asDb, t.queue, ann.id, file('GOING_ANN')) as Import;
   await createApiToken(t.asDb, ann.id, 'FAKE_AGENT_ANN');
   await connectAgent(t.asDb, ann.id, 'FAKE_CONNECTION_ANN');
   await connectAgent(t.asDb, bob.id, 'FAKE_CONNECTION_BOB');
@@ -51,15 +59,15 @@ async function annAndBob() {
   const [message] = await t.db.select().from(inboundMessages).where(eq(inboundMessages.userId, ann.id));
   await t.db.insert(outboundMessages).values({ id: newId(), userId: ann.id, inboundMid: message!.mid, kind: 'welcome', status: 'sent', metaMessageId: 'FAKE_SENT_ANN' });
   await t.queue.sendReply(message!.mid, t.asDb);
-  return { ann, bob };
+  return { ann, bob, importId };
 }
 
 describe('deleting someone', () => {
   it('leaves nothing about them in any table, and everything about the others', async () => {
-    const { ann, bob } = await annAndBob();
+    const { ann, bob, importId } = await annAndBob();
     const [alone] = await t.db.select({ id: posts.id }).from(posts).where(eq(posts.caption, 'FAKE caption 2'));
     const [connection] = await listConnections(t.asDb, ann.id);
-    const traces = [/ann/i, /FAKE_CONNECTION_ANN/, new RegExp(connection!.id), new RegExp(ann.id), new RegExp(alone!.id), /FAKE_ORZO/, /fakekitchen/, /FAKE caption 2/];
+    const traces = [/ann/i, /FAKE_CONNECTION_ANN/, /FAKE_PAGE_ANN/, /OLD_ANN/, /GOING_ANN/, /fakepages/, new RegExp(`${importId}.*saving`), new RegExp(`pgboss.*${importId}`), new RegExp(importId), new RegExp(connection!.id), new RegExp(ann.id), new RegExp(alone!.id), /FAKE_ORZO/, /fakekitchen/, /FAKE caption 2/];
     const before = await everything();
     for (const trace of traces) expect(before).toMatch(trace);
     expect(before).toContain('pgboss.job'); // so that the queue was searched too
@@ -81,7 +89,7 @@ describe('deleting someone', () => {
   it('the last one to have saved a post takes it along', async () => {
     const { ann, bob } = await annAndBob();
     for (const { id } of [ann, bob]) await deletePerson(t.asDb, { userId: id }, apple());
-    for (const table of [users, posts, saves, extractions, webhookEvents, inboundMessages]) expect(await t.db.select().from(table)).toEqual([]);
+    for (const table of [users, posts, saves, imports, extractions, webhookEvents, inboundMessages]) expect(await t.db.select().from(table)).toEqual([]);
   });
 
   it('works for someone who only ever wrote and never became a user', async () => {

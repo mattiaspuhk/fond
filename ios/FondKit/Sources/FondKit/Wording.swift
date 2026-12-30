@@ -52,7 +52,7 @@ extension Save {
     /// `canFix`: only the city is a guess. When the place is one too, "Find another" covers both.
     public var facts: [(text: String, source: String, canFix: Bool)] {
         guard places.count == 1, let place = places.first else { return [] }
-        return [place.area, place.city, place.country].compactMap(\.self).map { detail in
+        return [place.address, place.area, place.city, place.country].compactMap(\.self).map { detail in
             if place.confirmed == true, detail.source == .estimated { return (detail.value, "You said so", false) }
             return (detail.source == .estimated ? "Probably \(detail.value)" : detail.value, detail.source.label, detail == place.city && place.canFixCity)
         }
@@ -116,18 +116,18 @@ extension Place {
     public var canFixCity: Bool { !isGuess && confirmed != true && city?.source == .estimated }
 
     /// Apple Maps: the place itself when someone picked it on the map, otherwise a search for it. Google Maps is always
-    /// a search by name and city, because we have no Google place IDs. mapsLink.ts on the server builds the same ones,
+    /// a search by name, address and city, because we have no Google place IDs. mapsLink.ts on the server builds the same ones,
     /// but a place that was just put right has to open correctly before the server has answered.
     public func mapsLink(in app: MapsApp) -> URL {
         func escaped(_ words: String) -> String { words.addingPercentEncoding(withAllowedCharacters: .plainInLinks)! }
         if app == .apple, let applePlaceId { return URL(string: "https://maps.apple.com/place?place-id=\(escaped(applePlaceId))")! }
-        let words = escaped(([name] + [area?.source == .estimated ? nil : area, city ?? country].compactMap { $0?.value }).joined(separator: ", "))
+        let words = escaped(([name] + [address ?? (area?.source == .estimated ? nil : area), city ?? country].compactMap { $0?.value }).joined(separator: ", "))
         return URL(string: app == .apple ? "https://maps.apple.com/?q=\(words)" : "https://www.google.com/maps/search/?api=1&query=\(words)")!
     }
 
-    /// "Soho, probably London". When the place itself is a guess, the headline says so already.
+    /// "Soho, probably London", or "1 Fake Street, London" from a web page. When the place itself is a guess, the headline says so already.
     public var whereItIs: String? {
-        let area = area?.source == .estimated ? nil : area?.value // a guessed area adds nothing
+        let area = address?.value ?? (area?.source == .estimated ? nil : area?.value) // a guessed area adds nothing
         let town = city ?? country
         let guessed = source != .estimated && town?.source == .estimated
         let parts = [area, town?.value == area ? nil : town.map { (guessed ? "probably " : "") + $0.value }].compactMap(\.self)
@@ -201,6 +201,7 @@ extension FondError {
         case .refused(.notALink): "That isn't a link to a web page. Copy the page's address and try again."
         case .refused(.fromInstagram): "Posts from Instagram come in another way. Save this one to the collection you share with Fond and it shows up here, sorted."
         case .refused(.fromTiktok): "Fond can't save from TikTok yet. Web pages work here, and Instagram posts come in through the collection you share with Fond."
+        case .refused(.tooManyRequests): "That was a lot at once. Wait a minute and try again."
         case .refused(.tooBig): "This file is larger than 20 MB. Pick saved_posts.json, which is a lot smaller."
         case .refused(.unknownFile): "Fond doesn't recognise this file. Pick saved_posts.json, from an export in the JSON format."
         case .refused(.collectionsFile): "This file lists your collections. Pick saved_posts.json, from the same folder."

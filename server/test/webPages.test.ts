@@ -2,7 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveLink } from '../src/accounts/addSaves.ts';
-import { deleteSave } from '../src/accounts/changeSave.ts';
+import { changeSave, deleteSave } from '../src/accounts/changeSave.ts';
 import { listSaves } from '../src/accounts/savesList.ts';
 import { overview, searchSaves } from '../src/accounts/searchSaves.ts';
 import { extractions, posts, saves, users } from '../src/db/schema.ts';
@@ -100,11 +100,22 @@ describe('a page somebody saved', () => {
     const claude = fakeClaude({ ...foodPlace, title: 'Bao Example' });
     const { first } = await save(URL_, claude);
     const by = (value: string) => ({ value, source: 'website' });
-    expect(first).toMatchObject({ category: 'food_place', title: by('Bao Example'), places: [{ name: 'Bao Example', source: 'website', area: by('1 Fake Street'), city: by('London'), country: by('United Kingdom') }] });
+    expect(first).toMatchObject({ category: 'food_place', title: by('Bao Example'), places: [{ name: 'Bao Example', source: 'website', address: by('1 Fake Street'), city: by('London'), country: by('United Kingdom') }] });
+    expect(first.places[0]!.area).toBeUndefined(); // a street isn't a neighbourhood
+    expect((await searchSaves(t.asDb, me, { words: 'fake street' })).saves).toHaveLength(1);
     expect(claude.requests).toHaveLength(1);
     expect((await searchSaves(t.asDb, me, { city: 'london' })).saves).toHaveLength(1);
     expect((await searchSaves(t.asDb, me, { words: 'fakekitchen.com' })).saves).toHaveLength(1);
     expect(await overview(t.asDb, me)).toMatchObject({ cities: [{ count: 1 }] });
+  });
+
+  it('about a restaurant: its address stays while they put the city right, and goes when it is another place', async () => {
+    web[URL_] = html({ title: 'Bao Example, Soho', body: data(bao) });
+    const { first: { id } } = await save(URL_, fakeClaude({ ...foodPlace, title: 'Bao Example' }));
+    const after = async (place: object) => { await changeSave(t.asDb, me, id, { place: { found_name: 'Bao Example', ...place } }); return (await listSaves(t.asDb, me)).saves[0]!.places[0]!; };
+    expect(await after({ city: 'Leeds' })).toMatchObject({ address: { value: '1 Fake Street' }, city: { value: 'Leeds', source: 'user' } });
+    expect(await after({ name: 'bao example', city: 'London', apple_place_id: 'FAKE' })).toMatchObject({ address: { value: '1 Fake Street' } });
+    expect((await after({ name: 'Another Bao', city: 'London', apple_place_id: 'FAKE' })).address).toBeUndefined();
   });
 
   it.each([

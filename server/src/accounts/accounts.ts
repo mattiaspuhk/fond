@@ -6,7 +6,7 @@
 import { and, count, eq, gt, isNull, notInArray } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { moveSave } from '../db/saves.ts';
-import { agentConnections, apiTokens, imports, linkCodes, saves, sessions, users } from '../db/schema.ts';
+import { agentConnections, apiTokens, imports, linkCodes, saves, sessions, usageEvents, users } from '../db/schema.ts';
 import { newId } from '../lib/ids.ts';
 import type { MapsApp } from '../lib/mapsLink.ts';
 import { hashToken, newToken } from '../lib/tokens.ts';
@@ -105,6 +105,7 @@ export async function claimLink(db: Db, myId: string, code: string): Promise<Use
     await tx.update(saves).set({ userId: theirs.id }).where(and(eq(saves.userId, me.id), notInArray(saves.postId, both)));
     for (const save of await tx.select().from(saves).where(eq(saves.userId, me.id))) await moveSave(tx, save, { userId: theirs.id, postId: save.postId });
     await tx.update(imports).set({ userId: theirs.id }).where(eq(imports.userId, me.id));
+    await tx.update(usageEvents).set({ userId: theirs.id }).where(eq(usageEvents.userId, me.id)); // or today's limit would start over
     await tx.update(sessions).set({ userId: theirs.id }).where(eq(sessions.userId, me.id));
     await tx.update(apiTokens).set({ userId: theirs.id }).where(eq(apiTokens.userId, me.id));
     await tx.update(agentConnections).set({ userId: theirs.id }).where(eq(agentConnections.userId, me.id));

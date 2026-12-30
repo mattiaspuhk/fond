@@ -79,7 +79,9 @@ function withCorrection(place: ListedPlace, { foundName, name, city, applePlaceI
   };
   if (!name) return { ...place, ...known, found_name: foundName };
   const { value, source } = said(name, { value: place.name, source: place.source });
-  return { name: value, source, ...known, found_name: foundName, apple_place_id: applePlaceId ?? undefined };
+  // Another place is somewhere else.
+  const address = normalise(name) === normalise(place.name) ? place.address : undefined;
+  return { name: value, source, address, ...known, found_name: foundName, apple_place_id: applePlaceId ?? undefined };
 }
 
 /** Theirs, unless it only repeats what the post already said. */

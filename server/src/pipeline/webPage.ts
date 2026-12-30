@@ -23,7 +23,8 @@ const MAX_PLACES = 20;
 const MAX_VALUE = 100;
 
 export async function readWebPage(url: string, job: ExtractionJob, ask: AskClaude, fetchPage: FetchPage): Promise<ExtractionResult> {
-  const unread = (why: string): ExtractionResult => ({ category: 'other', title: null, summary: null, tags: [], data: null, error: `Could not read the page: ${why}`, tryAgain: true });
+  const nothing: ExtractionResult = { category: 'other', title: null, summary: null, tags: [], data: null };
+  const unread = (why: string): ExtractionResult => ({ ...(job.earlier ?? nothing), error: `Could not read the page: ${why}`, tryAgain: true });
   let page: Read;
   try {
     page = await read(url, fetchPage, job.signal);
@@ -55,9 +56,12 @@ export async function readWebPage(url: string, job: ExtractionJob, ask: AskClaud
     return { sources: { category: 'estimated', title: titleFrom, summary: 'estimated', tags: 'estimated' }, maybe: null, places: null, possible: [], page: { url: page.url, image }, ...rest };
   };
   const plain: ExtractionResult = { category: recipe ? 'recipe' : 'other', title: shorten(title, 60), summary: null, tags: [], data: dataWith({ titleFrom: 'website' }) };
-  await job.keep(plain); // so that it has a name when Claude can't be reached
-
-  const filed = await attempt(categorise(ask, material, job));
+  let filed = (job.earlier?.data as PostData | null | undefined)?.filed;
+  if (!filed) {
+    await job.keep(plain); // so that it has a name when Claude can't be reached
+    filed = await attempt(categorise(ask, material, job));
+    if (filed) await job.keep({ ...plain, category: recipe ? 'recipe' : filed.sure ? filed.category : 'other', summary: filed.summary, tags: filed.tags, data: { ...plain.data, filed } });
+  }
   const done = (result: Partial<ExtractionResult>): ExtractionResult => ({
     ...plain, summary: filed?.summary ?? null, tags: filed?.tags ?? [], ...result, ...(sameAs && { sameAs }), ...(problems.length && { error: problems.join('. ') }),
   });
@@ -127,7 +131,7 @@ function isAbout({ kind, name }: PagePlace, category: Category, sure: boolean, w
 }
 
 const said = (value: string | null): Sourced | null => (value && value.length <= MAX_VALUE ? { value, source: 'website', from: 'website' } : null);
-const asFound = ({ name, street, city, country }: PagePlace): FoundPlace => ({ name, source: 'website', evidence: name, from: 'website', city: said(city), country: said(country), area_hint: said(street) });
+const asFound = ({ name, street, city, country }: PagePlace): FoundPlace => ({ name, source: 'website', evidence: name, from: 'website', city: said(city), country: said(country), area_hint: null, ...(said(street) && { address: said(street)! }) });
 
 /** The page's title and description went in as a caption, so what they back is the page's. */
 function byWebsite(place: FoundPlace): FoundPlace {

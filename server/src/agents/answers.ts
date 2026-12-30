@@ -24,6 +24,7 @@ const Place = z.object({
   source: Source,
   is_guess: z.boolean().describe('True when neither the creator nor the user said that it is this place: Fond worked it out, and may have the wrong one.'),
   user_said: z.enum(['confirmed', 'corrected']).nullable().describe('confirmed: the user said that this guess is right, its city and country included. corrected: the user picked the place on a map, or put its name or city right; what they changed has the source "user".'),
+  address: Sourced.describe('Street and number. Null when unknown, which is usual for a social media post.'),
   area: Sourced.describe('Neighbourhood, street or landmark. Null when unknown.'),
   city: Sourced.describe('Null when unknown.'),
   country: Sourced.describe('Null when unknown.'),
@@ -144,13 +145,13 @@ export async function placesFor(db: Db, userId: string, { city, category, done, 
 }
 
 /**
- * Two saves are about the same place when the map says so, or when name, city and area are the same. A guess never
+ * Two saves are about the same place when the map says so, or when name, city, area and address are the same. A guess never
  * joins a place that someone named. Null when too little is known to tell.
  */
 function samePlace(place: ListedPlace): string | null {
   if (place.apple_place_id) return place.apple_place_id;
   if (!place.city) return null;
-  return JSON.stringify([normalise(place.name), normalise(place.city.value), normalise(place.area?.value ?? ''), isGuess(place), place.city.source === 'estimated' && !place.confirmed]);
+  return JSON.stringify([normalise(place.name), normalise(place.city.value), normalise(place.area?.value ?? ''), normalise(place.address?.value ?? ''), isGuess(place), place.city.source === 'estimated' && !place.confirmed]);
 }
 
 const byName = (a: Detail | null, b: Detail | null): number => (a && b ? a.value.localeCompare(b.value) : Number(!a) - Number(!b));
@@ -170,7 +171,7 @@ const recipeOf = ({ found }: FoundSave['row']): z.infer<typeof Recipe> | null =>
 function placeOf(place: ListedPlace, app: MapsApp): z.infer<typeof Place> {
   return {
     name: place.name, source: place.source, is_guess: isGuess(place), user_said: isPutRight(place) ? 'corrected' : place.confirmed ? 'confirmed' : null,
-    area: place.area ?? null, city: place.city ?? null, country: place.country ?? null,
+    address: place.address ?? null, area: place.area ?? null, city: place.city ?? null, country: place.country ?? null,
     maps_url: mapsLink(place, app), maps_url_is_exact: app === 'apple' && place.apple_place_id !== undefined,
   };
 }
