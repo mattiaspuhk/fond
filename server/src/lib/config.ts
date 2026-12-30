@@ -23,7 +23,7 @@ export interface AppConfig {
 
 const gitCommit = (): string => optional('RAILWAY_GIT_COMMIT_SHA') ?? optional('GIT_COMMIT') ?? 'unknown';
 
-/** Such as https://fond.example. */
+/** Such as https://fond.example, without a slash at the end. */
 const publicUrl = (): string | undefined => optional('PUBLIC_BASE_URL')?.replace(/\/+$/, '');
 
 export function loadAppConfig(): AppConfig {
@@ -86,7 +86,11 @@ export const loadIphoneAppConfig = () => {
   if (encryptionKey.length !== 32) throw new Error('TOKEN_ENCRYPTION_KEY must be 32 bytes in base64. Make one with: openssl rand -base64 32');
   // A .p8 file has several lines. Railway keeps them, a .env file may hold them as \n.
   const privateKey = required('APPLE_SIWA_PRIVATE_KEY').replaceAll('\\n', '\n');
-  return { bundleId, teamId: required('APPLE_TEAM_ID'), keyId: required('APPLE_SIWA_KEY_ID'), privateKey, encryptionKey };
+  return {
+    bundleId, teamId: required('APPLE_TEAM_ID'), keyId: required('APPLE_SIWA_KEY_ID'), privateKey, encryptionKey,
+    /** Signing in with Apple on Fond's web pages, which is how people let an AI agent in. Off without it. */
+    servicesId: optional('APPLE_SERVICES_ID'),
+  };
 };
 
 export const isOnThisMac = (url: string): boolean => URL.canParse(url) && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);

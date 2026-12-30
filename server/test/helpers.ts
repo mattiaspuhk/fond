@@ -5,7 +5,7 @@ import { fromPglite } from 'pg-boss';
 import * as schema from '../src/db/schema.ts';
 import { migrationsFolder, type Db } from '../src/db/client.ts';
 import { drizzleStore } from '../src/db/store.ts';
-import { createApp } from '../src/app.ts';
+import { createApp, type AppDeps } from '../src/app.ts';
 import type { CheckSignIn } from '../src/accounts/apple.ts';
 import { placeholderExtractor, type Extractor } from '../src/jobs/extractPost.ts';
 import { createBoss, ensureQueues, jobQueue } from '../src/jobs/queue.ts';
@@ -32,7 +32,7 @@ async function migrate(): Promise<Blob> {
 }
 
 /** An in-memory Postgres (PGlite) with the real migrations applied, and the app wired to it. */
-export async function testApp(options: { enqueueWebhook?: (id: string) => Promise<void>; checkSignIn?: CheckSignIn; disconnectApple?: (refreshToken: string) => Promise<void> } = {}) {
+export async function testApp(options: { enqueueWebhook?: (id: string) => Promise<void>; checkSignIn?: CheckSignIn; disconnectApple?: (refreshToken: string) => Promise<void> } & Pick<AppDeps, 'publicUrl' | 'appleOnTheWeb' | 'findClient'> & { yourSender?: string } = {}) {
   const client = new PGlite({ loadDataDir: await (migrated ??= migrate()) });
   const db = drizzle(client, { schema });
   const app = createApp({
@@ -43,6 +43,10 @@ export async function testApp(options: { enqueueWebhook?: (id: string) => Promis
     shareCaptureToken: TEST_SHARE_TOKEN,
     gitCommit: 'testsha',
     agents: { db: db as unknown as Db },
+    publicUrl: options.publicUrl,
+    appleOnTheWeb: options.appleOnTheWeb,
+    findClient: options.findClient,
+    localPrototype: 'yourSender' in options ? { db: db as unknown as Db, yourSender: options.yourSender } : undefined,
     iphoneApp: options.checkSignIn && { db: db as unknown as Db, checkSignIn: options.checkSignIn, disconnectApple: options.disconnectApple ?? (async () => {}), encryptionKey: TEST_KEY, teamId: 'FAKETEAM01', bundleId: 'example.fake.fond' },
   });
   return { app, client, db, close: () => client.close() };

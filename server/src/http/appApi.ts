@@ -14,6 +14,7 @@ import type { users } from '../db/schema.ts';
 import { CATEGORIES } from '../lib/categories.ts';
 import { encrypt } from '../lib/encrypt.ts';
 import { MAPS_APPS } from '../lib/mapsLink.ts';
+import { disconnect, listConnections } from '../oauth/connections.ts';
 import { SOURCES } from '../pipeline/evidence.ts';
 import { bearer } from './headers.ts';
 
@@ -24,6 +25,8 @@ export interface AppApiDeps {
   disconnectApple: (refreshToken: string) => Promise<void>;
   /** 32 bytes. For Apple's refresh tokens. */
   encryptionKey: Buffer;
+  /** Whether an agent can be let in by signing in, without a token. */
+  agentsCanSignIn: boolean;
 }
 
 type User = typeof users.$inferSelect;
@@ -106,6 +109,14 @@ const Export = z.object({
 }).openapi('Export');
 /** left_at_apple: Apple couldn't be asked to disconnect Fond, so only the person can still do it. */
 const Deleted = z.object({ left_at_apple: z.boolean() }).openapi('Deleted');
+/** An agent someone let in by signing in. The name is its own claim, the site is where it really comes from. */
+const AgentConnection = z.object({
+  id: z.uuid(), name: z.string(), site: z.string(), created_at: z.iso.datetime(),
+  /** Left out until it has read something. */
+  last_used_at: z.iso.datetime().optional(),
+}).openapi('AgentConnection');
+/** can_sign_in: whether new ones can be added this way. Otherwise only with a token. */
+const AgentConnections = z.object({ can_sign_in: z.boolean(), connections: z.array(AgentConnection) }).openapi('AgentConnections');
 
 const REFUSALS = ['link_expired', 'already_linked', 'instagram_taken'] as const satisfies readonly LinkRefusal[];
 const ApiError = z.object({ error: z.enum(['bad_request', 'signed_out', 'sign_in_refused', 'not_found', ...REFUSALS]) }).openapi('ApiError');
@@ -169,6 +180,14 @@ const routes = {
     method: 'delete', path: '/v1/agent-tokens/{id}', operationId: 'revokeAgentToken', security, request: { params: byId },
     responses: { 204: { description: 'Revoked, or it already was' }, ...signedOut, ...notFound, ...badRequest },
   }),
+  agentConnections: createRoute({
+    method: 'get', path: '/v1/agent-connections', operationId: 'listAgentConnections', security,
+    responses: { 200: json(AgentConnections, 'The agents they let in by signing in, newest first'), ...signedOut },
+  }),
+  disconnectAgent: createRoute({
+    method: 'delete', path: '/v1/agent-connections/{id}', operationId: 'disconnectAgent', security, request: { params: byId },
+    responses: { 204: { description: 'Disconnected' }, ...signedOut, 404: json(ApiError, 'Not one of theirs, or it was gone already'), ...badRequest },
+  }),
   // POST, so that the code stays out of access logs.
   previewLink: createRoute({
     method: 'post', path: '/v1/link/preview', operationId: 'previewLink', security, request: body(LinkCode),
@@ -180,7 +199,7 @@ const routes = {
   }),
 };
 
-export function appApiRoutes({ db, checkSignIn, disconnectApple, encryptionKey }: AppApiDeps) {
+export function appApiRoutes({ db, checkSignIn, disconnectApple, encryptionKey, agentsCanSignIn }: AppApiDeps) {
   const app = new OpenAPIHono<{ Variables: { user: User } }>({
     // The default answer repeats what was sent.
     defaultHook: (result, c) => (result.success ? undefined : c.json({ error: 'bad_request' as const }, 400)),
@@ -245,6 +264,12 @@ export function appApiRoutes({ db, checkSignIn, disconnectApple, encryptionKey }
   });
   app.openapi(routes.revokeAgentToken, async (c) =>
     (await revokeApiToken(db, c.get('user').id, c.req.valid('param').id)) ? c.body(null, 204) : c.json({ error: 'not_found' as const }, 404));
+  app.openapi(routes.agentConnections, async (c) => {
+    const connections = (await listConnections(db, c.get('user').id)).map(({ id, name, clientId, connectedAt, lastUsedAt }) => ({ id, name, site: new URL(clientId).hostname, created_at: connectedAt.toISOString(), last_used_at: lastUsedAt?.toISOString() }));
+    return c.json({ can_sign_in: agentsCanSignIn, connections }, 200);
+  });
+  app.openapi(routes.disconnectAgent, async (c) =>
+    (await disconnect(db, c.get('user').id, c.req.valid('param').id)) ? c.body(null, 204) : c.json({ error: 'not_found' as const }, 404));
   app.openapi(routes.previewLink, async (c) => {
     const found = await previewLink(db, c.get('user'), c.req.valid('json').code);
     if (typeof found === 'string') return refuse(c, found);

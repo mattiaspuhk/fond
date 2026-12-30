@@ -58,8 +58,8 @@ describe('fetch policy', () => {
     expect(checkFetch('https://www.instagram.com/reel/X/', 'GET', { kind: 'api', allowedHosts: ['www.instagram.com'] }).allowed).toBe(false);
   });
 
-  describe('a public web page', () => {
-    const may = (url: string, method = 'GET') => checkFetch(url, method, { kind: 'web-page' }).allowed;
+  describe.each(['web-page', 'client-metadata'] as const)('a public address, for a %s', (kind) => {
+    const may = (url: string, method = 'GET') => checkFetch(url, method, { kind }).allowed;
     it('may be read with a GET', () => {
       expect([may('https://www.fakekitchen.com/orzo?x=1'), may('https://www.fakekitchen.com/', 'POST'), may('https://www.fakekitchen.com/', 'HEAD')]).toEqual([true, false, false]);
     });

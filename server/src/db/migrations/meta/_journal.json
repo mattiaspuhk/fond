@@ -78,6 +78,13 @@
       "when": 1798665103918,
       "tag": "0010_people_and_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798665279426,
+      "tag": "0011_agent_connections",
+      "breakpoints": true
     }
   ]
 }

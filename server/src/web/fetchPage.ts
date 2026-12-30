@@ -28,7 +28,7 @@ export interface Answer { status: number; headers: Record<string, string | strin
 export type Get = (url: string, headers: Record<string, string>, signal: AbortSignal) => Promise<Answer>;
 
 /** node:https and not fetch(), because fetch() has no way to check the address it connects to. */
-const get: Get = (url, headers, signal) => new Promise((resolve, reject) => {
+export const get: Get = (url, headers, signal) => new Promise((resolve, reject) => {
   request(url, { method: 'GET', headers, signal, lookup: publicOnly(), agent: false }, (res) => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: res })).on('error', reject).end();
 });
 
@@ -80,7 +80,7 @@ async function robotsAllow(ask: Get, page: URL, signal: AbortSignal): Promise<bo
 }
 
 /** The body as text. Counts what comes out after unpacking, because a small file can unpack to a huge one. */
-async function textOf(answer: Answer, maxBytes: number): Promise<string> {
+export async function textOf(answer: Answer, maxBytes: number): Promise<string> {
   const packed = one(answer.headers['content-encoding']).toLowerCase();
   const unpack = packed === 'gzip' || packed === 'x-gzip' ? createGunzip() : packed === 'br' ? createBrotliDecompress() : packed === 'deflate' ? createInflate() : null;
   if (!unpack && packed && packed !== 'identity') throw drop(answer, 'unknown packing');
@@ -111,4 +111,5 @@ function drop(answer: Answer, why: string): NoPage {
   return new NoPage(why);
 }
 
-const one = (header: string | string[] | undefined): string => (Array.isArray(header) ? header[0] : header) ?? '';
+/** A header that should be there once. */
+export const one = (header: string | string[] | undefined): string => (Array.isArray(header) ? header[0] : header) ?? '';
