@@ -124,8 +124,11 @@ export interface Recipe {
   website_url: string | null;
 }
 
+/** Somebody saved the page itself, so there is no post whose words it could be mixed up with. */
+const isOnlyAPage = ({ words, page }: Pick<Material, 'words' | 'page'>): boolean => Boolean(page) && !MEDIA.some((m) => words[m]);
+
 export async function extractRecipe(ask: AskClaude, post: Material, call: Pick<Question<unknown>, 'signal' | 'mayPay' | 'recordUsage'>): Promise<{ recipe: Recipe; downgraded: string[] }> {
-  if (post.page && !MEDIA.some((m) => post.words[m])) {
+  if (isOnlyAPage(post)) {
     const claimed = await ask({ step: 'recipe', system: FROM_PAGE, user: postAsData(post), schema: ClaimedRecipe, effort: 'medium', ...call });
     return checkRecipe(post, byWebsite(claimed));
   }
@@ -143,7 +146,8 @@ const byWebsite = ({ servings, total_minutes, ingredients, steps }: ClaimedRecip
  * Keeps the labels "creator" and "website" only where the words back them up. `downgraded` names what lost its
  * label, never the values, so it can be logged.
  */
-export function checkRecipe({ words, page = '' }: Pick<Material, 'words' | 'page'>, claimed: ClaimedRecipe): { recipe: Recipe; downgraded: string[] } {
+export function checkRecipe(post: Pick<Material, 'words' | 'page'>, claimed: ClaimedRecipe): { recipe: Recipe; downgraded: string[] } {
+  const { words, page = '' } = post;
   const downgraded: string[] = [];
   const check = (field: string, source: Source, backs: (text: string) => boolean): Grounds => {
     const from = source === 'creator' ? MEDIA.find((m) => backs(words[m])) : source === 'website' && backs(page) ? 'website' : undefined;
@@ -174,7 +178,7 @@ export function checkRecipe({ words, page = '' }: Pick<Material, 'words' | 'page
     }
     // "2 cloves garlic, crushed" names it, and so does a quote for its amount that holds the whole name in pieces.
     const grounds = check('name', source, (text) => namesApart(text, name, all) || (given?.evidence ? text.includes(given.evidence) && name.split(/\s+/).every((word) => containsWords(given.evidence!, word)) : false));
-    const isFromPage = (given ?? grounds).source === 'website';
+    const isFromPage = isOnlyAPage(post) || (given ?? grounds).source === 'website';
     return { name: name.trim(), ...grounds, part: said(part, isFromPage), amount: given, preparation: said(preparation, isFromPage), optional };
   });
   // A guess can only be measured against amounts that somebody really gave.
