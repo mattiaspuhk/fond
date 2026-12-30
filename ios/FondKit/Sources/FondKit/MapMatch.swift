@@ -77,7 +77,7 @@ struct Wanted: Hashable {
         guard !named.isEmpty else { return nil }
         var there: [(spot: Spot, fit: NameFit)]
         if let around = try await neighbourhood(middle) {
-            there = named.filter { $0.spot.location.distance(from: around.location) <= max(around.radius, 1000) }
+            there = named.filter { $0.spot.location.distance(from: around.location) <= Self.reach(around) }
         } else {
             there = named.filter { isInTown($0.spot, $0.fit) }
             if there.isEmpty, city != nil, let middle = try await middle(town) {
@@ -91,6 +91,10 @@ struct Wanted: Hashable {
     }
 
     private var town: String { Self.joined(city, country) }
+
+    /// How far from its middle a neighbourhood goes. For a street Apple says 70 meters. For a borough it's a circle around all of it,
+    /// which can hold half the city.
+    private static func reach(_ neighbourhood: Spot) -> CLLocationDistance { min(max(neighbourhood.radius, 1000), 3000) }
 
     /// nil when Apple doesn't know it. It then gives something else, such as the city, a street that sounds like it, or the same name far away.
     @MainActor private func neighbourhood(_ middle: (String) async throws -> Spot?) async throws -> Spot? {

@@ -80,7 +80,8 @@ private func spot(_ id: String, _ name: String, city: String? = nil, within: [St
         #expect(try await find(lume, other, dock: dock(at: 1.081)) == "2") // tells the branches apart
         #expect(try await find(lume, dock: dock(at: 1.08)) == nil) // it's elsewhere
         #expect(try await find(dock: dock(at: 1.08), first: [lume]) == nil)
-        #expect(try await find(lume, dock: dock(at: 1.08, radius: 4000)) == "1") // a big one
+        #expect(try await find(lume, dock: dock(at: 1.07, radius: 2500)) == "1") // a big one
+        #expect(try await find(lume, dock: dock(at: 1.08, radius: 9000)) == nil) // half the city
         // When Apple doesn't know it, it's as if nobody had said it.
         for unknown in [nil, city, dock(at: 1.08, "Dockstreet"), dock(at: 9)] {
             #expect(try await find(lume, dock: unknown) == "1")

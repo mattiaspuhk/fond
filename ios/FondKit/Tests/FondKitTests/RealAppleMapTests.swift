@@ -4,8 +4,8 @@ import Testing
 @testable import FondKit
 
 /// The matching rule against the real Apple Maps, with real, well-known places. Off by default: it needs a connection,
-/// and Apple allows about 50 searches a minute, so there are six sets to run a minute apart. The rule was made with the first
-/// five. The fourth has the places of the demo saves, the last two are about neighbourhoods.
+/// and Apple allows about 50 searches a minute, so there are six sets to run a minute apart. The rule was made with all
+/// of them. The fourth has the places of the demo saves, the last two are about neighbourhoods.
 /// FOND_REAL_MAP=1 swift test --filter RealAppleMap, then the same with 2 to 6
 @MainActor @Suite(.enabled(if: ProcessInfo.processInfo.environment["FOND_REAL_MAP"] != nil)) struct RealAppleMapTests {
     private struct Case { let name: String, city: String?, country: String?, category: FondKit.Category, area: String?, expected: String?, called: String?, at: CLLocation? }
@@ -94,7 +94,7 @@ import Testing
     ]
 
     private static let there6: [Case] = [
-        food("Hoppers", "London", "UK", "GB", area: "Soho", at: (51.5131, -0.1312)), food("Pizza Pilgrims", "London", "UK", "GB", area: "Kingly Court", at: (51.5128, -0.1387)),
+        food("Hoppers", "London", "UK", "GB", area: "Soho", called: "Hoppers Soho", at: (51.5131, -0.1312)), food("Pizza Pilgrims", "London", "UK", "GB", area: "Kingly Court", at: (51.5128, -0.1387)),
         food("Rose Bakery", "Paris", "France", "FR", area: "Rue des Martyrs", at: (48.8792, 2.3402)), food("Du Pain et des Idées", "Paris", "France", "FR", area: "Canal Saint-Martin", at: (48.8713, 2.3628)),
         food("Prince Street Pizza", "New York", "USA", "US", area: "Nolita", at: (40.7231, -73.9945)), food("Russ & Daughters", "New York", "USA", "US", area: "Lower East Side", at: (40.7226, -73.9883)),
         food("Foodhallen", "Amsterdam", "Netherlands", "NL", area: "Oud-West", at: (52.3673, 4.8683)), food("Bar Cañete", "Barcelona", "Spain", "ES", area: "El Raval", at: (41.3793, 2.1734)),
@@ -133,8 +133,7 @@ import Testing
             print(isRight ? "ok    " : match == nil ? "missed" : "WRONG ", wanted.searchWords, "->", match.map { "\($0.name), \($0.within)" } ?? "none", "| first of \(spots.count):", spots.first.map { "\($0.name), \($0.city ?? "-")" } ?? "-", searches > 1 ? "| asked again" : "")
         }
         print("\(there.count) real, \(notThere.count) not: \(right) right, \(missed) missed, \(wrong) wrong. Taking the first result: at least \(firstWrong) wrong")
-        // Apple doesn't know the Prater, so nothing speaks against the only Café Central in Vienna.
-        #expect(wrong <= (ProcessInfo.processInfo.environment["FOND_REAL_MAP"] == "5" ? 1 : 0))
+        #expect(wrong == 0)
     }
 
     private func place(_ item: Case) throws -> Place {
