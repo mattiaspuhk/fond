@@ -31,7 +31,7 @@ Hashtags and handles are part of the caption. A caption that names somewhere to 
 
 confidence: low when the caption alone doesn't show what the post is about, for example "This place 😍". Don't guess from mood words or emoji. Being torn between food_place and travel_spot isn't low.
 
-title: the place, dish or product, not the caption's hook. 60 characters at most, using only what the caption says. Spell names as the caption does. If it has no name, describe it in a few plain words. null when there is nothing to describe.
+title: the place, dish or product, not the caption's hook. 60 characters at most, using only what the caption says. Spell names as the caption does. If it gives no name, describe it in a few plain words, such as "Striped lighthouse near Porto". Never name what you only recognise from the description. null when there is nothing to describe.
 summary: one plain line in English, 120 characters at most, using only what the caption says. null when there is nothing to sum up.
 ${TAGS}`;
 
