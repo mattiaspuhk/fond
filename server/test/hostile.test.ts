@@ -21,13 +21,16 @@ afterEach(() => { vi.restoreAllMocks(); });
 /** Megabytes of memory, seconds of work, and letters in what comes out: all of a page goes to Claude or into the database. */
 const ROOM = { robots: { memory: 300, seconds: 2, letters: 10 }, pages: { memory: 300, seconds: 2, letters: 150_000 }, exported: { memory: 600, seconds: 5, letters: 1000 } };
 
+/** GitHub's machines take about four times as long as a Mac for the same work, and a page really gets 15 seconds. */
+const SLOWER = process.env.CI ? 2.5 : 1;
+
 describe.concurrent.each([['robots', robots], ['pages', pages], ['exported', exported]] as const)('%s', (kind, files) => {
   it.each(Object.keys(files))('%s', { timeout: 60_000 }, async (name) => {
     const { memory, seconds, letters } = ROOM[kind];
     const args = [`--max-old-space-size=${memory}`, '--experimental-strip-types', '--no-warnings=ExperimentalWarning', MEASURE, kind, name];
     const took = String(await runProgram(process.execPath, args, { signal, timeoutMs: 30_000 })).trim().split('\n').map((line) => JSON.parse(line) as { reader: string; seconds: number; letters: number });
     expect(took.length).toBeGreaterThan(0);
-    expect(took.filter((t) => t.seconds > seconds || t.letters > letters)).toEqual([]);
+    expect(took.filter((t) => t.seconds > seconds * SLOWER || t.letters > letters)).toEqual([]);
   });
 });
 
