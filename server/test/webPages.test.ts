@@ -107,6 +107,14 @@ describe('a page somebody saved', () => {
     expect(await overview(t.asDb, me)).toMatchObject({ cities: [{ count: 1 }] });
   });
 
+  it.each([
+    ['a branch gets the name of the site in front', 'Soho', 'Fake Kitchen Soho', 'Fake Kitchen Soho'], ['anything else in front of it does not count', 'Soho', 'Dinner in Soho', 'Soho'],
+    ['a whole title is cut', 'Bao Example | Restaurants in Soho', 'Bao Example', 'Bao Example'],
+  ])('about a restaurant: %s', async (_what, name, title, want) => {
+    web[URL_] = html({ title, body: data({ ...bao, name }) });
+    expect((await save(URL_, fakeClaude({ ...foodPlace, title }))).first.places).toMatchObject([{ name: want }]);
+  });
+
   it('with the site\'s own shop in its data stays what it is', async () => {
     web[URL_] = html({ title: 'How to mend a chair', body: data({ ...bao, '@type': 'LocalBusiness', name: 'FAKE Tools Ltd' }) });
     expect((await save(URL_, fakeClaude({ ...other, category: 'home_tech' }))).first).toMatchObject({ category: 'home_tech', places: [] });

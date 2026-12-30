@@ -108,7 +108,7 @@ export function placesIn(html: string): PagePlace[] {
   for (const node of dataIn(html).flat()) {
     const types = typesOf(node);
     if (!types.some((t) => FOOD.has(t) || TRAVEL.has(t) || ANY.has(t))) continue;
-    const name = lines(node.name)[0];
+    const name = lines(node.name)[0]?.split(' | ')[0]; // some put the page's whole title there
     const address = addressOf(node.address);
     if (!name || !address || found.has(name.toLowerCase())) continue;
     found.set(name.toLowerCase(), { name, kind: types.some((t) => FOOD.has(t)) ? 'food_place' : types.some((t) => TRAVEL.has(t)) ? 'travel_spot' : null, ...address, image: imageOf(node) });

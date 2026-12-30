@@ -10,7 +10,7 @@ import { headOf, pictureAt, placesIn, type PageHead, type PagePlace } from '../w
 import { recipesIn } from '../web/recipeData.ts';
 import { categorise } from './categorise.ts';
 import { NoUsableAnswer, type AskClaude } from './claude.ts';
-import { names, type Source } from './evidence.ts';
+import { names, normalise, type Source } from './evidence.ts';
 import { extractPlaces, type FoundPlace, type Sourced } from './places.ts';
 import { shorten, type Material } from './post.ts';
 import type { PostData } from './postExtractor.ts';
@@ -74,7 +74,7 @@ export async function readWebPage(url: string, job: ExtractionJob, ask: AskClaud
   const about = places.filter((p) => isAbout(p, filed.category, filed.sure, caption));
   if (about.length) {
     const category = HAS_PLACES.includes(filed.category) ? filed.category : (about.find((p) => p.kind)?.kind ?? 'travel_spot');
-    return done({ ...own, category, data: dataWith({ titleFrom, places: about.map(asFound) }) });
+    return done({ ...own, category, data: dataWith({ titleFrom, places: about.map((p) => asFound({ ...p, name: fullName(p.name, own.title ?? '', page.url) })) }) });
   }
 
   const [category, maybe] = filed.sure ? [filed.category, null] : ['other' as const, filed.category];
@@ -112,6 +112,13 @@ async function read(address: string, fetchPage: FetchPage, signal: AbortSignal):
 
 /** "example.com", also for www.example.com. */
 export const siteOf = (url: string): string => new URL(url).hostname.replace(/^www\./, '');
+
+/** A restaurant with several branches may call one just "Covent Garden". The site's own name in front of it, as in the title, makes it whole. */
+function fullName(name: string, title: string, url: string): string {
+  const plain = (text: string) => normalise(text).replace(/[^\p{L}\p{N}]/gu, '');
+  const front = title.toLowerCase().endsWith(` ${name.toLowerCase()}`) ? plain(title.slice(0, -name.length)) : '';
+  return front.length > 1 && plain(siteOf(url)).startsWith(front) ? title : name;
+}
 
 /** Many sites put their own shop or hotel in the data of every page, also one about something else. */
 function isAbout({ kind, name }: PagePlace, category: Category, sure: boolean, words: string): boolean {
