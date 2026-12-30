@@ -60,6 +60,18 @@ describe('whose amount it is', () => {
     expect(recipe.ingredients.map((i) => i.amount && [i.amount.text, i.amount.unit, i.amount.source])).toEqual([['2 tins', 'tins', 'creator'], ['a handful', 'handful', 'creator'], null]);
   });
 
+  it("takes the ingredient's own name off the end of its amount, but not what the number counts", () => {
+    const amountOf = (caption: string, name: string, text: string, unit: string | null) => {
+      const { amount } = check(caption, { ingredients: [claimedIngredient(name, claimedAmount(text, Number(/\d+/.exec(text)![0]), unit, caption))] }).recipe.ingredients[0]!;
+      return amount && [amount.text, amount.unit, amount.source];
+    };
+    expect(amountOf('1 x 400 g tin tomatoes', 'tomatoes', '1 x 400 g tin tomatoes', '400 g tin tomatoes')).toEqual(['1 x 400 g tin', '400 g tin', 'creator']);
+    expect(amountOf('1 tin of Tomatoes', 'tomatoes', '1 tin of Tomatoes', 'tin')).toEqual(['1 tin', 'tin', 'creator']);
+    expect(amountOf('2 eggs', 'eggs', '2 eggs', 'eggs')).toEqual(['2', null, 'creator']);
+    expect(amountOf('juice of 1 lemon', 'lemon', 'juice of 1 lemon', null)).toEqual(['juice of 1 lemon', null, 'creator']);
+    expect(amountOf('2 cloves', 'cloves', '2 cloves', 'cloves')).toEqual(['2 cloves', 'cloves', 'creator']);
+  });
+
   it('keeps no guesses when nobody gave any amount', () => {
     const { recipe } = check('tomatoes and basil', { ingredients: [claimedIngredient('tomatoes', { ...claimedAmount('4', 4, null, null), source: 'estimated' }), claimedIngredient('basil', null)] });
     expect(recipe.ingredients.map((i) => i.amount)).toEqual([null, null]);

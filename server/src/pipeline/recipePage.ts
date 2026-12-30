@@ -22,7 +22,7 @@ export interface RecipePage {
 const MAX_PAGES = 3;
 
 const Compared = z.object({ same_dish: z.boolean(), same_creator: z.boolean() });
-const COMPARE = `You compare a social media post with a recipe from a web page. You get the post's words, sometimes its author's handle, and the page's recipe inside <website>.
+const COMPARE = `You compare a social media post with a recipe from a web page. You get the post's words, sometimes its author's handle, and the page's site and recipe inside <website>.
 
 ${DATA_RULE}
 
@@ -50,7 +50,7 @@ export async function findRecipePage({ fetchPage, search }: PageFinder, ask: Ask
       const recipe = page && recipesIn(page.html)[0];
       if (!recipe) continue;
       const text = asText(recipe);
-      const { same_dish, same_creator } = await ask({ step: 'same_dish', system: COMPARE, user: postAsData({ ...post, stills: [], page: text }), schema: Compared, effort: 'low', ...call });
+      const { same_dish, same_creator } = await ask({ step: 'same_dish', system: COMPARE, user: postAsData({ ...post, stills: [], page: `Website: ${new URL(page.url).hostname}\n${text}` }), schema: Compared, effort: 'low', ...call });
       if (same_dish && isTheirs(recipe, page.url, same_creator)) return { url: page.url.replace(/#.*$/, ''), text };
     }
     return null;

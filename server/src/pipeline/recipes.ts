@@ -17,6 +17,15 @@ const MAX_QUOTE = 100;
 /** "To serve" says what it's for, and "to taste" how much. */
 const NOT_HOW_MUCH = /^(?:to|for)\s(?!taste)/i;
 
+/** "400 g tin" for "400 g tin of tomatoes". The number in "juice of 1 lemon" counts lemons, so there the name stays. */
+function withoutName(amount: string, name: string): string {
+  const all = amount.trim();
+  const [rest, end] = [all.slice(0, -name.trim().length), all.slice(-name.trim().length)];
+  const isName = end.toLowerCase() === name.trim().toLowerCase() && /\s$/.test(rest) && (!/\d\s+$/.test(rest) || /^[\d\s.,/-]+$/.test(rest));
+  // "2 cloves" of the spice: what's counted is also a unit.
+  return (isName && unitIn(all)?.toLowerCase() !== end.toLowerCase() ? rest.trim() : all).replace(/\s+of$/i, '');
+}
+
 const Claimed = z.enum(['creator', 'website', 'estimated']);
 const ClaimedRecipe = z.object({
   servings: z.object({ value: z.number(), value_max: z.number().nullable(), makes: z.string().nullable(), source: Claimed, evidence: z.string().nullable() }).nullable(),
@@ -138,10 +147,13 @@ export function checkRecipe({ words, page = '' }: Pick<Material, 'words' | 'page
 
   const ingredients = listed.map(({ name, source, part, amount, preparation, optional }): Ingredient => {
     let given: Ingredient['amount'] = null;
-    const text = amount?.text.trim().replace(/\s+of$/i, '') ?? '';
+    const text = withoutName(amount?.text ?? '', name);
     if (amount && text && text.length <= MAX_AMOUNT && someGiven && !NOT_HOW_MUCH.test(text)) {
       const { quantity, quantity_max } = amount;
-      const unit = amount.unit?.trim() || (quantity === null ? null : unitIn(text));
+      const claimedUnit = withoutName(amount.unit ?? '', name);
+      // "2 eggs" counts eggs, so its unit is null.
+      const isCounted = claimedUnit.toLowerCase() === name.trim().toLowerCase();
+      const unit = (!isCounted && claimedUnit) || (quantity === null ? null : unitIn(text));
       const quote = short(amount.evidence);
       const grounds = check('amount', amount.source, (words) => backsAmount(words, quote, { text, quantity, quantity_max, unit }, name, all));
       given = { text, quantity, quantity_max, unit, ...grounds, evidence: grounds.from && quote!.trim() };
