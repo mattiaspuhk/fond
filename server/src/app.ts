@@ -1,9 +1,11 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
+import type { Db } from './db/client.ts';
 import type { EventStore } from './db/store.ts';
 import { appApiRoutes, type AppApiDeps } from './http/appApi.ts';
 import { appLinkRoutes } from './http/appLinks.ts';
+import { mcpRoutes } from './http/mcp.ts';
 import { metaWebhookRoutes, type WebhookSecret } from './http/metaWebhook.ts';
 import { pageRoutes } from './http/pages.ts';
 import { shareCaptureRoutes } from './http/shareCapture.ts';
@@ -20,6 +22,8 @@ export interface AppDeps {
   shareCaptureToken: string;
   gitCommit: string;
   contactEmail?: string | undefined;
+  /** Lets people's own agents read their saves at /mcp. */
+  agents?: { db: Db } | undefined;
   /** The iPhone app's API and links. Left out until there is an app to sign in with. */
   iphoneApp?: (AppApiDeps & { teamId: string; bundleId: string }) | undefined;
 }
@@ -55,6 +59,7 @@ export function createApp(deps: AppDeps) {
   app.route('/', pageRoutes(deps.contactEmail));
   app.route('/', shareCaptureRoutes({ store: deps.store, token: deps.shareCaptureToken }));
 
+  if (deps.agents) app.route('/', mcpRoutes(deps.agents));
   if (deps.iphoneApp) {
     app.route('/', appApiRoutes(deps.iphoneApp));
     app.route('/', appLinkRoutes(deps.iphoneApp));

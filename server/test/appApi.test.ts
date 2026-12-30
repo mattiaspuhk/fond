@@ -77,7 +77,7 @@ describe('signing in', () => {
 });
 
 describe('without a session', () => {
-  it.each([['GET', '/v1/me'], ['GET', '/v1/saves'], ['DELETE', '/v1/session'], ['POST', '/v1/search'], ['GET', '/v1/overview'], ['PATCH', '/v1/saves/x'], ['DELETE', '/v1/saves/x'], ['POST', '/v1/link/preview'], ['POST', '/v1/link/claim'], ['GET', '/v1/anything']])('%s %s is refused', async (method, path) => {
+  it.each([['GET', '/v1/me'], ['GET', '/v1/saves'], ['DELETE', '/v1/session'], ['POST', '/v1/search'], ['GET', '/v1/overview'], ['PATCH', '/v1/saves/x'], ['DELETE', '/v1/saves/x'], ['GET', '/v1/agent-tokens'], ['POST', '/v1/agent-tokens'], ['DELETE', '/v1/agent-tokens/x'], ['POST', '/v1/link/preview'], ['POST', '/v1/link/claim'], ['GET', '/v1/anything']])('%s %s is refused', async (method, path) => {
     for (const token of [undefined, 'FAKE_WRONG']) expect(await call(method, path, { token, ...(method === 'POST' && { body: { code: 'x' } }) })).toMatchObject({ status: 401, body: { error: 'signed_out' } });
   });
 
@@ -429,6 +429,43 @@ describe('changing a save', () => {
 
   it.each([{}, { category: 'nonsense' }, { note: 'x'.repeat(2001) }, { done: 'yes' }, { user_id: 'x' }, { place: { name: 'Bao' } }, { place: { found_name: 'x', apple_place_id: 'IFAKE1' } }])('refuses %j', async (body) => {
     expect(await change(body)).toMatchObject({ status: 400, body: { error: 'bad_request' } });
+  });
+});
+
+describe('tokens for agents', () => {
+  let token: string;
+  beforeEach(async () => { token = await signIn('FAKE_ANN'); });
+  const make = (name: unknown) => call('POST', '/v1/agent-tokens', { token, body: { name } });
+  const list = async (as = token) => (await call('GET', '/v1/agent-tokens', { token: as })).body.tokens;
+
+  it('shows a new one once, and after that only its name', async () => {
+    const { status, body } = await make(' Claude Code ');
+    expect([status, body]).toEqual([200, { token: expect.stringMatching(/^fond_pat_/), saved: { id: expect.any(String), name: 'Claude Code', created_at: expect.any(String) } }]);
+    await make('Second');
+    expect(await list()).toEqual([expect.objectContaining({ name: 'Second' }), body.saved]);
+    await t.app.request('/mcp', { method: 'POST', headers: { authorization: `Bearer ${body.token}` } });
+    expect((await list())[1].last_used_at).toEqual(expect.any(String));
+  });
+
+  it('a revoked one is gone, and stops working', async () => {
+    const { body } = await make('Claude Code');
+    const mcp = async () => (await t.app.request('/mcp', { method: 'POST', headers: { authorization: `Bearer ${body.token}` } })).status;
+    expect(await mcp()).not.toBe(401);
+    for (let i = 0; i < 2; i++) expect((await call('DELETE', `/v1/agent-tokens/${body.saved.id}`, { token })).status).toBe(204);
+    expect([await mcp(), await list()]).toEqual([401, []]);
+  });
+
+  it("are their own: nobody else sees or revokes them, and they don't open the app's API", async () => {
+    const { body } = await make('Claude Code');
+    const bob = await signIn('FAKE_BOB');
+    expect(await list(bob)).toEqual([]);
+    for (const id of [body.saved.id, newId()]) expect(await call('DELETE', `/v1/agent-tokens/${id}`, { token: bob })).toMatchObject({ status: 404, body: { error: 'not_found' } });
+    expect(await list()).toHaveLength(1);
+    expect((await call('GET', '/v1/me', { token: body.token })).status).toBe(401);
+  });
+
+  it.each(['', '  ', 'x'.repeat(101), 'a\u0000', undefined])('refuses the name %j', async (name) => {
+    expect(await make(name)).toMatchObject({ status: 400, body: { error: 'bad_request' } });
   });
 });
 

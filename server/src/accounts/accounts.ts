@@ -5,7 +5,7 @@
  */
 import { and, count, eq, gt, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { linkCodes, saves, sessions, users } from '../db/schema.ts';
+import { apiTokens, linkCodes, saves, sessions, users } from '../db/schema.ts';
 import { newId } from '../lib/ids.ts';
 import { hashToken, newToken } from '../lib/tokens.ts';
 
@@ -79,6 +79,7 @@ export async function claimLink(db: Db, myId: string, code: string): Promise<Use
     if (await countSaves(tx, me.id)) throw new Error('Both accounts have saves, and joining those is not built');
 
     await tx.update(sessions).set({ userId: theirs.id }).where(eq(sessions.userId, me.id));
+    await tx.update(apiTokens).set({ userId: theirs.id }).where(eq(apiTokens.userId, me.id));
     await tx.delete(users).where(eq(users.id, me.id));
     const [linked] = await tx.update(users).set({ appleSub: me.appleSub, appleRefreshToken: me.appleRefreshToken }).where(eq(users.id, theirs.id)).returning();
     return linked!;

@@ -31,6 +31,7 @@ export async function testApp(options: { enqueueWebhook?: (id: string) => Promis
     metaVerifyToken: TEST_VERIFY,
     shareCaptureToken: TEST_SHARE_TOKEN,
     gitCommit: 'testsha',
+    agents: { db: db as unknown as Db },
     iphoneApp: options.checkSignIn && { db: db as unknown as Db, checkSignIn: options.checkSignIn, encryptionKey: TEST_KEY, teamId: 'FAKETEAM01', bundleId: 'example.fake.fond' },
   });
   return { app, client, db, close: () => client.close() };
