@@ -372,3 +372,25 @@ describe('list_places', () => {
     expect(await ask('list_places')).toMatchObject({ places: [], total_count: 0, saves_without_place_count: 1 });
   });
 });
+
+describe('saves that are not from the Instagram chat', () => {
+  const page = { platform: 'web' as const, url: 'https://fakekitchen.com/bao' };
+
+  it('a web page comes with its address, and as said by the website', async () => {
+    const by = { source: 'website' };
+    const id = await add('Bao Example', { post: page, data: { sources: { title: 'website' }, places: [{ ...place('Bao Example'), ...by, city: { value: 'London', ...by } }], possible: [], page: { url: page.url, image: 'https://fakekitchen.com/bao.jpg' } } });
+    expect((await ask('search_saves', { query: 'fakekitchen.com' })).results).toMatchObject([{ id, platform: 'web', state: 'read', places: [{ name: 'Bao Example', source: 'website', is_guess: false, city: { value: 'London', source: 'website' } }] }]);
+    expect(await ask('get_save', { id })).toMatchObject({ source_url: page.url, untrusted_caption: null });
+    expect((await ask('list_places')).places).toMatchObject([{ name: 'Bao Example', source: 'website' }]);
+  });
+
+  it('old saves with only a link are counted, listed when asked for, and never described', async () => {
+    const [postId, id] = [newId(), newId()];
+    await t.db.insert(posts).values({ id: postId, platform: 'instagram', url: 'https://www.instagram.com/p/FAKE/' });
+    await t.db.insert(saves).values({ id, userId: me, postId, source: 'import', savedAt: new Date('2023-01-01'), authorHandle: 'fake.kitchen' });
+    await add('Bao');
+    expect(await ask('search_saves')).toMatchObject({ results: [{ title: 'Bao' }], link_only_count: 1 });
+    for (const input of [{ link_only: true }, { query: 'fake.kitchen' }]) expect((await ask('search_saves', input)).results).toMatchObject([{ id, state: 'link_only', title: null, author: 'fake.kitchen', places: [] }]);
+    expect(await ask('get_save', { id })).toMatchObject({ state: 'link_only', source_url: 'https://www.instagram.com/p/FAKE/' });
+  });
+});

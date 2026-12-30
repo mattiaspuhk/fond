@@ -76,6 +76,7 @@ describe('identifyLink', () => {
     for (const url of [
       'http://example.com/recipes/pancakes?size=4&page=2',
       'https://example.com/recipes/pancakes/?page=2&size=4&utm_source=x&fbclid=y#comments',
+      'https://www.example.com/recipes/pancakes?page=2&size=4&srsltid=z&mc_cid=1',
     ]) expect(key(url), url).toBe(want);
     expect(key('https://example.com/recipes/pancakes?page=3&size=4')).not.toBe(want);
   });

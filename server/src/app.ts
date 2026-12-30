@@ -4,7 +4,7 @@ import { HTTPException } from 'hono/http-exception';
 import type { AppleOnTheWeb } from './accounts/apple.ts';
 import type { Db } from './db/client.ts';
 import type { EventStore } from './db/store.ts';
-import { appApiRoutes, type AppApiDeps } from './http/appApi.ts';
+import { appApiRoutes, IMPORTS_PATH, type AppApiDeps } from './http/appApi.ts';
 import { appLinkRoutes } from './http/appLinks.ts';
 import { dataDeletionRoutes } from './http/dataDeletion.ts';
 import { localPrototypeRoutes, type LocalPrototypeDeps } from './http/localPrototype.ts';
@@ -62,7 +62,9 @@ export function createApp(deps: AppDeps) {
     return c.text('Internal Server Error', 500);
   });
 
-  app.use('*', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.text('Payload too large', 413) }));
+  const small = bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.text('Payload too large', 413) });
+  // An import has a limit of its own, which comes after signing in.
+  app.use('*', (c, next) => (c.req.path === IMPORTS_PATH ? next() : small(c, next)));
 
   app.openapi(healthRoute, async (c) => {
     let timer: NodeJS.Timeout | undefined;

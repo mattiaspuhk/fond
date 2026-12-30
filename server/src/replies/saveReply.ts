@@ -93,9 +93,9 @@ function sharedCity(places: Place[]): Detail | null {
 
 /** "Bao, Soho, probably London". When the place itself is a guess, so is everything after it. */
 function describe(place: Place, withCity = true): string {
-  const area = place.area_hint?.source === 'creator' ? plain(place.area_hint.value) : null; // a guessed area adds nothing
+  const area = place.area_hint && place.area_hint.source !== 'estimated' ? plain(place.area_hint.value) : null; // a guessed area adds nothing
   const town = withCity ? (place.city ?? place.country) : null;
-  const guessedTown = place.source === 'creator' && town?.source === 'estimated';
+  const guessedTown = place.source !== 'estimated' && town?.source === 'estimated';
   const parts = [plain(place.name), area, town && plain(town.value) !== area ? `${guessedTown ? GUESS : ''}${plain(town.value)}` : null];
   return `${place.source === 'estimated' ? GUESS : ''}${parts.filter(Boolean).join(', ')}`;
 }

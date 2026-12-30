@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { CATEGORIES, type Category } from '../lib/categories.ts';
 import type { AskClaude, Question } from './claude.ts';
-import { DATA_RULE, postAsData, shorten, VIDEO_DATA_RULE, type Material } from './post.ts';
+import { DATA_RULE, postAsData, shorten, VIDEO_DATA_RULE, WEB_NOTE, type Material } from './post.ts';
 
 const Categorised = z.object({
   category: z.enum(CATEGORIES),
@@ -63,7 +63,7 @@ export interface Categorisation {
 }
 
 export async function categorise(ask: AskClaude, post: Material, call: Pick<Question<unknown>, 'signal' | 'mayPay' | 'recordUsage'>): Promise<Categorisation> {
-  const system = post.stills.length ? FROM_VIDEO : FROM_CAPTION;
+  const system = (post.stills.length ? FROM_VIDEO : FROM_CAPTION) + (post.platform === 'web' ? WEB_NOTE : '');
   const found = await ask({ step: 'categorise', system, user: postAsData(post, STILLS), schema: Categorised, effort: 'low', ...call });
   return {
     category: found.category,

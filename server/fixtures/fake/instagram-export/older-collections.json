@@ -1,0 +1,26 @@
+{
+  "saved_saved_collections": [
+    {
+      "title": "Collection",
+      "string_map_data": {
+        "Name": {
+          "value": "FAKE dinners"
+        },
+        "Creation Time": {
+          "timestamp": 1690000000
+        }
+      }
+    },
+    {
+      "string_map_data": {
+        "Name": {
+          "href": "https://www.instagram.com/reel/FAKEold01/",
+          "value": "fake.kitchen"
+        },
+        "Added Time": {
+          "timestamp": 1690000000
+        }
+      }
+    }
+  ]
+}

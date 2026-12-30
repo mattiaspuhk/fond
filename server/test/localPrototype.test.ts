@@ -49,7 +49,7 @@ describe('signing in on this Mac', () => {
     const db = t.db as unknown as Db;
     return createApp({
       store: drizzleStore(db), metaAppSecret: 'x', metaVerifyToken: 'x', shareCaptureToken: 'x', gitCommit: 'x', agents: { db },
-      iphoneApp: { db, checkSignIn: async () => { throw new SignInRefused('No'); }, disconnectApple: async () => {}, encryptionKey: TEST_KEY, teamId: 'local', bundleId: 'local' },
+      iphoneApp: { db, queue: { extractPost: async () => {}, runImport: async () => {} }, checkSignIn: async () => { throw new SignInRefused('No'); }, disconnectApple: async () => {}, encryptionKey: TEST_KEY, teamId: 'local', bundleId: 'local' },
       localPrototype: { db, yourSender },
     });
   };

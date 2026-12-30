@@ -1,11 +1,12 @@
 /**
  * App accounts: who is signed in, and how someone's Instagram and Apple account become one Fond user.
- * Saves come in under an Instagram sender. Signing in with Apple makes a second, empty user, until a link code
+ * Instagram saves come in under a sender. Signing in with Apple makes a second user, until a link code
  * sent to that Instagram chat shows that both are the same person.
  */
 import { and, count, eq, gt, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { agentConnections, apiTokens, linkCodes, saves, sessions, users } from '../db/schema.ts';
+import { moveSave } from '../db/saves.ts';
+import { agentConnections, apiTokens, imports, linkCodes, saves, sessions, users } from '../db/schema.ts';
 import { newId } from '../lib/ids.ts';
 import type { MapsApp } from '../lib/mapsLink.ts';
 import { hashToken, newToken } from '../lib/tokens.ts';
@@ -82,9 +83,9 @@ export async function previewLink(db: Db, me: User, code: string): Promise<User 
 }
 
 /**
- * Makes the signed-in Apple account and the code's Instagram account one user. The Instagram one stays, because
- * it holds the saves, and nothing can be saved to an account before this. A code works for one account only,
- * but that account may send it again, in case the answer got lost.
+ * Makes the signed-in Apple account and the code's Instagram account one user. The Instagram one stays, and gets what
+ * was saved in the app before this: web pages and old saves. What both have saved becomes one save. A code works for one
+ * account only, but that account may send it again, in case the answer got lost.
  */
 export async function claimLink(db: Db, myId: string, code: string): Promise<User | LinkRefusal> {
   return db.transaction(async (transaction) => {
@@ -98,8 +99,9 @@ export async function claimLink(db: Db, myId: string, code: string): Promise<Use
     const theirs = (await lock(found.id))!;
     const refused = refusal(me, theirs); // again, because someone else may have been linking it
     if (refused) return refused;
-    if (await countSaves(tx, me.id)) throw new Error('Both accounts have saves, and joining those is not built');
 
+    for (const save of await tx.select().from(saves).where(eq(saves.userId, me.id))) await moveSave(tx, save, { userId: theirs.id, postId: save.postId });
+    await tx.update(imports).set({ userId: theirs.id }).where(eq(imports.userId, me.id));
     await tx.update(sessions).set({ userId: theirs.id }).where(eq(sessions.userId, me.id));
     await tx.update(apiTokens).set({ userId: theirs.id }).where(eq(apiTokens.userId, me.id));
     await tx.update(agentConnections).set({ userId: theirs.id }).where(eq(agentConnections.userId, me.id));

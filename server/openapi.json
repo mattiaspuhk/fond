@@ -85,9 +85,15 @@
               "signed_out",
               "sign_in_refused",
               "not_found",
+              "too_big",
               "link_expired",
               "already_linked",
-              "instagram_taken"
+              "instagram_taken",
+              "not_a_link",
+              "from_instagram",
+              "from_tiktok",
+              "unknown_file",
+              "collections_file"
             ]
           }
         },
@@ -141,6 +147,9 @@
           "next": {
             "type": "string",
             "format": "uuid"
+          },
+          "link_count": {
+            "type": "integer"
           }
         },
         "required": [
@@ -178,7 +187,8 @@
             "enum": [
               "reading",
               "read",
-              "unreadable"
+              "unreadable",
+              "link_only"
             ]
           },
           "paused_until": {
@@ -187,6 +197,12 @@
           },
           "url": {
             "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "website": {
+            "$ref": "#/components/schemas/Website"
           },
           "note": {
             "type": "string"
@@ -367,6 +383,88 @@
           "name",
           "source",
           "optional"
+        ]
+      },
+      "Website": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "site"
+        ]
+      },
+      "SavedLink": {
+        "type": "object",
+        "properties": {
+          "save": {
+            "$ref": "#/components/schemas/Save"
+          },
+          "is_new": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "save",
+          "is_new"
+        ]
+      },
+      "NewLink": {
+        "type": "object",
+        "properties": {
+          "link": {
+            "type": "string",
+            "maxLength": 5000
+          }
+        },
+        "required": [
+          "link"
+        ]
+      },
+      "Import": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "saving",
+              "done",
+              "failed"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "done": {
+            "type": "integer"
+          },
+          "added": {
+            "type": "integer"
+          },
+          "known": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "total",
+          "done",
+          "added",
+          "known",
+          "skipped"
         ]
       },
       "Search": {
@@ -918,11 +1016,22 @@
             "required": false,
             "name": "after",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "links"
+              ]
+            },
+            "required": false,
+            "name": "only",
+            "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "Newest first. Pass next as after to get the page below",
+            "description": "Newest first. Pass next as after to get the page below. Those that are only a link come with only=links",
             "content": {
               "application/json": {
                 "schema": {
@@ -952,11 +1061,9 @@
             }
           }
         }
-      }
-    },
-    "/v1/search": {
+      },
       "post": {
-        "operationId": "searchSaves",
+        "operationId": "saveLink",
         "security": [
           {
             "session": []
@@ -967,18 +1074,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Search"
+                "$ref": "#/components/schemas/NewLink"
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Those with the words in their name first, then newest first. Pass next as after to get the page below",
+            "description": "Saved. The page is read after this, which the state says",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SavesPage"
+                  "$ref": "#/components/schemas/SavedLink"
                 }
               }
             }
@@ -1002,31 +1109,9 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "/v1/overview": {
-      "get": {
-        "operationId": "getOverview",
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "How many saves each category and city has, without the empty ones",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Overview"
-                }
-              }
-            }
           },
-          "401": {
-            "description": "Signed out",
+          "422": {
+            "description": "Not something to save this way",
             "content": {
               "application/json": {
                 "schema": {
@@ -1039,6 +1124,67 @@
       }
     },
     "/v1/saves/{id}": {
+      "get": {
+        "operationId": "getSave",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One save",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Save"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a request the app makes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not one of theirs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "operationId": "changeSave",
         "security": [
@@ -1147,6 +1293,216 @@
           },
           "404": {
             "description": "Not one of theirs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/imports": {
+      "post": {
+        "operationId": "startImport",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Started. The file is Instagram's saved_posts.json, 20 MB at most, and isn't kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Too big",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a file Fond can read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/imports/{id}": {
+      "get": {
+        "operationId": "getImport",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How far it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a request the app makes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not one of theirs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/search": {
+      "post": {
+        "operationId": "searchSaves",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Search"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Those with the words in their name first, then newest first. Pass next as after to get the page below",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavesPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a request the app makes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/overview": {
+      "get": {
+        "operationId": "getOverview",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many saves each category and city has, without the empty ones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signed out",
             "content": {
               "application/json": {
                 "schema": {

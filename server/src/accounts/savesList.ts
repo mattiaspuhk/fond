@@ -1,11 +1,12 @@
 /** What the app shows of someone's saves, newest first. */
-import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, isNull, not, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { extractions, placeCorrections, posts, saves } from '../db/schema.ts';
 import { effectiveCategory, type Category } from '../lib/categories.ts';
 import type { Source } from '../pipeline/evidence.ts';
 import type { PostData } from '../pipeline/postExtractor.ts';
 import type { Recipe } from '../pipeline/recipes.ts';
+import { siteOf } from '../pipeline/webPage.ts';
 import { corrected, type Correction } from './corrections.ts';
 
 export const PAGE_SIZE = 50;
@@ -41,25 +42,54 @@ export interface ListedSave {
   places: ListedPlace[];
   /** Left out when Fond didn't look for one. Its ingredients are [] when it did, and there is none. */
   recipe?: ListedRecipe | undefined;
-  /** reading: something may still be added. unreadable: nothing could be read, for now. */
-  state: 'reading' | 'read' | 'unreadable';
+  /**
+   * reading: something may still be added. unreadable: nothing could be read, for now. link_only: an old save from
+   * Instagram's export. There is nothing to read, because Fond never opens Instagram's links.
+   */
+  state: 'reading' | 'read' | 'unreadable' | 'link_only';
   /** Only while reading, when it has stopped for today because the day's limit is reached. When it goes on. */
   pausedUntil?: Date | undefined;
-  /** The post on Instagram. Missing after a collection save, which doesn't say. */
+  /** The post on Instagram, or the page. Missing after a collection save, which doesn't say. */
   url?: string | undefined;
+  /** Who made the post, when that's known. */
+  author?: string | undefined;
+  /** Only for a web page: its site, such as "example.com", and the address of its picture. */
+  website?: { site: string; image?: string | undefined } | undefined;
   note?: string | undefined;
   /** "Been there", or "Cooked it". */
   done: boolean;
 }
 
-/** The page after `after`, which is the ID of the last save on the page before. */
-export async function listSaves(db: Db, userId: string, after?: string): Promise<SavesPage> {
-  const rows = await saveRows(db, and(eq(saves.userId, userId), isNull(saves.deletedAt),
+/**
+ * The page after `after`, which is the ID of the last save on the page before. Old saves of which nothing but the link
+ * is known would bury the rest, so they are a list of their own: `only` asks for that one.
+ */
+export async function listSaves(db: Db, userId: string, { after, only }: { after?: string | undefined; only?: 'links' | undefined } = {}): Promise<SavesPage> {
+  const theirs = and(eq(saves.userId, userId), isNull(saves.deletedAt));
+  const rows = await saveRows(db, and(theirs, only === 'links' ? isLoose : not(isLoose),
     after ? sql`(${saves.savedAt}, ${saves.id}) < (select s.saved_at, s.id from ${saves} s where s.id = ${after} and s.user_id = ${userId})` : undefined)).limit(PAGE_SIZE + 1);
-  return pageOf(rows.map(listed));
+  const page = pageOf(rows.map(listed));
+  if (after) return page;
+  return { ...page, link_count: await countLinks(db, userId) };
 }
 
-export interface SavesPage { saves: ListedSave[]; next?: string | undefined }
+/** How many old saves there are of which nothing but the link is known. */
+export async function countLinks(db: Db, userId: string): Promise<number> {
+  const [loose] = await db.select({ n: count() }).from(saves).innerJoin(posts, eq(posts.id, saves.postId))
+    .leftJoin(extractions, and(eq(extractions.postId, posts.id), eq(extractions.isCurrent, true))).where(and(eq(saves.userId, userId), isNull(saves.deletedAt), isLoose));
+  return loose!.n;
+}
+
+/** link_count: how many saves are only a link. Only on the first page. */
+export interface SavesPage { saves: ListedSave[]; next?: string | undefined; link_count?: number | undefined }
+
+const gaveUp = sql<boolean>`exists (select 1 from ${extractions} e where e.post_id = ${posts.id} and e.status = 'failed')`;
+const isReading = sql<boolean>`(${extractions.id} is null and (${posts.caption} is not null or ${posts.mediaUrl} is not null) and not ${gaveUp})`;
+const isLinkOnly = sql<boolean>`(${saves.source} = 'import' and ${extractions.data} is null and not ${isReading})`;
+/** Someone who moves one to a category wants to see it there. */
+const isLoose = sql<boolean>`(${isLinkOnly} and coalesce(${saves.category}, 'other') = 'other')`;
+/** The same, for a save that was read already. */
+export const isLooseLink = (save: ListedSave): boolean => save.state === 'link_only' && save.category === 'other';
 
 /** The first page of these. */
 export const pageOf = (all: ListedSave[]): SavesPage => ({ saves: all.slice(0, PAGE_SIZE), next: nextAfter(all, PAGE_SIZE) });
@@ -68,18 +98,17 @@ export const nextAfter = (all: ListedSave[], size: number): string | undefined =
 
 /** Saves with what was found in their posts, newest first. */
 export function saveRows(db: Db, which: SQL | undefined) {
-  const gaveUp = sql<boolean>`exists (select 1 from ${extractions} e where e.post_id = ${posts.id} and e.status = 'failed')`;
   const { foundName, name, city, applePlaceId, saveId, createdAt } = placeCorrections;
   const corrections = sql<Correction[]>`(select coalesce(json_agg(json_build_object('foundName', ${foundName}, 'name', ${name}, 'city', ${city}, 'applePlaceId', ${applePlaceId}) order by ${createdAt}), '[]') from ${placeCorrections} where ${saveId} = ${saves.id})`;
   const { status, category, title, summary, tags, data } = extractions;
-  return db.select({ save: saves, url: posts.url, waitsUntil: posts.waitsUntil, platform: posts.platform, author: posts.authorHandle, found: { status, category, title, summary, tags, data }, gaveUp, corrections }).from(saves)
+  return db.select({ save: saves, url: posts.url, waitsUntil: posts.waitsUntil, platform: posts.platform, author: sql<string | null>`coalesce(${posts.authorHandle}, ${saves.authorHandle})`, found: { status, category, title, summary, tags, data }, gaveUp, isLinkOnly, corrections }).from(saves)
     .innerJoin(posts, eq(posts.id, saves.postId))
     .leftJoin(extractions, and(eq(extractions.postId, posts.id), eq(extractions.isCurrent, true)))
     .where(which).orderBy(desc(saves.savedAt), desc(saves.id));
 }
 export type SaveRow = Awaited<ReturnType<typeof saveRows>>[number];
 
-export function listed({ save, url, waitsUntil, found, gaveUp, corrections }: SaveRow): ListedSave {
+export function listed({ save, url, waitsUntil, platform, author, found, gaveUp, isLinkOnly, corrections }: SaveRow): ListedSave {
   const data = found?.data as PostData | null | undefined;
   const isReading = found?.status === 'pending' || (!found && !gaveUp);
   return {
@@ -88,7 +117,8 @@ export function listed({ save, url, waitsUntil, found, gaveUp, corrections }: Sa
     places: corrected((data?.places ?? []).map(({ name, source, area_hint, city, country }) => ({ name, source, confirmed: (source === 'estimated' && name === save.confirmedPlace) || undefined, area: detail(area_hint), city: detail(city), country: detail(country) })), corrections),
     recipe: data?.recipe && listedRecipe(data.recipe),
     note: save.note ?? undefined, done: save.doneAt !== null,
-    state: isReading ? 'reading' : data ? 'read' : 'unreadable',
+    author: author ?? undefined, website: platform === 'web' && url ? { site: siteOf(data?.page?.url ?? url), image: data?.page?.image ?? undefined } : undefined,
+    state: isLinkOnly ? 'link_only' : isReading ? 'reading' : data ? 'read' : 'unreadable',
     pausedUntil: isReading && waitsUntil && waitsUntil > new Date() ? waitsUntil : undefined,
   };
 }

@@ -8,7 +8,7 @@ import type { Db } from '../db/client.ts';
 import { saves } from '../db/schema.ts';
 import { CATEGORIES, CATEGORY_LABELS, type Category } from '../lib/categories.ts';
 import { NO_EDGES, normalise } from '../pipeline/evidence.ts';
-import { listed, pageOf, saveRows, type ListedSave, type SaveRow, type SavesPage } from './savesList.ts';
+import { isLooseLink, listed, pageOf, saveRows, type ListedSave, type SaveRow, type SavesPage } from './savesList.ts';
 
 export interface Search {
   /** Every word has to be in the save, at the start of a word: "nood lon" finds noodles in London. */
@@ -18,6 +18,8 @@ export interface Search {
   /** For agents. The app doesn't offer these two. */
   tag?: string | undefined;
   done?: boolean | undefined;
+  /** true: only the old saves of which nothing but the link is known. Otherwise those are found by words only. */
+  links?: boolean | undefined;
   /** The ID of the last save on the page before. */
   after?: string | undefined;
 }
@@ -31,7 +33,7 @@ export interface FoundSave { row: SaveRow; save: ListedSave }
  * Every save this search finds, after the one it goes on from. Saves that carry the words in their name come first,
  * then the rest, each newest first. Those still being read aren't in it.
  */
-export async function findSaves(db: Db, userId: string, { words = '', category, city, tag, done, after }: Search): Promise<FoundSave[]> {
+export async function findSaves(db: Db, userId: string, { words = '', category, city, tag, done, links, after }: Search): Promise<FoundSave[]> {
   const wanted = wordsIn(words);
   if (!wanted.length && words.trim()) return []; // only punctuation or emoji
   const all = (await saveRows(db, eq(saves.userId, userId))).map((row) => {
@@ -44,6 +46,7 @@ export async function findSaves(db: Db, userId: string, { words = '', category, 
   const start = after ? ranked.findIndex((s) => s.save.id === after) + 1 : 0;
   if (after && !start) return [];
   return ranked.slice(start).filter(({ row, save, name, inName }) => isThere(row, save)
+    && (links ? save.state === 'link_only' : !isLooseLink(save) || (wanted.length > 0 && !category))
     && (!category || save.category === category)
     && (!city || save.places.some((p) => p.city && normalise(p.city.value) === normalise(city)))
     && (!tag || row.found?.tags.some((t) => normalise(t) === normalise(tag)))
@@ -59,7 +62,7 @@ export interface Overview {
 
 /** How many saves there are in each category and city that has any, cities with the most first. */
 export async function overview(db: Db, userId: string): Promise<Overview> {
-  const all = (await saveRows(db, eq(saves.userId, userId))).map((row) => ({ row, save: listed(row) })).filter(({ row, save }) => isThere(row, save)).map(({ save }) => save);
+  const all = (await saveRows(db, eq(saves.userId, userId))).map((row) => ({ row, save: listed(row) })).filter(({ row, save }) => isThere(row, save) && !isLooseLink(save)).map(({ save }) => save);
   const cities = new Map<string, Overview['cities'][number]>();
   for (const save of all) {
     const here = new Map<string, { name: string; isGuess: boolean }>();
@@ -84,7 +87,7 @@ const isThere = (row: SaveRow, save: ListedSave): boolean => !row.save.deletedAt
 
 /** Never data.possible: those places aren't sure enough to show, so finding a save by one would make no sense. */
 const otherWords = (row: SaveRow, save: ListedSave): string[] => wordsIn([
-  CATEGORY_LABELS[save.category].name, ...save.places.flatMap((p) => [p.area?.value, p.city?.value, p.country?.value]),
+  isLooseLink(save) ? undefined : CATEGORY_LABELS[save.category].name, save.author, save.website?.site, ...save.places.flatMap((p) => [p.area?.value, p.city?.value, p.country?.value]),
   ...(save.recipe?.ingredients.map((i) => i.name) ?? []), save.note, row.found?.summary, ...(row.found?.tags ?? []),
 ].join(' '));
 

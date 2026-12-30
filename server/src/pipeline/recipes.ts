@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { backsAmount, backsCount, backsMinutes, backsStep, unitIn } from './amounts.ts';
 import type { AskClaude, Question } from './claude.ts';
 import { containsWords, names, type Source } from './evidence.ts';
-import { DATA_RULE, MEDIA, postAsData, shorten, VIDEO_DATA_RULE, type Material, type Medium } from './post.ts';
+import { DATA_RULE, MEDIA, postAsData, shorten, VIDEO_DATA_RULE, type From, type Material } from './post.ts';
 
 const MAX_INGREDIENTS = 60;
 const MAX_STEPS = 30;
@@ -84,6 +84,14 @@ People rely on knowing who gave each amount. Never call something the creator's 
 
 ${RULES}`;
 
+const FROM_PAGE = `You write down the recipe from a web page, so someone can cook it later. You get its name, ingredients and steps as the page gives them.
+
+${DATA_RULE}
+
+People rely on knowing who gave each amount. Never call something the page's when it's your own guess. "The post" and "the creator" below mean the page and whoever wrote it, so where the rules say "creator", answer "website".
+
+${RULES}`;
+
 const FROM_VIDEO = `You write down the recipe in a social media video, so someone can cook it later. You get stills from the video in order. With them come the words shown on screen, the words spoken, and sometimes the post's caption and its author's handle. Speech was written down by a computer, which can mishear.
 
 ${VIDEO_DATA_RULE}
@@ -92,8 +100,6 @@ People rely on knowing who gave each amount. Never call something the creator's 
 
 ${RULES}`;
 
-/** Where something was said. "website" is the creator's own page. */
-export type From = Medium | 'website';
 /** What a value rests on: `from` is null when it's estimated. */
 interface Grounds { source: Source; from: From | null }
 
@@ -119,9 +125,19 @@ export interface Recipe {
 }
 
 export async function extractRecipe(ask: AskClaude, post: Material, call: Pick<Question<unknown>, 'signal' | 'mayPay' | 'recordUsage'>): Promise<{ recipe: Recipe; downgraded: string[] }> {
+  if (post.page && !MEDIA.some((m) => post.words[m])) {
+    const claimed = await ask({ step: 'recipe', system: FROM_PAGE, user: postAsData(post), schema: ClaimedRecipe, effort: 'medium', ...call });
+    return checkRecipe(post, byWebsite(claimed));
+  }
   const system = (post.stills.length ? FROM_VIDEO : FROM_CAPTION) + (post.page ? WITH_PAGE : '');
   return checkRecipe(post, await ask({ step: 'recipe', system, user: postAsData(post), schema: ClaimedRecipe, effort: 'medium', ...call }));
 }
+
+/** Nothing but a page was read, so whatever wasn't guessed is the page's. */
+const byWebsite = ({ servings, total_minutes, ingredients, steps }: ClaimedRecipe): ClaimedRecipe => {
+  const fromPage = <T extends { source: z.infer<typeof Claimed> } | null>(value: T): T => (value?.source === 'creator' ? { ...value, source: 'website' } : value);
+  return { servings: fromPage(servings), total_minutes: fromPage(total_minutes), ingredients: ingredients.map((i) => ({ ...fromPage(i), amount: fromPage(i.amount) })), steps: steps.map(fromPage) };
+};
 
 /**
  * Keeps the labels "creator" and "website" only where the words back them up. `downgraded` names what lost its

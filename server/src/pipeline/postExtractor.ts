@@ -13,6 +13,7 @@ import { MEDIA, type Material } from './post.ts';
 import { findRecipePage, type Looked, type PageFinder } from './recipePage.ts';
 import { completeness, extractRecipe, type Recipe } from './recipes.ts';
 import { readScreen } from './screenText.ts';
+import { readWebPage } from './webPage.ts';
 
 /** What extractions.data holds. Null when there was nothing to read. */
 export interface PostData {
@@ -31,6 +32,8 @@ export interface PostData {
   recipe?: Recipe;
   /** Only while the creator's page is still being looked for. */
   looked?: Looked;
+  /** Only for a web page: where it was in the end, and its picture's address. The picture isn't copied. */
+  page?: { url: string; image: string | null };
 }
 
 const HAS_PLACES: readonly (Category | null)[] = ['food_place', 'travel_spot'];
@@ -45,7 +48,7 @@ export interface ExtractorOptions {
   ask: AskClaude;
   /** For finding places or a recipe in a video. */
   askAboutVideo: AskClaude;
-  /** For the creator's own recipe page. Leave it out to never look at one. */
+  /** For web pages somebody saved, and the creator's own recipe page. Leave it out to never look at one. */
   pages?: PageFinder;
   /** Leave it out to never read a video. */
   readVideo?: ReadVideo;
@@ -58,6 +61,7 @@ export function postExtractor({ ask, askAboutVideo, pages, readVideo, videoSende
     version: 'post-2',
     videoSenders: readVideo ? videoSenders : [],
     async run(post, job) {
+      if (post.platform === 'web' && post.url && pages) return readWebPage(post.url, job, ask, pages.fetchPage);
       const caption = post.caption?.trim() ?? '';
       const { video, footage } = await watch(post.mediaUrl, job, readVideo);
       const problems: string[] = footage?.soundFailed ? ['Speech recognition failed'] : [];

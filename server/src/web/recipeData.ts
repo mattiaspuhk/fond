@@ -1,4 +1,4 @@
-/** The schema.org Recipe that recipe sites put in their pages for search engines. Read as data: nothing in a page is run. */
+/** The schema.org data that sites put in their pages for search engines, and the recipe in it. Read as data: nothing in a page is run. */
 import { parseForJsonb } from '../lib/json.ts';
 
 /** A recipe as its page gives it, in the page's own words. */
@@ -13,28 +13,28 @@ export interface PageRecipe {
   totalMinutes: number | null;
   ingredients: string[];
   steps: string[];
+  image: string | null;
 }
 
 const MAX_LINES = 100;
 const MAX_LINE = 500;
 
-type Node = Record<string, unknown>;
+export type Node = Record<string, unknown>;
 
 /** Every recipe on the page that has a name and ingredients. */
 export function recipesIn(html: string): PageRecipe[] {
   const found: PageRecipe[] = [];
-  for (const json of dataIn(html)) {
-    const nodes = nodesIn(parsed(json));
+  for (const nodes of dataIn(html)) {
     const byId = new Map(nodes.flatMap((n) => (typeof n['@id'] === 'string' && Object.keys(n).length > 1 ? [[n['@id'], n] as const] : [])));
     for (const node of nodes) {
-      if (!list(node['@type']).some((t) => /^(?:https?:\/\/schema\.org\/)?Recipe$/.test(String(t)))) continue;
+      if (!typesOf(node).includes('Recipe')) continue;
       const people = [...list(node.author), ...list(node.publisher)].map((p) => (isNode(p) && typeof p['@id'] === 'string' ? { ...byId.get(p['@id']), ...p } : p));
       const recipe: PageRecipe = {
         name: lines(node.name)[0] ?? '',
         by: people.flatMap((p) => (isNode(p) ? lines(p.name) : lines(p))),
         links: people.flatMap((p) => (isNode(p) ? [...lines(p.sameAs), ...lines(p.url)] : [])),
         servings: lines(node.recipeYield), totalMinutes: minutes(node.totalTime),
-        ingredients: lines(node.recipeIngredient ?? node.ingredients), steps: stepsIn(node.recipeInstructions),
+        ingredients: lines(node.recipeIngredient ?? node.ingredients), steps: stepsIn(node.recipeInstructions), image: imageOf(node),
       };
       if (recipe.name && recipe.ingredients.length) found.push(recipe);
     }
@@ -42,8 +42,19 @@ export function recipesIn(html: string): PageRecipe[] {
   return found;
 }
 
+/** The objects in each of the page's data scripts. */
+export const dataIn = (html: string): Node[][] => scriptsIn(html).map((json) => nodesIn(parsed(json)));
+
+/** "Recipe", also when it's written as an address. */
+export const typesOf = (node: Node): string[] => list(node['@type']).map((t) => String(t).replace(/^https?:\/\/schema\.org\//, ''));
+
+export const imageOf = ({ image }: Node): string | null => {
+  const [first] = list(image);
+  return lines(isNode(first) ? (first.url ?? first.contentUrl) : first)[0] ?? null;
+};
+
 /** The text of each data script. By hand, because a page full of unclosed tags would keep a regular expression busy for minutes. */
-function dataIn(html: string): string[] {
+function scriptsIn(html: string): string[] {
   const lower = html.toLowerCase();
   const found: string[] = [];
   for (let at = lower.indexOf('<script'); at !== -1; ) {
@@ -63,8 +74,8 @@ function parsed(json: string): unknown {
   }
 }
 
-const isNode = (v: unknown): v is Node => typeof v === 'object' && v !== null && !Array.isArray(v);
-const list = (v: unknown): unknown[] => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
+export const isNode = (v: unknown): v is Node => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const list = (v: unknown): unknown[] => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
 
 /** Every object in it, however deep the site has put the recipe. */
 function nodesIn(value: unknown, depth = 0): Node[] {
@@ -74,7 +85,7 @@ function nodesIn(value: unknown, depth = 0): Node[] {
 }
 
 /** Plain lines of text, without tags and codes such as &amp;. */
-const lines = (value: unknown): string[] =>
+export const lines = (value: unknown): string[] =>
   list(value).filter((v) => typeof v === 'string' || typeof v === 'number').map((v) => plain(String(v)).slice(0, MAX_LINE)).filter(Boolean).slice(0, MAX_LINES);
 
 /** Text, a list of texts, or steps that can be grouped in sections. */
@@ -88,7 +99,7 @@ function stepsIn(value: unknown, depth = 0): string[] {
 }
 
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', deg: '°', frac12: '½', frac14: '¼', frac34: '¾', ndash: '–', mdash: '—', rsquo: '’', lsquo: '‘', eacute: 'é', egrave: 'è', ntilde: 'ñ', ccedil: 'ç', ouml: 'ö', uuml: 'ü', auml: 'ä' };
-function plain(text: string): string {
+export function plain(text: string): string {
   const decoded = (t: string) => t.replace(/&(?:#x([\da-f]{1,6})|#(\d{1,7})|([a-z]+\d*));/gi, (all, hex?: string, decimal?: string, name?: string) => {
     if (name) return NAMED[name] ?? all;
     const code = hex ? parseInt(hex, 16) : Number(decimal);
