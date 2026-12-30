@@ -63,6 +63,7 @@ Fond is running on this Mac. Leave this window open, and use a second one in the
 }, stop);
 
 async function checkPort(): Promise<void> {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Stop('FOND_PROTOTYPE_PORT has to be a number from 1 to 65535.');
   const free = await new Promise<boolean>((resolve) => {
     const probe = createServer().once('error', () => resolve(false)).listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
   });
@@ -122,6 +123,7 @@ async function stopServices(): Promise<void> {
 async function stop(code: number): Promise<void> {
   if (isStopping) return;
   isStopping = true;
+  if (!services.length && !startedPostgres) process.exit(code); // it never got going
   console.log('\nStopping. What was being read is finished first, which can take 20 seconds...');
   unwatchFile(senderFile);
   await stopServices();
