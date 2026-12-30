@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkFetch, isBlockedHost, policyFetch } from '../src/lib/fetchPolicy.ts';
+import { checkFetch, isBlockedHost, isPublicAddress, policyFetch, publicOnly } from '../src/lib/fetchPolicy.ts';
 
 describe('fetch policy', () => {
   it('blocks Instagram, TikTok and Facebook domains and their short links', () => {
@@ -32,6 +32,28 @@ describe('fetch policy', () => {
     expect(checkFetch('https://graph.instagram.com/v27.0/me', 'GET', { kind: 'api', allowedHosts: ['graph.instagram.com'] }).allowed).toBe(true);
     expect(checkFetch('https://graph.instagram.com/v27.0/me', 'GET', { kind: 'api', allowedHosts: [] }).allowed).toBe(false);
     expect(checkFetch('https://www.instagram.com/reel/X/', 'GET', { kind: 'api', allowedHosts: ['www.instagram.com'] }).allowed).toBe(false);
+  });
+
+  describe('a public web page', () => {
+    const may = (url: string, method = 'GET') => checkFetch(url, method, { kind: 'web-page' }).allowed;
+    it('may be read with a GET', () => {
+      expect([may('https://www.fakekitchen.com/orzo?x=1'), may('https://www.fakekitchen.com/', 'POST'), may('https://www.fakekitchen.com/', 'HEAD')]).toEqual([true, false, false]);
+    });
+    it.each([
+      'http://www.fakekitchen.com/', 'https://www.instagram.com/p/X/', 'https://vm.tiktok.com/X', 'https://graph.facebook.com/me', 'https://threads.net/x', 'https://lookaside.fbsbx.com/?asset_id=1',
+      'https://127.0.0.1/', 'https://2130706433/', 'https://0x7f.1/', 'https://[::1]/', 'https://[::ffff:10.0.0.1]/', 'https://169.254.169.254/latest/meta-data/', 'https://8.8.8.8/',
+      'https://localhost/', 'https://postgres.railway.internal/', 'https://printer.local/', 'https://router/', 'https://db.internal./', 'https://fakekitchen.com:8443/', 'https://a:b@fakekitchen.com/', 'file:///etc/passwd', 'javascript:alert(1)', 'x',
+    ])('never %s', (url) => expect(may(url)).toBe(false));
+
+    it('knows which addresses are on the public internet', () => {
+      for (const a of ['93.184.216.34', '1.1.1.1', '172.32.0.1', '2606:4700::1111']) expect([a, isPublicAddress(a)]).toEqual([a, true]);
+      for (const a of ['0.0.0.0', '10.1.2.3', '100.64.0.1', '127.0.0.1', '169.254.169.254', '172.16.0.1', '192.168.1.1', '198.18.0.1', '224.0.0.1', '255.255.255.255', '::', '::1', '::ffff:127.0.0.1', '::ffff:1.1.1.1', 'fe80::1', 'fc00::1', 'fd12::1', '64:ff9b::a00:1', '2002:a00:1::', '2001:db8::1', 'ff02::1', 'x']) expect([a, isPublicAddress(a)]).toEqual([a, false]);
+    });
+    it('refuses a public name that leads into a network, also when only one of its addresses does', async () => {
+      const connect = (...addresses: string[]) => new Promise((resolve) => publicOnly(async () => addresses.map((address) => ({ address, family: address.includes(':') ? 6 : 4 })))('sneaky.com', { all: true }, (err, found) => resolve(err ? err.message : found)));
+      expect(await connect('93.184.216.34')).toEqual([{ address: '93.184.216.34', family: 4 }]);
+      for (const inside of [['10.0.0.1'], ['93.184.216.34', '127.0.0.1'], ['::1'], []]) expect(await connect(...inside)).toBe('not a public address');
+    });
   });
 
   describe('the video behind a signed link from a webhook', () => {
