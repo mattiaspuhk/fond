@@ -11,7 +11,7 @@ import { loadIphoneAppConfig } from '../src/lib/config.ts';
 import { decrypt, encrypt } from '../src/lib/encrypt.ts';
 import { newId } from '../src/lib/ids.ts';
 import { mapsLink } from '../src/lib/mapsLink.ts';
-import { TEST_KEY, testApp } from './helpers.ts';
+import { connectAgent, TEST_KEY, testApp } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof testApp>>;
 let db: Db;
@@ -627,6 +627,8 @@ describe('leaving', () => {
     await savePost(annId!, { note: 'FAKE_NOTE_DELETED', deletedAt: new Date() });
     await t.db.insert(saves).values({ id: newId(), userId: bobId!, postId: shared, source: 'ig_dm', note: 'FAKE_NOTE_BOB' });
     const { body: agent } = await call('POST', '/v1/agent-tokens', { token: ann, body: { name: 'FAKE agent' } });
+    const { access, refresh } = await connectAgent(db, annId!, 'FAKE signed in');
+    await connectAgent(db, bobId!, 'FAKE agent of BOB');
 
     const { status, headers, body } = await call('GET', '/v1/me/export', { token: ann });
     expect(status).toBe(200);
@@ -635,9 +637,10 @@ describe('leaving', () => {
     expect(body).toEqual({
       exported_at: expect.any(String), account_made_at: expect.any(String), instagram: { username: 'fake.ann' }, maps_app: 'google',
       saves: listed.saves, agents: [{ id: agent.saved.id, name: 'FAKE agent', created_at: expect.any(String) }],
+      agent_connections: [{ id: expect.any(String), name: 'FAKE signed in', site: 'agent.fakecorp.com', created_at: expect.any(String) }],
     });
     expect(body.saves).toMatchObject([{ note: 'FAKE_NOTE_ANN', title: { value: 'Bao' }, recipe: { ingredients: [{ name: 'flour', amount: { value: '500 g', source: 'creator' } }] } }]);
-    expect(JSON.stringify(body)).not.toMatch(new RegExp(`BOB|DELETED|FAKE_SENDER|${agent.token}`));
+    expect(JSON.stringify(body)).not.toMatch(new RegExp(`BOB|DELETED|FAKE_SENDER|${agent.token}|${access}|${refresh}`));
     expect((await call('GET', '/v1/me/export', { token: bob })).body.saves).toMatchObject([{ note: 'FAKE_NOTE_BOB' }]);
   });
 

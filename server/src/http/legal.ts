@@ -3,13 +3,14 @@
  * does, so change them along with it. Nothing in them may be a promise that no code keeps.
  */
 import { KEEP_MESSAGES_DAYS, KEEP_SENDER_HASH_DAYS } from '../jobs/cleanUp.ts';
+import { REFRESH_DAYS } from '../oauth/connections.ts';
 
 const CHANGED = '30 December 2026';
 
 /** contact is HTML. */
 export const privacy = (contact: string): string => `<h1>Fond privacy notice</h1>
 <p>Last changed ${CHANGED}. Fond is in a private test.</p>
-<p>You save Instagram posts to a collection you share with Fond. Fond works out what's in them, such as the name and city of a restaurant or the ingredients of a recipe, and keeps that for you in the app. This page says what we keep, for how long, and who else sees it. We don't sell your data or use it for advertising, and neither the app nor these pages have cookies or trackers.</p>
+<p>You save Instagram posts to a collection you share with Fond. Fond works out what's in them, such as the name and city of a restaurant or the ingredients of a recipe, and keeps that for you in the app. This page says what we keep, for how long, and who else sees it. We don't sell your data or use it for advertising, and neither the app nor our pages have trackers. The only cookies are on the page where you let an AI agent in. They keep you signed in there while you decide, and are gone after ten minutes.</p>
 
 <h2>What we keep, and for how long</h2>
 <dl>
@@ -26,7 +27,8 @@ export const privacy = (contact: string): string => `<h1>Fond privacy notice</h1
 <dt>Your sign-in with Apple</dt>
 <dd>If you use the app: the number Apple gives us for you, and an encrypted key that lets us disconnect Fond from your Apple Account later. We don't ask Apple for your name or email. Kept until you delete your account. We also keep a scrambled key for each phone you're signed in on, until you sign out.</dd>
 <dt>The AI agents you connect</dt>
-<dd>What you called each one, when you added it, when it last came, and a scrambled form of its token. Kept until you delete your account.</dd>
+<dd>If you gave it a token: what you called it, when you added it, when it last came, and a scrambled form of its token. Kept until you delete your account.</dd>
+<dd>If you let it in by signing in: the name it gives itself, the web addresses it comes from and sends you back to, when you let it in, when it last came, and scrambled forms of its keys. Kept until you disconnect it or delete your account, or until it hasn't come for about ${REFRESH_DAYS} days.</dd>
 <dt>What reading posts costs us</dt>
 <dd>The amount for each step, and whose save it was for, because there is a daily limit for each person. When you delete your account, the amounts stay without any link to you.</dd>
 </dl>
@@ -42,10 +44,10 @@ export const privacy = (contact: string): string => `<h1>Fond privacy notice</h1
 <ul>
 <li><strong>Railway</strong>, an American company, runs our server and database, so everything on this page is stored there.</li>
 <li><strong>Meta</strong> runs Instagram. Your messages to Fond, and Fond's to you, go through it.</li>
-<li><strong>Apple</strong> handles signing in. When you look for a place in the app, your iPhone sends what you type to Apple Maps. When you open the Map tab, it sends the names, neighbourhoods and cities of your saved places, to find them on the map.</li>
+<li><strong>Apple</strong> handles signing in, in the app and on the page where you let an AI agent in. When you look for a place in the app, your iPhone sends what you type to Apple Maps. When you open the Map tab, it sends the names, neighbourhoods and cities of your saved places, to find them on the map.</li>
 <li><strong>Google</strong> gets the name, neighbourhood and city of a place when you open it in Google Maps. That only happens if you chose Google Maps in Settings.</li>
 <li><strong>Sentry</strong>, an American company, may get a report when something breaks. It can hold the number of a message or a post, never what a message or a post says.</li>
-<li><strong>Your own AI agent</strong>, if you connect one in the app's Settings. It can read all your saves and notes, and can't change anything. What it does with them is up to you and whoever makes it. You can take its access away at any time.</li>
+<li><strong>Your own AI agent</strong>, if you connect one in the app's Settings. It can read all your saves and notes, and can't change anything. What it does with them is up to you and whoever makes it. You can take its access away at any time. When an agent asks to be let in, our server may open a page of its maker's that says who it is. That website sees the address of our server, not who you are.</li>
 </ul>
 
 <h2>Messages from Fond</h2>
@@ -73,6 +75,7 @@ export const terms = (contact: string): string => `<h1>Fond terms</h1>
 <ul>
 <li>Only connect an Instagram account that is yours.</li>
 <li>Keep the tokens for your AI agents to yourself. Whoever has one can read your saves and notes. If one gets out, remove that agent in Settings.</li>
+<li>Only let in an AI agent you know. When one asks, Fond shows which website it comes from. The name is only what it calls itself.</li>
 <li>Don't use Fond for anything illegal, and don't try to break it, overload it or get at someone else's saves.</li>
 </ul>
 

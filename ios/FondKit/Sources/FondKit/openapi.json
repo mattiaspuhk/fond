@@ -519,6 +519,12 @@
             "items": {
               "$ref": "#/components/schemas/AgentToken"
             }
+          },
+          "agent_connections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentConnection"
+            }
           }
         },
         "required": [
@@ -526,7 +532,8 @@
           "account_made_at",
           "maps_app",
           "saves",
-          "agents"
+          "agents",
+          "agent_connections"
         ]
       },
       "AgentToken": {
@@ -551,6 +558,35 @@
         "required": [
           "id",
           "name",
+          "created_at"
+        ]
+      },
+      "AgentConnection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "site": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "site",
           "created_at"
         ]
       },
@@ -622,35 +658,6 @@
         "required": [
           "can_sign_in",
           "connections"
-        ]
-      },
-      "AgentConnection": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "site": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "last_used_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "site",
-          "created_at"
         ]
       },
       "LinkPreview": {

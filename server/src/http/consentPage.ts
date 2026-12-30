@@ -101,6 +101,6 @@ ${people.map(({ who, saves }, i) => `<label><input type="radio" name="who" value
 function buttons(people: Person[], withApple: boolean, isLocal: boolean): string {
   if (people.length) return '<button class="main" name="answer" value="allow">Allow</button>';
   if (withApple) return '<button class="main" name="answer" value="apple">Sign in with Apple</button>';
-  return `<p>${isLocal ? 'There are no saves on this Mac yet. Wait until <code>pnpm prototype</code> says that Fond is running, and load this page again.'
+  return `<p>${isLocal ? 'There are no saves on this Mac yet. Wait until <code>pnpm prototype</code> says that Fond is running, and load this page again. If you deleted the account, stop it and start it again first.'
     : "Signing in isn't available here yet, so nothing can be allowed. You can give an agent a token instead: in the Fond app, under Settings, “Connect your agent”."}</p>`;
 }

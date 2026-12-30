@@ -13,7 +13,8 @@ import { hashToken, newToken, safeEqual } from '../lib/tokens.ts';
 /** Long enough to paste an address back into a terminal. */
 const CODE_MINUTES = 5;
 export const ACCESS_SECONDS = 3600;
-const REFRESH_DAYS = 30;
+/** The privacy page says so. */
+export const REFRESH_DAYS = 30;
 /** They say what they are, so that people and secret scanners recognise one that leaked. */
 const PREFIX = { code: 'fond_code_', access: 'fond_oat_', refresh: 'fond_ort_' };
 

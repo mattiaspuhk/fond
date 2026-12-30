@@ -71,7 +71,7 @@ public final class SampleServer: ClientTransport {
             connections.withLock { $0.removeAll { $0.id == id } }
             return (HTTPResponse(status: .noContent), nil)
         case "exportMe":
-            let export = AccountExport(exportedAt: .now, accountMadeAt: .now.addingTimeInterval(-30 * 86_400), instagram: isLinked.withLock(\.self) ? .init(username: "sample_account") : nil, mapsApp: mapsApp.withLock(\.self), saves: saves.withLock(\.self), agents: agents.withLock(\.self))
+            let export = AccountExport(exportedAt: .now, accountMadeAt: .now.addingTimeInterval(-30 * 86_400), instagram: isLinked.withLock(\.self) ? .init(username: "sample_account") : nil, mapsApp: mapsApp.withLock(\.self), saves: saves.withLock(\.self), agents: agents.withLock(\.self), agentConnections: connections.withLock(\.self))
             answer = String(decoding: try JSONEncoder.fond.encode(export), as: UTF8.self)
         case "deleteMe":
             saves.withLock { $0 = [] }

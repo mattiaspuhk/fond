@@ -494,6 +494,13 @@ describe('in the app', () => {
     expect([(await ask('/x', 'DELETE')).status, (await ask('', 'GET', 'x')).status, (await ask(`/${id}`, 'DELETE', 'x')).status]).toEqual([400, 401, 401]);
   });
 
+  it('deleting the account ends it at once, and not those of others', async () => {
+    const gone = await connect(), code = await codeFor(), stays = await connect({}, 'yours');
+    expect((await t.app.request(`${at}/v1/me`, { method: 'DELETE', headers: { authorization: `Bearer ${session}` } })).status).toBe(200);
+    expect([await works(gone.access_token), await refused(await refresh(gone.refresh_token)), await refused(await swap(code)), await works(stays.access_token)]).toEqual([false, NO, NO, true]);
+    expect([await (await page()).text(), (await answer({ answer: 'allow', who: 'demo' })).status]).toEqual([expect.not.stringContaining('Demo saves'), 200]); // it asks again
+  });
+
   it('a connection from before Instagram was linked moves along', async () => {
     const early = await signIn(db, { appleSub: 'FAKE_BOB', appleRefreshToken: 'x' });
     const bob = (await signedInUser(db, early))!.id;

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate as runMigrations } from 'drizzle-orm/pglite/migrator';
@@ -13,6 +14,7 @@ import { noReplies, type Replies } from '../src/jobs/sendReply.ts';
 import type { Limits } from '../src/jobs/spending.ts';
 import { startWorkers } from '../src/jobs/workers.ts';
 import { signBody } from '../src/meta/signature.ts';
+import { allowAgent, swapCode, type AgentTokens } from '../src/oauth/connections.ts';
 import type { ClaimedPlace } from '../src/pipeline/places.ts';
 import type { ClaimedRecipe } from '../src/pipeline/recipes.ts';
 
@@ -133,4 +135,12 @@ export async function everyRow(query: (sql: string) => Promise<Record<string, un
   const tables = await query(`select format('%I.%I', schemaname, tablename) as name from pg_tables where schemaname not in ('pg_catalog', 'information_schema') order by 1`);
   const rows = await Promise.all(tables.map(async ({ name }) => (await query(`select t::text as row from ${name} t`)).map(({ row }) => `${name}: ${row}`)));
   return rows.flat().join('\n');
+}
+
+/** An AI agent that someone let in by signing in, as if they had said yes on the page. */
+export async function connectAgent(db: Db, userId: string, clientName: string): Promise<AgentTokens> {
+  const clientId = 'https://agent.fakecorp.com/client', verifier = 'FAKE-verifier';
+  const codeChallenge = createHash('sha256').update(verifier).digest('base64url');
+  const code = await allowAgent(db, { userId, clientId, clientName, redirectUri: 'http://localhost/callback', resource: 'https://fond.test/mcp', codeChallenge });
+  return (await swapCode(db, { code, clientId, verifier }))!;
 }
