@@ -12,6 +12,7 @@ struct AddLinkSheet: View {
     @State private var had: Save?
     @State private var problem: String?
     @FocusState private var isTyping: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -61,7 +62,8 @@ struct AddLinkSheet: View {
         }
         .onChange(of: link) { (problem, had) = (nil, nil) }
         .onAppear { isTyping = true }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .overCards()
     }
 
     private func save() {

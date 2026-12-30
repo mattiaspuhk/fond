@@ -123,6 +123,9 @@ extension View {
         buttonStyle(.bordered).controlSize(.large).fontWeight(.semibold).tint(.secondary).foregroundStyle(.primary)
     }
 
+    /// A low sheet lets the cards behind it shine through, which greys out the words on a main button.
+    func overCards() -> some View { presentationBackground { Rectangle().fill(.background) } }
+
     /// A sheet's title, small and in the middle.
     @ViewBuilder func smallTitle() -> some View {
         #if os(iOS)

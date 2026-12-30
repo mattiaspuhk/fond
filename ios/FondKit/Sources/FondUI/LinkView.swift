@@ -29,6 +29,7 @@ struct LinkView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(isClaiming) } }
         }
         .presentationDetents([.medium, .large])
+        .overCards()
         .interactiveDismissDisabled(isClaiming)
         .task { problem = await problemWith { preview = try await session.preview(code) } }
     }
