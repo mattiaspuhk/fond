@@ -21,6 +21,10 @@ import Testing
         #expect(FakeNetwork.seen.withLock(\.self) == "POST /local/session")
     }
 
+    @Test func anAgentIsSentToThisMac() {
+        #expect(server(200, "{}").0.session().agentAddress == "http://localhost:8801/mcp")
+    }
+
     @Test func listsWhoThereIs() async throws {
         let (server, _) = server(200, #"{"people":[{"who":"yours","save_count":3},{"who":"demo","save_count":27}]}"#)
         #expect(try await server.people() == [.init(who: .yours, saveCount: 3), .init(who: .demo, saveCount: 27)])

@@ -95,9 +95,10 @@ extension CityCount {
 }
 
 extension Session {
-    /// What to run in Terminal so that Claude Code can read their saves, in any project.
+    /// What to run in Terminal so that Claude Code can read their saves, in any project. It takes away an earlier
+    /// connection first, because Claude Code refuses a second one with the same name.
     public func claudeCodeCommand(for new: NewAgentToken) -> String {
-        "claude mcp add --transport http --scope user fond \(agentAddress) --header \"Authorization: Bearer \(new.token)\""
+        "claude mcp remove --scope user fond >/dev/null 2>&1; claude mcp add --transport http --scope user fond \(agentAddress) --header \"Authorization: Bearer \(new.token)\""
     }
 
     /// Where an agent finds their saves.

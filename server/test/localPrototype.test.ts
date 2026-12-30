@@ -3,7 +3,7 @@ import { SignInRefused } from '../src/accounts/apple.ts';
 import { createApp, openApiDocument } from '../src/app.ts';
 import type { Db } from '../src/db/client.ts';
 import { drizzleStore } from '../src/db/store.ts';
-import { posts, saves, users } from '../src/db/schema.ts';
+import { extractions, posts, saves, users } from '../src/db/schema.ts';
 import { DEMO_SENDER } from '../src/http/localPrototype.ts';
 import { isLocalPrototype } from '../src/lib/config.ts';
 import { newId } from '../src/lib/ids.ts';
@@ -48,7 +48,7 @@ describe('signing in on this Mac', () => {
   const server = (yourSender?: string) => {
     const db = t.db as unknown as Db;
     return createApp({
-      store: drizzleStore(db), metaAppSecret: 'x', metaVerifyToken: 'x', shareCaptureToken: 'x', gitCommit: 'x',
+      store: drizzleStore(db), metaAppSecret: 'x', metaVerifyToken: 'x', shareCaptureToken: 'x', gitCommit: 'x', agents: { db },
       iphoneApp: { db, checkSignIn: async () => { throw new SignInRefused('No'); }, encryptionKey: TEST_KEY, teamId: 'local', bundleId: 'local' },
       localPrototype: { db, yourSender },
     });
@@ -60,6 +60,7 @@ describe('signing in on this Mac', () => {
       const postId = newId();
       await t.db.insert(posts).values({ id: postId, platform: 'instagram' });
       await t.db.insert(saves).values({ id: newId(), userId: id, postId, source: 'ig_dm' });
+      await t.db.insert(extractions).values({ id: newId(), postId, status: 'done', isCurrent: true, pipelineVersion: 'FAKE', contentVersion: 1, category: 'recipe' });
     }
   };
   const open = async (app: ReturnType<typeof server>, body?: object) => {
@@ -85,6 +86,21 @@ describe('signing in on this Mac', () => {
     await person('FAKE_ME', 1);
     expect(await open(server())).toEqual({ status: 200, who: 'demo', saves: 2 });
     expect(await open(server(), { who: 'yours' })).toMatchObject({ status: 404 });
+  });
+
+  it('lets an agent read the saves that are open, and nobody else\'s', async () => {
+    await person(DEMO_SENDER, 3);
+    await person('FAKE_ME', 1);
+    const app = server('FAKE_ME');
+    const readByAgent = async (who: string) => {
+      const { session_token } = (await (await app.request('/local/session', { method: 'POST', body: JSON.stringify({ who }) })).json()) as { session_token: string };
+      const post = async (path: string, token: string, body: object) =>
+        (await app.request(`http://localhost:8801${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) })).text();
+      const { token } = JSON.parse(await post('/v1/agent-tokens', session_token, { name: 'FAKE agent' })) as { token: string };
+      const answer = await post('/mcp', token, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_saves', arguments: {} } });
+      return (JSON.parse(/^data: (.*)$/m.exec(answer)![1]!) as { result: { structuredContent: { results: unknown[] } } }).result.structuredContent.results.length;
+    };
+    expect([await readByAgent('demo'), await readByAgent('yours')]).toEqual([3, 1]);
   });
 
   it('says so when there is nobody yet', async () => {
