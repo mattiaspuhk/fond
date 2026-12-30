@@ -217,6 +217,32 @@ describe('the saves', () => {
     expect(await state([{ status: 'failed', isCurrent: false }])).toBe('unreadable');
   });
 
+  it('come with their recipe, whose every value is, and without the quotes', async () => {
+    const given = { source: 'creator', from: 'caption' };
+    const recipe = {
+      servings: { value: 4, value_max: 6, makes: null, ...given }, total_minutes: { value: 20, source: 'estimated', from: null },
+      ingredients: [
+        { name: 'miso', ...given, part: 'glaze', preparation: null, optional: false, amount: { text: '2 tbsp', quantity: 2, quantity_max: null, unit: 'tbsp', evidence: 'FAKE quote', source: 'website', from: 'website' } },
+        { name: 'sesame', ...given, part: null, preparation: 'toasted', optional: true, amount: null },
+      ],
+      steps: [{ text: 'Stir.', ...given }], website_url: 'https://fakekitchen.com/miso',
+    };
+    await read(await savePost(me), { category: 'recipe', title: 'Miso aubergine', data: { sources: {}, places: null, possible: [], recipe } });
+    const [save] = (await list()).saves;
+    expect(save.recipe).toEqual({
+      servings: { value: 4, up_to: 6, source: 'creator' }, minutes: { value: 20, source: 'estimated' },
+      ingredients: [
+        { name: 'miso', source: 'creator', part: 'glaze', amount: { value: '2 tbsp', source: 'website' }, optional: false },
+        { name: 'sesame', source: 'creator', preparation: 'toasted', optional: true },
+      ],
+      steps: [{ value: 'Stir.', source: 'creator' }], website_url: 'https://fakekitchen.com/miso',
+    });
+    expect((await call('POST', '/v1/search', { token, body: { words: 'sesame' } })).body.saves).toHaveLength(1);
+    const theirs = await savePost((await instagram('FAKE_BAO')).id);
+    await read(theirs, { category: 'recipe', data: { sources: {}, places: null, possible: [], recipe } });
+    expect((await list()).saves).toHaveLength(1);
+  });
+
   it("use the person's own category, and leave out deleted saves and other people's", async () => {
     await read(await savePost(me, { category: 'recipe' }), { category: 'food_place' });
     await savePost(me, { deletedAt: new Date() });

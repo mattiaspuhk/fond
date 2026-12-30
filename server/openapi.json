@@ -173,6 +173,9 @@
               "$ref": "#/components/schemas/Place"
             }
           },
+          "recipe": {
+            "$ref": "#/components/schemas/Recipe"
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -269,6 +272,100 @@
         "required": [
           "name",
           "source"
+        ]
+      },
+      "Recipe": {
+        "type": "object",
+        "properties": {
+          "servings": {
+            "$ref": "#/components/schemas/Servings"
+          },
+          "minutes": {
+            "$ref": "#/components/schemas/Minutes"
+          },
+          "ingredients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ingredient"
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Detail"
+            }
+          },
+          "website_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ingredients",
+          "steps"
+        ]
+      },
+      "Servings": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number"
+          },
+          "up_to": {
+            "type": "number"
+          },
+          "makes": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ]
+      },
+      "Minutes": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ]
+      },
+      "Ingredient": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "part": {
+            "type": "string"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Detail"
+          },
+          "preparation": {
+            "type": "string"
+          },
+          "optional": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "optional"
         ]
       },
       "Search": {
