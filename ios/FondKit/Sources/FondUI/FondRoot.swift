@@ -50,15 +50,12 @@ public struct FondRoot: View {
         .sheet(isPresented: Binding { isInSettings && session.isSignedIn } set: { isInSettings = $0 }) { SettingsView(instagram: instagramLink) }
         .environment(session)
         .task(id: session.isSignedIn ? ObjectIdentifier(session) : nil) { await load() }
-        .onOpenURL {
-            guard let code = LinkCode($0) else { return }
-            (linkCode, isInSettings) = (code, false) // only one sheet at a time
-        }
+        .onOpenURL { if let code = LinkCode($0) { ask(about: code) } }
         #if DEBUG
         // Sample data has no Instagram to go to, so "Open Instagram" skips to the link Fond would send back.
         .environment(\.openURL, OpenURLAction { url in
             guard session === sample, let code = LinkCode(url) else { return .systemAction }
-            linkCode = code
+            ask(about: code)
             return .handled
         })
         .environment(\.localSession, session === local ? $local : nil)
@@ -66,6 +63,9 @@ public struct FondRoot: View {
         // Signed out, the code waits until they have signed in.
         .sheet(item: Binding { session.isSignedIn ? linkCode : nil } set: { linkCode = $0 }) { LinkView(code: $0).environment(session) }
     }
+
+    /// Only one sheet at a time, and this is the one they're waiting for.
+    private func ask(about code: LinkCode) { (linkCode, isInSettings) = (code, false) }
 
     private var instagramLink: URL? {
         #if DEBUG
