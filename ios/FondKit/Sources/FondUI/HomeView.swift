@@ -22,9 +22,8 @@ struct HomeView: View {
         TabView(selection: $tab) {
             Tab("Board", systemImage: "square.grid.2x2.fill", value: Page.board) { BoardView(list: list, problem: $problem).undoToast(of: list, takeBack: takeBack) }
             Tab("Map", systemImage: "map.fill", value: Page.map) { SavedMapView(list: list, map: map, problem: $problem).undoToast(of: list, takeBack: takeBack) }
-            Tab(value: Page.search, role: .search) { SearchView(typed: typed, list: list, problem: $problem).undoToast(of: list, takeBack: takeBack) }
+            Tab(value: Page.search, role: .search) { SearchView(typed: $typed, list: list, problem: $problem).undoToast(of: list, takeBack: takeBack) }
         }
-        .searchable(text: $typed, prompt: "Name, city or category")
         // Tapping Search opens the keyboard with the field right above it, by the thumb. Otherwise iOS 27 puts the field at the top.
         .tabViewSearchActivation(.searchTabSelection)
         .autocorrectionDisabled() // names of places aren't in the dictionary
