@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, numeric, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -166,6 +166,22 @@ export const saves = pgTable('saves', {
   index('saves_post_id').on(t.postId),
   index('saves_reply_to').on(t.replyTo),
   check('saves_source_check', sql`${t.source} in ('ig_dm', 'share_sheet', 'import')`),
+]);
+
+/** Places someone put right in one save. The names are their own words: Apple's terms allow keeping the Place ID and nothing else. */
+export const placeCorrections = pgTable('place_corrections', {
+  saveId: uuid('save_id').notNull().references(() => saves.id, { onDelete: 'cascade' }),
+  /** The name Fond found, which says which place this is about. */
+  foundName: text('found_name').notNull(),
+  /** Null when only the city was wrong. */
+  name: text('name'),
+  city: text('city'),
+  /** Null when it isn't on Apple's map. */
+  applePlaceId: text('apple_place_id'),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.saveId, t.foundName] }),
+  check('place_corrections_not_empty', sql`${t.name} is not null or ${t.city} is not null`),
 ]);
 
 /**

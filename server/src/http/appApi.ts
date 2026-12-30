@@ -32,12 +32,16 @@ const SignedIn = z.object({ session_token: z.string(), me: Me }).openapi('Signed
 const LinkPreview = z.object({ username: z.string().optional(), save_count: z.int() }).openapi('LinkPreview');
 const LinkCode = z.object({ code: z.string().min(1).max(100) }).openapi('LinkCode');
 
-const Source = z.enum(SOURCES).openapi('Source');
+/** user: they said so themselves, in the app. */
+const Source = z.enum([...SOURCES, 'user']).openapi('Source');
 const Detail = z.object({ value: z.string(), source: Source }).openapi('Detail');
 const Place = z.object({
   name: z.string(), source: Source, area: Detail.optional(), city: Detail.optional(), country: Detail.optional(),
   /** Left out unless it was a guess and the person said it's right. The source stays "estimated", because the creator still didn't say it. */
   confirmed: z.literal(true).optional(),
+  /** The name Fond found, which a change goes by. Left out unless they put something right. */
+  found_name: z.string().optional(),
+  apple_place_id: z.string().optional(),
 }).openapi('Place');
 const Category = z.enum(CATEGORIES).openapi('Category');
 const Save = z.object({
@@ -45,7 +49,11 @@ const Save = z.object({
   state: z.enum(['reading', 'read', 'unreadable']), url: z.string().optional(),
   note: z.string().optional(), done: z.boolean(),
 }).openapi('Save');
-const SaveChange = z.object({ category: Category.optional(), note: z.string().max(2000).optional(), done: z.boolean().optional(), confirmed_place: z.string().max(500).optional() })
+/** Names are the person's own words. Apple's terms allow keeping its Place ID, but not its names, addresses or coordinates. */
+const PlaceChange = z.object({
+  found_name: z.string().min(1).max(500), name: z.string().max(500).optional(), city: z.string().max(200).optional(), apple_place_id: z.string().max(200).optional(),
+}).refine(({ name, apple_place_id }) => name?.trim() || !apple_place_id).openapi('PlaceChange');
+const SaveChange = z.object({ category: Category.optional(), note: z.string().max(2000).optional(), done: z.boolean().optional(), confirmed_place: z.string().max(500).optional(), place: PlaceChange.optional() })
   .refine((change) => Object.values(change).some((value) => value !== undefined)).openapi('SaveChange');
 const SavesPage = z.object({ saves: z.array(Save), next: z.uuid().optional() }).openapi('SavesPage');
 const Search = z.object({ words: z.string().max(200).optional(), category: Category.optional(), city: z.string().max(200).optional(), after: z.uuid().optional() })
@@ -91,7 +99,7 @@ const routes = {
   }),
   changeSave: createRoute({
     method: 'patch', path: '/v1/saves/{id}', operationId: 'changeSave', security, request: { params: oneSave, ...body(SaveChange) },
-    responses: { 204: { description: 'Changed. An empty note or confirmed_place takes it away' }, ...signedOut, ...notFound, ...badRequest },
+    responses: { 204: { description: 'Changed. An empty note or confirmed_place takes it away. A place with only its found_name goes back to what Fond found' }, ...signedOut, ...notFound, ...badRequest },
   }),
   deleteSave: createRoute({
     method: 'delete', path: '/v1/saves/{id}', operationId: 'deleteSave', security, request: { params: oneSave },

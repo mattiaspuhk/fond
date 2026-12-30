@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { and, eq, ne } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { extractions, postKeys, posts, saves, users, webhookEvents } from '../src/db/schema.ts';
+import { extractions, postKeys, placeCorrections, posts, saves, users, webhookEvents } from '../src/db/schema.ts';
 import { placeholderExtractor } from '../src/jobs/extractPost.ts';
 import { processWebhook } from '../src/jobs/processWebhook.ts';
 import { EXTRACT_POST, PROCESS_WEBHOOK } from '../src/jobs/queue.ts';
@@ -134,6 +134,11 @@ describe('a post that arrives in pieces', () => {
     const copy = (postId: string, ofA: boolean) => and(eq(saves.postId, postId), ofA ? eq(saves.userId, a!.id) : ne(saves.userId, a!.id));
     await t.db.update(saves).set({ note: 'book for Anna' }).where(copy(pasted!.id, true));
     await t.db.update(saves).set({ note: 'closed Mondays', confirmedPlace: 'Bao' }).where(copy(video!.id, true));
+    const [older] = await t.db.select().from(saves).where(copy(pasted!.id, true));
+    const [newer] = await t.db.select().from(saves).where(copy(video!.id, true));
+    await t.db.insert(placeCorrections).values([
+      { saveId: older!.id, foundName: 'Bao', name: 'Older' }, { saveId: older!.id, foundName: 'Bar', name: 'Only here' }, { saveId: newer!.id, foundName: 'Bao', name: 'Newer' },
+    ]);
     await t.db.update(saves).set({ deletedAt: new Date(clock + 10) }).where(copy(pasted!.id, false));
     await t.db.update(saves).set({ deletedAt: new Date(clock + 20) }).where(copy(video!.id, false));
     await t.db.update(extractions).set({ title: 'Read from the video' }).where(eq(extractions.postId, video!.id));
@@ -146,6 +151,7 @@ describe('a post that arrives in pieces', () => {
     const ofA = s.saves.find((x) => x.userId === a!.id)!;
     expect(ofA.note).toBe('book for Anna\nclosed Mondays');
     expect(ofA.confirmedPlace).toBe('Bao');
+    expect((await t.db.select().from(placeCorrections)).map((c) => [c.saveId, c.name]).sort()).toEqual([[ofA.id, 'Newer'], [ofA.id, 'Only here']]);
     expect(s.saves.find((x) => x.deletedAt)!.deletedAt).toEqual(new Date(clock - 1000 + 20));
     expect(s.extractions.filter((e) => e.isCurrent).map((e) => e.title)).toEqual(['Read from the video']);
   });

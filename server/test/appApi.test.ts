@@ -351,6 +351,66 @@ describe('changing a save', () => {
     expect(await place()).toEqual({ name: 'Casa Lume', source: 'estimated' });
   });
 
+  describe('putting a place right', () => {
+    const place = async () => (await shown())[0].places[0];
+    const found = (...places: object[]) => t.db.update(extractions).set({ data: { sources: {}, places } });
+    const guessed = (value: string) => ({ value, source: 'estimated' }), stated = (value: string) => ({ value, source: 'creator' });
+    const casa = { name: 'Casa Lume', source: 'estimated', area_hint: guessed('Ribeira'), city: guessed('Porto'), country: guessed('Portugal') };
+    const right = { found_name: 'Casa Lume', name: ' Bao\u0000 ', city: 'London', apple_place_id: 'IFAKE1' };
+
+    it('shows what they said as theirs, without the guesses about the wrong place, and can go back', async () => {
+      await found(casa);
+      const before = await place();
+      expect((await change({ place: right })).status).toBe(204);
+      expect(await place()).toEqual({ name: 'Bao', source: 'user', city: { value: 'London', source: 'user' }, found_name: 'Casa Lume', apple_place_id: 'IFAKE1' });
+      await change({ place: { found_name: 'Casa Lume', name: 'Bao', city: 'Porto' } }); // same city, so the country still fits
+      expect(await place()).toEqual({ name: 'Bao', source: 'user', city: { value: 'Porto', source: 'user' }, country: guessed('Portugal'), found_name: 'Casa Lume' });
+      await change({ place: { found_name: 'Casa Lume' } });
+      expect(await place()).toEqual(before);
+    });
+
+    it("keeps the creator's words the creator's, and never adds that label", async () => {
+      await found({ name: 'Bao', source: 'creator', area_hint: stated('Soho'), city: guessed('Leeds') });
+      await change({ place: { found_name: 'Bao', name: 'bao', city: 'London', apple_place_id: 'IFAKE1' } });
+      expect(await place()).toMatchObject({ name: 'Bao', source: 'creator', area: stated('Soho'), city: { value: 'London', source: 'user' }, apple_place_id: 'IFAKE1' });
+      await change({ place: { found_name: 'Bao', name: 'Buns' } });
+      expect(await place()).toEqual({ name: 'Buns', source: 'user', area: stated('Soho'), found_name: 'Bao' });
+    });
+
+    it('fixing only the city leaves the name a guess', async () => {
+      await found(casa);
+      await change({ place: { found_name: 'Casa Lume', city: 'Lisbon' } });
+      expect(await place()).toEqual({ name: 'Casa Lume', source: 'estimated', city: { value: 'Lisbon', source: 'user' }, found_name: 'Casa Lume' });
+    });
+
+    it('stays when the post is read again and something else is found', async () => {
+      await change({ place: right });
+      await found({ name: 'Casa Nova', source: 'estimated' });
+      expect((await shown())[0].places.map((p: any) => p.name)).toEqual(['Bao']);
+      await found({ name: 'Casa Nova', source: 'estimated' }, { name: 'Tasca', source: 'creator' });
+      expect((await shown())[0].places.map((p: any) => p.name)).toEqual(['Casa Nova', 'Tasca', 'Bao']);
+      await found();
+      expect((await shown())[0].places.map((p: any) => p.name)).toEqual(['Bao']);
+    });
+
+    it('is only in their own save', async () => {
+      const other = await signIn('FAKE_BAO');
+      const them = (await t.db.select().from(users)).find((u) => u.id !== me)!;
+      await t.db.insert(saves).values({ id: newId(), userId: them.id, postId, source: 'ig_dm' });
+      await change({ place: right });
+      expect((await call('GET', '/v1/saves', { token: other })).body.saves[0].places).toEqual([{ name: 'Casa Lume', source: 'estimated' }]);
+      expect(await call('PATCH', `/v1/saves/${id}`, { token: other, body: { place: right } })).toMatchObject({ status: 404 });
+    });
+
+    it('is what search and the city counts go by', async () => {
+      await found(casa);
+      await change({ place: right });
+      const search = async (words: string) => (await call('POST', '/v1/search', { token, body: { words } })).body.saves.length;
+      expect([await search('bao london'), await search('lume'), await search('porto')]).toEqual([1, 0, 0]);
+      expect((await call('GET', '/v1/overview', { token })).body.cities).toEqual([{ name: 'London', count: 1, probably: 0 }]);
+    });
+  });
+
   it('deletes it, and deleting again changes nothing', async () => {
     expect((await remove()).status).toBe(204);
     const [first] = await t.db.select().from(saves);
@@ -367,7 +427,7 @@ describe('changing a save', () => {
     expect((await t.db.select().from(saves).where(eq(saves.postId, theirPost)))[0]).toEqual(theirs);
   });
 
-  it.each([{}, { category: 'nonsense' }, { note: 'x'.repeat(2001) }, { done: 'yes' }, { user_id: 'x' }])('refuses %j', async (body) => {
+  it.each([{}, { category: 'nonsense' }, { note: 'x'.repeat(2001) }, { done: 'yes' }, { user_id: 'x' }, { place: { name: 'Bao' } }, { place: { found_name: 'x', apple_place_id: 'IFAKE1' } }])('refuses %j', async (body) => {
     expect(await change(body)).toMatchObject({ status: 400, body: { error: 'bad_request' } });
   });
 });
