@@ -81,8 +81,8 @@ import Testing
         let list = SavesList(session: Session.sample(isLinked: true)), found = FoundSaves(in: list)
         let overview = try await list.overview()
         #expect(overview.categories.map(\.category) == Category.allCases)
-        #expect(overview.cities.map { "\($0.name) \($0.howMany)" } == ["London 2, 1 of them probably", "New York 2, 1 of them probably", "Copenhagen 1", "Florence 1", "Leeds 1", "Lisbon 1", "Munich 1", "Porto 1, probably"])
-        for (search, count) in [(Search(words: "tiny"), 2), (Search(words: "london noodle"), 1), (Search(city: "London"), 2), (Search(words: "zzz"), 0)] {
+        #expect(overview.cities.map { "\($0.name) \($0.howMany)" } == ["London 4, 1 of them probably", "New York 2, 1 of them probably", "Copenhagen 1", "Florence 1", "Leeds 1", "Lisbon 1", "Munich 1", "Porto 1, probably"])
+        for (search, count) in [(Search(words: "tiny"), 2), (Search(words: "london noodle"), 1), (Search(city: "London"), 4), (Search(words: "zzz"), 0)] {
             try await found.look(for: search)
             #expect(found.saves.count == count)
         }

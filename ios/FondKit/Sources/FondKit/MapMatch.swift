@@ -19,6 +19,12 @@ public struct Spot: Identifiable {
     let location: CLLocation
     /// Of a city or a neighbourhood, in meters.
     var radius: CLLocationDistance = 0
+    /// All of it on one line, also with what the short one leaves out, such as a part of the city.
+    var fullAddress: String?
+    /// False when Apple doesn't say what it is.
+    var hasKind = true
+    /// Or a temple. Not among the sights, because Apple also has small ones by the name of a famous one.
+    var isChurch = false
     /// For Apple's own card and nothing else. nil only in tests.
     public let item: MKMapItem?
 
@@ -97,12 +103,12 @@ struct Wanted: Hashable {
         return first
     }
 
-    private enum Address { case same, other, unclear }
+    enum Address { case same, other, unclear }
 
     /// Never looked up: Apple finds "7 Boundary Street, London" 18 km away in Erith. The one on its map is written in its own
     /// way, such as "12 Saint Martin's Lane" for "12 Upper St. Martin's Lane", so a number and most of the street are enough.
     /// other: neither fits. When only one does, that says nothing.
-    private func compare(_ spot: Spot) -> Address {
+    func compare(_ spot: Spot) -> Address {
         guard let address, let theirs = spot.address else { return .unclear }
         let place = Set([city, country, spot.city].compactMap(\.self).flatMap(Self.words))
         func parts(_ address: String) -> (numbers: Set<String>, street: [String]) {
@@ -118,14 +124,14 @@ struct Wanted: Hashable {
         return isStreet && isNumber ? .same : isStreet || isNumber ? .unclear : .other
     }
 
-    private var town: String { Self.joined(city, country) }
+    var town: String { Self.joined(city, country) }
 
     /// How far from its middle a neighbourhood goes. For a street Apple says 70 meters. For a borough it's a circle around all of it,
     /// which can hold half the city.
-    private static func reach(_ neighbourhood: Spot) -> CLLocationDistance { min(max(neighbourhood.radius, 1000), 3000) }
+    static func reach(_ neighbourhood: Spot) -> CLLocationDistance { min(max(neighbourhood.radius, 1000), 3000) }
 
     /// nil when Apple doesn't know it. It then gives something else, such as the city, a street that sounds like it, or the same name far away.
-    @MainActor private func neighbourhood(_ middle: (String) async throws -> Spot?) async throws -> Spot? {
+    @MainActor func neighbourhood(_ middle: (String) async throws -> Spot?) async throws -> Spot? {
         guard let area, city != nil, let around = try await middle(Self.joined(area, town)), Self.words(around.name) == Self.words(area),
               let center = try await middle(town), around.location.distance(from: center.location) < 20_000 else { return nil }
         return around
@@ -150,7 +156,7 @@ struct Wanted: Hashable {
         return rest.isEmpty && (harmless.isSuperset(of: extra) || compare(spot) == .same) ? .close : nil
     }
 
-    private func isInTown(_ spot: Spot, _ fit: NameFit) -> Bool {
+    func isInTown(_ spot: Spot, _ fit: NameFit) -> Bool {
         if let city { return ([spot.city].compactMap(\.self) + spot.within).contains { Self.words($0) == Self.words(city) } }
         // A lake or a mountain often has no city. A restaurant's name is too common for that, and one can be called "Black Lake".
         return !isFood && spot.isSight && fit == .exact && country.flatMap(Self.code) != nil && !isInAnotherCountry(spot)

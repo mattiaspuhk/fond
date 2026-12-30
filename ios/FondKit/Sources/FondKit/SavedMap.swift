@@ -31,7 +31,8 @@ public final class SavedMap {
         public init(category: Category? = nil, city: String? = nil) { (self.category, self.city) = (category, city) }
     }
 
-    private enum Answer { case at(Spot), nowhere }
+    /// maybe: what to ask "Is it this one?" about. Often nothing.
+    private enum Answer { case at(Spot), nowhere(maybe: [Spot]) }
 
     /// False until every save is in, so nothing is called missing too early.
     public private(set) var hasLoaded = false
@@ -101,6 +102,10 @@ public final class SavedMap {
         entries(filter).filter { if case .nowhere = answer($0.wanted) { true } else { false } }
     }
 
+    /// What to ask "Is it this one?" about for a missing place, best first. Only a question: it's no pin, and the server
+    /// hears nothing of it until they say yes.
+    public func suggestions(for entry: Entry) -> [Spot] { if case .nowhere(let maybe) = answer(entry.wanted) { maybe } else { [] } }
+
     /// Not looked for yet.
     public func waiting(_ filter: Filter) -> Int { entries(filter).count { answer($0.wanted) == nil } }
 
@@ -122,13 +127,41 @@ public final class SavedMap {
         return found.sorted { ($1.count, $0.name) < ($0.count, $1.name) }.map(\.name)
     }
 
+    // MARK: "Show on map"
+
+    /// Whether to offer it. It never looks a place up, because names only go to Apple when the map is open.
+    public func isOnMap(_ save: Save, _ place: Place) -> Bool {
+        switch answer(Entry(save: save, place: place).wanted) {
+        case .at: true
+        case .nowhere: false
+        case nil: place.applePlaceId != nil
+        }
+    }
+
+    /// The place someone wants to see. The map goes there and then calls `stopShowing`.
+    public private(set) var toShow: Entry.ID?
+    public func show(_ save: Save, _ place: Place) { toShow = Entry(save: save, place: place).id }
+    public func stopShowing() { toShow = nil }
+
+    public enum Shown: Equatable { case looking, at(Pin.ID), gone }
+    /// How far along that is.
+    public var shown: Shown? {
+        guard let toShow else { return nil }
+        guard let entry = entries.first(where: { $0.id == toShow }) else { return hasLoaded ? .gone : .looking }
+        return switch answer(entry.wanted) {
+        case .at(let spot): .at(spot.id)
+        case .nowhere: .gone
+        case nil: .looking
+        }
+    }
+
     // MARK: Looking places up
 
     private func answer(_ wanted: Wanted) -> Answer? { wanted.placeID.flatMap { spots[$0] }.map(Answer.at) ?? answers[wanted] }
 
-    /// Looks up everything that hasn't been yet: first what the filter shows, and first what someone picked.
+    /// Looks up what the filter shows and hasn't been looked up yet, first what someone picked.
     /// Throws when Apple Maps can't be reached. Calling it again goes on where it stopped.
-    public func lookUp(first filter: Filter) async throws {
+    public func lookUp(_ filter: Filter) async throws {
         defer { isWaiting = false }
         while let next = nextUp(filter) {
             if let since = doubted[next] { try await wait(aMinuteAfter: since) }
@@ -141,26 +174,37 @@ public final class SavedMap {
     }
 
     private func nextUp(_ filter: Filter) -> Wanted? {
-        let open = entries(filter).map(\.wanted) + entries.map(\.wanted)
+        let shown = entries(filter)
+        let open = (shown.filter { $0.id == toShow } + shown).map(\.wanted)
         let fresh = open.filter { answer($0) == nil && doubted[$0] == nil }
+        if toShow != nil, let first = fresh.first { return first }
         return fresh.first { $0.placeID != nil } ?? fresh.first ?? open.first { answer($0) == nil }
     }
 
     private func ask(_ wanted: Wanted) async throws -> Answer? {
         guard let id = wanted.placeID else {
+            var seen: [Spot] = []
             let found = try await wanted.find {
                 try await waitForRoom()
-                return try await apple.search($0)
+                let some = try await apple.search($0)
+                seen += some
+                return some
             } middle: { try await middle(of: $0) }
-            if let found { spots[found.id] = found }
-            return found.map(Answer.at) ?? .nowhere
+            if let found {
+                spots[found.id] = found
+                return .at(found)
+            }
+            // From what Apple just said, so it costs no other search.
+            let maybe = try await wanted.suggestions(in: seen) { try await middle(of: $0) }
+            for spot in maybe { spots[spot.id] = spot }
+            return .nowhere(maybe: maybe)
         }
         try await waitForRoom()
         if let spot = try await apple.spot(id) {
             spots[id] = spot
             return .at(spot)
         }
-        if doubted.removeValue(forKey: wanted) != nil { return .nowhere }
+        if doubted.removeValue(forKey: wanted) != nil { return .nowhere(maybe: []) }
         doubted[wanted] = now()
         return nil
     }

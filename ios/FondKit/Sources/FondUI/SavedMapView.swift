@@ -5,14 +5,16 @@ import SwiftUI
 /// Every saved place that is on Apple's map. Only Apple's data belongs on this screen: Google's terms don't allow its own next to it.
 struct SavedMapView: View {
     let list: SavesList
+    let map: SavedMap
     @Binding var problem: String?
-    @State private var map: SavedMap
     @State private var filter = SavedMap.Filter()
     @State private var camera = MapCameraPosition.automatic
     @State private var region: MKCoordinateRegion?
     @State private var size = CGSize.zero
     @State private var tapped: SavedMap.Pin.ID?
     @State private var finding: SavedMap.Entry?
+    /// Someone asked to see one place, so the map doesn't move to all of them as they come in.
+    @State private var staysPut = false
     @State private var path = NavigationPath()
     /// Fond couldn't be reached, in words.
     @State private var notLoaded: String?
@@ -22,22 +24,18 @@ struct SavedMapView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(list: SavesList, problem: Binding<String?>) {
-        (self.list, _problem) = (list, problem)
-        _map = State(initialValue: SavedMap(in: list))
-    }
-
     var body: some View {
         NavigationStack(path: $path) {
             theMap
                 .withoutBar()
                 .navigationTitle("Map")
-                .navigationDestination(for: Missing.self) { _ in MissingPlaces(map: map, filter: filter) { finding = $0 } }
+                .navigationDestination(for: Missing.self) { _ in MissingPlaces(map: map, filter: filter) { confirm($0, $1) } find: { finding = $0 } }
                 .opensSaves(of: list, growingIn: cards, problem: $problem)
         }
         // Every time the tab opens, because there may be new saves.
         .task { await load() }
-        .task(id: LookUp(filter: filter, isOpen: map.waiting(.init()) > 0 && finding == nil && !isCutOff)) { await lookUp() }
+        .task(id: LookUp(filter: filter, isOpen: map.waiting(filter) > 0 && finding == nil && !isCutOff)) { await lookUp() }
+        .onChange(of: map.shown, initial: true) { showWhatTheyAskedFor() }
         .sheet(item: $finding) { entry in
             FindPlaceSheet(place: entry.place, title: entry.isPicked ? "Find another" : "Find it on the map") { name, city, id in
                 run { try await list.correctPlace(entry.save, entry.place, name: name, city: city, applePlaceID: id) }
@@ -56,8 +54,12 @@ struct SavedMapView: View {
             .annotationTitles(.hidden) // only read out
         }
         // As pins come in, until someone moves the map themselves.
-        .onChange(of: pins.map(\.id)) { if !camera.positionedByUser { show(pins) } }
-        .onChange(of: filter) { show(pins) }
+        .onChange(of: pins.map(\.id)) { if !camera.positionedByUser, !staysPut { show(pins) } }
+        .onChange(of: filter) {
+            guard map.toShow == nil, tapped == nil else { return }
+            staysPut = false
+            show(pins)
+        }
         .onMapCameraChange(frequency: .onEnd) { region = $0.region }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .safeAreaInset(edge: .top, spacing: 0) { FilterBar(map: map, filter: $filter) }
@@ -69,7 +71,7 @@ struct SavedMapView: View {
                 path.append(OpenSave(save: entry.save, from: nil))
             } confirm: { entry in
                 tapped = nil
-                run { try await list.confirmPlace(entry.save, entry.place, applePlaceID: pin.id) }
+                confirm(entry, pin.spot)
             } findAnother: { entry in
                 tapped = nil
                 finding = entry
@@ -94,6 +96,22 @@ struct SavedMapView: View {
         }
         let street = 1500 * MKMapPointsPerMeterAtLatitude(first.spot.coordinate.latitude)
         withAnimation(reduceMotion ? nil : .smooth) { camera = .rect(all.insetBy(dx: -max(all.width * 0.45, street), dy: -max(all.height * 0.2, street))) }
+    }
+
+    /// "Show on map" on a save's page.
+    private func showWhatTheyAskedFor() {
+        guard let shown = map.shown else { return }
+        (filter, path, finding, staysPut) = (.init(), .init(), nil, true)
+        switch shown {
+        case .looking: tapped = nil
+        case .at(let id):
+            show(map.pins(.init()).filter { $0.id == id })
+            tapped = id
+            map.stopShowing()
+        case .gone:
+            problem = "Apple Maps doesn't have this place any more. You can find another on the save's page."
+            map.stopShowing()
+        }
     }
 
     // MARK: What isn't on the map
@@ -142,8 +160,10 @@ struct SavedMapView: View {
     /// Not while someone is searching for a place themselves, so that they get Apple's answers first.
     private func lookUp() async {
         guard finding == nil, !isCutOff else { return }
-        do { try await map.lookUp(first: filter) } catch { isCutOff = !Task.isCancelled }
+        do { try await map.lookUp(filter) } catch { isCutOff = !Task.isCancelled }
     }
+
+    private func confirm(_ entry: SavedMap.Entry, _ spot: Spot) { run { try await list.confirmPlace(entry.save, entry.place, applePlaceID: spot.id) } }
 
     private func run(_ work: @escaping () async throws -> Void) {
         Task { problem = await problemWith(work) ?? problem }
@@ -171,7 +191,7 @@ struct SavedMapView: View {
 
 private extension SavedMap.Pin {
     /// For VoiceOver.
-    var label: String { [entry.place.headline, entry.place.whereItIs, entry.save.category.name].compactMap(\.self).joined(separator: ", ") }
+    var label: String { [entry.place.headline, entry.place.whereItIs, entry.save.category.name, isPicked ? nil : "spot not confirmed"].compactMap(\.self).joined(separator: ", ") }
 }
 
 private extension MKMapRect {
@@ -367,22 +387,33 @@ private struct AppleCard: View {
 }
 #endif
 
-/// Places Apple's map doesn't surely have. A tap leads to picking the right one.
+/// Places Apple's map doesn't surely have. When it has something that could be it, this asks. Otherwise a tap leads to picking the right one.
 private struct MissingPlaces: View {
     let map: SavedMap
     let filter: SavedMap.Filter
+    let confirm: (SavedMap.Entry, Spot) -> Void
     let find: (SavedMap.Entry) -> Void
 
     var body: some View {
-        let missing = map.missing(filter)
+        let missing = map.missing(filter).map { (entry: $0, maybe: map.suggestions(for: $0)) }
+        let (asked, rest) = (missing.filter { !$0.maybe.isEmpty }, missing.filter(\.maybe.isEmpty))
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Apple Maps has no place, or more than one, with this name and city. Tap one to pick the right place.").foregroundStyle(QuietText())
+            // Lazy, so only the maps on screen are loaded.
+            LazyVStack(alignment: .leading, spacing: 16) {
                 if map.waiting(filter) > 0 { Text("\(map.waiting(filter)) more are still being looked up.").foregroundStyle(QuietText()) }
-                RowGroup {
-                    ForEach(missing) { entry in
-                        Button { find(entry) } label: { Row(entry.place.headline, value: entry.place.whereItIs, symbol: "magnifyingglass") }
-                            .accessibilityHint("Finds it on the map")
+                if !asked.isEmpty {
+                    Text("Apple Maps may have these under another name, or more than once. They go on the map when you say which one it is.").foregroundStyle(QuietText())
+                    ForEach(asked, id: \.entry.id) { item in
+                        IsItThisOne(entry: item.entry, spots: item.maybe) { confirm(item.entry, $0) } findAnother: { find(item.entry) }
+                    }
+                }
+                if !rest.isEmpty {
+                    Text("Apple Maps has nothing that is surely \(asked.isEmpty ? "one of these" : "one of the rest"). Tap one to pick the right place.").foregroundStyle(QuietText())
+                    RowGroup {
+                        ForEach(rest, id: \.entry.id) { item in
+                            Button { find(item.entry) } label: { Row(item.entry.place.headline, value: item.entry.place.whereItIs, symbol: "magnifyingglass") }
+                                .accessibilityHint("Finds it on the map")
+                        }
                     }
                 }
             }
@@ -391,5 +422,73 @@ private struct MissingPlaces: View {
         }
         .overlay { if missing.isEmpty { ContentUnavailableView("Everything is on the map", systemImage: "checkmark.circle") } }
         .bigTitle("Not on the map")
+    }
+}
+
+/// One saved place, and what Apple Maps has that could be it. Apple's names and addresses only ever stand next to its map.
+private struct IsItThisOne: View {
+    let entry: SavedMap.Entry
+    let spots: [Spot]
+    let confirm: (Spot) -> Void
+    let findAnother: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: entry.place.headline).font(.headline)
+                if let place = entry.place.whereItIs { Text(verbatim: place).foregroundStyle(QuietText()) }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            smallMap
+            if spots.count == 1, let item = spots[0].item {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Is it this one?").foregroundStyle(QuietText())
+                    NameAndAddress(item: item)
+                }
+                .accessibilityElement(children: .combine)
+                SideBySide {
+                    Button { confirm(spots[0]) } label: { Text("Yes, it is").frame(maxWidth: .infinity) }.secondButton()
+                    Button(action: findAnother) { Text("Find another").frame(maxWidth: .infinity) }.secondButton()
+                }
+            } else {
+                Text("Is it one of these?").foregroundStyle(QuietText())
+                ForEach(Array(spots.enumerated()), id: \.element.id) { i, spot in
+                    if let item = spot.item {
+                        Button { confirm(spot) } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text(verbatim: "\(i + 1)").fontWeight(.bold).monospacedDigit()
+                                NameAndAddress(item: item).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+                                Text("This one").fontWeight(.semibold)
+                            }
+                            .padding(12)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .background(.fill.tertiary, in: .rect(cornerRadius: 12, style: .continuous))
+                    }
+                }
+                Button(action: findAnother) { Text("Find another").frame(maxWidth: .infinity) }.secondButton()
+            }
+        }
+        .padding(16)
+        .background(.fill.quaternary, in: SaveCard.shape)
+    }
+
+    private var smallMap: some View {
+        let points = spots.map { MKMapPoint($0.coordinate) }
+        let around = MKMapRect(around: points)
+        // At least a few streets, and room for the pins, which stand above where they point.
+        let street = 350 * MKMapPointsPerMeterAtLatitude(spots[0].coordinate.latitude)
+        let shown = around.insetBy(dx: -max(around.width * 0.25, street), dy: -max(around.height * 0.35, street))
+        return Map(initialPosition: .rect(shown), interactionModes: []) {
+            ForEach(Array(spots.enumerated()), id: \.element.id) { i, spot in
+                if spots.count == 1, let item = spot.item { Marker(item: item) } else { Marker("", monogram: Text(verbatim: "\(i + 1)"), coordinate: spot.coordinate) }
+            }
+        }
+        .frame(height: 150)
+        .clipShape(.rect(cornerRadius: 12, style: .continuous))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

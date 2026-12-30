@@ -12,6 +12,7 @@ struct SavePage: View {
     @State private var finding: OnePlace?
     @State private var fixingCity: OnePlace?
     @Environment(Session.self) private var session
+    @Environment(SavedMap.self) private var map
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -101,9 +102,10 @@ struct SavePage: View {
             HStack(spacing: 0) {
                 Button { openInMaps(place) } label: { Row(place.headline, value: place.whereItIs, symbol: "arrow.triangle.turn.up.right.diamond.fill") }
                     .accessibilityHint("Opens Maps")
-                if !place.isGuess {
+                if !place.isGuess || map.isOnMap(save, place) {
                     Menu {
-                        Button("Find another place", systemImage: "mappin.and.ellipse") { finding = OnePlace(place) }
+                        if map.isOnMap(save, place) { Button("Show on map", systemImage: "map") { map.show(save, place) } }
+                        if !place.isGuess { Button("Find another place", systemImage: "mappin.and.ellipse") { finding = OnePlace(place) } }
                         if place.canFixCity { Button("Fix the city", systemImage: "building.2") { fixingCity = OnePlace(place) } }
                     } label: {
                         Image(systemName: "ellipsis").dynamicTypeSize(...DynamicTypeSize.accessibility1).frame(width: 44, height: 50).contentShape(.rect)
@@ -140,6 +142,7 @@ struct SavePage: View {
 
     private var filing: some View {
         RowGroup {
+            if let onlyPlace, map.isOnMap(save, onlyPlace) { Button { map.show(save, onlyPlace) } label: { Row("Show on map", value: nil, symbol: "chevron.right") } }
             Button { isMoving = true } label: { Row(save.category.name, value: "Move", symbol: "chevron.right") }
             Button { isWriting = true } label: { Row(save.note ?? "Add a note", value: save.note == nil ? nil : "Edit", symbol: "chevron.right") }
         }

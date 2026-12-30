@@ -57,7 +57,9 @@ private extension Spot {
             id: id, name: item.name ?? "", city: address?.cityName,
             within: address?.cityWithContext?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? [],
             country: address?.region?.identifier, address: item.address?.shortAddress, isFood: item.pointOfInterestCategory.map(food.contains) ?? false, isSight: item.pointOfInterestCategory.map(sights.contains) ?? true,
-            location: item.location, item: item
+            location: item.location, fullAddress: item.address?.fullAddress.replacing("\n", with: ", "), hasKind: item.pointOfInterestCategory != nil,
+            isChurch: item.pointOfInterestCategory?.rawValue == "MKPOICategoryReligiousSite", // it has no name in Swift yet
+            item: item
         )
     }
 }
