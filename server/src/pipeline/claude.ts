@@ -30,8 +30,8 @@ export interface Question<T> {
 export type AskClaude = <T>(question: Question<T>) => Promise<T>;
 
 /**
- * Claude answered, but not with something we can use, and would probably do the same again. The step
- * is over. Any other error (no network, rate limit, overloaded) is worth another try of the job.
+ * Claude gave no answer we can use, and would probably do the same again: it refused, was cut off, or was sent
+ * more than it takes. The step is over. Any other error (no network, rate limit, overloaded) is worth another try of the job.
  */
 export class NoUsableAnswer extends Error {}
 
@@ -83,6 +83,8 @@ function parseJson(text: string): unknown {
 function callFailed(step: string, err: unknown): Error {
   if (err instanceof Anthropic.APIUserAbortError) return new Error(`Claude call cancelled in ${step}`);
   if (!(err instanceof Anthropic.APIError)) return new Error(`Claude call failed in ${step}: ${err instanceof Error ? err.name : 'unknown error'}`);
+  // Too many or too detailed stills. The same video makes the same request every time.
+  if (err.status === 413) return new NoUsableAnswer(`Too much to send to Claude in ${step}`);
   return new Error(`Claude call failed in ${step}: ${[err.status ?? 'no connection', err.type, err.requestID].filter(Boolean).join(' ')}`);
 }
 

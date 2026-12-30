@@ -29,6 +29,9 @@ export interface PostData {
 
 const HAS_PLACES: readonly (Category | null)[] = ['food_place', 'travel_spot'];
 
+/** Japanese and Chinese put no space after a sentence. */
+const SENTENCE_END = /(?<=[.!?…])\s+|(?<=[。！？])\s*/;
+
 const NOTHING_TO_READ: ExtractionResult = { category: 'other', title: null, summary: null, tags: [], data: null };
 
 export interface ExtractorOptions {
@@ -67,7 +70,7 @@ export function postExtractor({ ask, askAboutVideo, readVideo, videoSenders = []
       if (!caption && !footage) return done(job.earlier ?? NOTHING_TO_READ);
 
       const screen = footage ? ((await attempt(readScreen(ask, footage.stills, job))) ?? '') : '';
-      const speech = (footage?.speech ?? []).flatMap((s) => s.split(/(?<=[.!?…。！？])\s+/)).join('\n');
+      const speech = (footage?.speech ?? []).flatMap((s) => s.split(SENTENCE_END)).join('\n');
       const material: Material = { platform: post.platform, authorHandle: post.authorHandle, words: { caption, screen, speech }, stills: footage?.stills ?? [] };
 
       let result = job.earlier;
@@ -123,7 +126,10 @@ function withEarlier(now: ExtractionResult, earlier: ExtractionResult): Extracti
     const at = seen.findIndex((s) => normalise(s.name) === normalise(p.name));
     return at === -1 ? p : join(p, seen.splice(at, 1)[0]!);
   });
-  return { ...base, data: { ...(base.data as PostData), places: [...found, ...seen], possible: before.possible } satisfies PostData };
+  const places = [...found, ...seen];
+  // What was only possible then may be named now.
+  const possible = before.possible.filter((p) => !places.some((known) => normalise(known.name) === normalise(p.name)));
+  return { ...base, data: { ...(base.data as PostData), places, possible } satisfies PostData };
 }
 
 /** One place that was found twice. For it and each detail, the creator's own words go first, then what was found now. */

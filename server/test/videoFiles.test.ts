@@ -116,6 +116,11 @@ describe('downloading a video', () => {
     expect(asked).toHaveLength(0);
   });
 
+  it('names a problem with our own disk, not the connection', async () => {
+    meta(video());
+    await expect(downloadVideo(LINK, join(folder, 'no-such-folder', 'video.mp4'), never)).rejects.toThrow('Video download failed: ENOENT');
+  });
+
   it('never quotes the signed link in an error', async () => {
     const answers: Answer[] = [Object.assign(new TypeError(`fetch failed for ${LINK}`), { cause: { code: 'ECONNRESET' } }), new Response('', { status: 403 }), redirect(`https://www.instagram.com/?next=${LINK}`), new Response('', { status: 500 })];
     for (const answer of answers) {
@@ -208,6 +213,13 @@ describe('running another program', () => {
   });
   it('says so when the program is missing', async () => {
     await expect(runProgram('fond-no-such-program', [], { signal: never, timeoutMs: 5000 })).rejects.toThrow('fond-no-such-program is not installed');
+  });
+  it('a program that cannot start says nothing about the video', async () => {
+    const locked = join(folder, 'locked');
+    writeFileSync(locked, '', { mode: 0o600 });
+    const error = await runProgram(locked, [], { signal: never, timeoutMs: 5000 }).catch((err: unknown) => err);
+    expect(error).not.toBeInstanceOf(ProgramFailed);
+    expect((error as Error).message).toContain('could not start: EACCES');
   });
 });
 
