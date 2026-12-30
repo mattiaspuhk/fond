@@ -76,6 +76,22 @@ describe('a process of its own', () => {
     const fetchPage = pageFetcher(async (url) => ({ status: url.endsWith('robots.txt') ? 404 : 200, headers: { 'content-type': 'text/html' }, body: Readable.from([Buffer.from(big)]) }), (html, url, s) => readPageApart(html, url, s, room));
     await expect(fetchPage('https://example.com/', signal)).rejects.toThrow(NoPage);
   });
+  it('that cannot start says nothing about the file, so it is read later', async () => {
+    const node = process.execPath;
+    process.execPath = MEASURE; // a file that is no program
+    try {
+      const fetchPage = pageFetcher(async (url) => ({ status: url.endsWith('robots.txt') ? 404 : 200, headers: { 'content-type': 'text/html' }, body: Readable.from([Buffer.from(page)]) }));
+      for (const reading of [() => fetchPage('https://example.com/', signal), () => readExportApart('{}')]) {
+        const error = await reading().catch((err: unknown) => err);
+        expect(error).not.toBeInstanceOf(NoPage);
+        expect(error).not.toBeInstanceOf(TooMuchToRead);
+        expect((error as Error).message).toContain('could not start: EACCES');
+      }
+    } finally {
+      process.execPath = node;
+    }
+    expect(await readExportApart('{"saved_saved_collections":[]}')).toBe('collections_file');
+  });
   it('stops with its job', async () => {
     const stopped = new AbortController();
     const reading = readPageApart(pages['as many objects as fit']!(), 'https://example.com/', stopped.signal);

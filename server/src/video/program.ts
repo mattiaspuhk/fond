@@ -24,17 +24,18 @@ export function runProgram(name: string, args: string[], options: { signal: Abor
   return new Promise((resolve, reject) => {
     options.signal.throwIfAborted();
     const child = spawn(name, args, { env: { PATH: process.env.PATH }, stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'], signal: options.signal, timeout: options.timeoutMs, killSignal: 'SIGKILL' });
-    running.add(child);
+    if (child.pid !== undefined) running.add(child); // killing one that never started kills our whole process group
     const out: Buffer[] = [];
-    let notStarted: string | undefined;
-    child.stdout!.on('data', (chunk: Buffer) => out.push(chunk));
+    child.on('error', (err: NodeJS.ErrnoException) => {
+      if (child.pid !== undefined) return; // it did start, and "close" follows
+      // Our server's fault, not the file's, so never a ProgramFailed.
+      reject(new Error(err.code === 'ENOENT' ? `${name} is not installed` : `${name} could not start: ${err.code ?? 'unknown'}`));
+    });
+    child.stdout?.on('data', (chunk: Buffer) => out.push(chunk)); // there is none when the server has too many files open
     child.stdin?.on('error', () => {}).end(options.input); // it may be gone before it has read everything
-    child.on('error', (err: NodeJS.ErrnoException) => { notStarted = err.code ?? 'unknown'; }); // "close" follows
     child.on('close', (code, killedBy) => {
       running.delete(child);
       if (options.signal.aborted) reject(new Error(`${name} was cancelled`));
-      // Our server's fault, not the file's, so never a ProgramFailed.
-      else if (notStarted) reject(new Error(notStarted === 'ENOENT' ? `${name} is not installed` : `${name} could not start: ${notStarted}`));
       else if (code !== 0) reject(new ProgramFailed(`${name} stopped with ${killedBy ?? `code ${code}`}`, killedBy !== null || code === STOPPED));
       else resolve(Buffer.concat(out));
     });

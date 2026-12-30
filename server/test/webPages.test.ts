@@ -195,6 +195,13 @@ describe('a page somebody saved', () => {
     expect((await save(URL_, fakeClaude({ stop: 'refusal', text: '' }))).first).toMatchObject({ category: 'other', state: 'read', title: { value: 'FAKE article', source: 'website' } });
   });
 
+  it('that is too much for one request to Claude keeps what the other steps found', async () => {
+    web[URL_] = html({ title: 'FAKE orzo', body: data(orzo) });
+    const { first, kept } = await save(URL_, fakeClaude({ ...foodPlace, category: 'recipe', summary: 'FAKE summary' }, { status: 413, message: 'FAKE' }));
+    expect(first).toMatchObject({ category: 'recipe', title: { value: 'Lemon orzo' } });
+    expect(await kept()).toMatchObject({ summary: 'FAKE summary', error: 'Too much to send to Claude in recipe' });
+  });
+
   // The real reader, with the answers of a made-up site.
   const reader = (status: number, body: string, robots = '') => pageFetcher(async (url) => ({ status: url.endsWith('/robots.txt') ? 200 : status, headers: { 'content-type': 'text/html' }, body: (await import('node:stream')).Readable.from([Buffer.from(url.endsWith('/robots.txt') ? robots : body)]) }));
   it.each([

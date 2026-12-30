@@ -311,6 +311,12 @@ describe("the creator's own page", () => {
     expect(again.requests).toHaveLength(2);
   });
 
+  it('a page that is too much for one request ends only that step', async () => {
+    const { result, data } = await extract(LINKED, fakeClaude(filed, orzo, { status: 413, message: 'FAKE' }), { pages: web({ [url]: HTML() }).pages });
+    expect(result).toMatchObject({ category: 'recipe', error: 'Too much to send to Claude in same_dish' });
+    expect(data!.recipe).toMatchObject({ website_url: null, ingredients: [{ amount: { source: 'creator' } }, { amount: null }] });
+  });
+
   it('an answer about the page as it was does not count for what it says now', async () => {
     const first = await extract(LINKED, fakeClaude(filed, orzo, isIt, { status: 529, message: 'overloaded' }), { pages: web({ [url]: HTML() }).pages });
     const again = fakeClaude({ ...isIt, same_dish: false });
