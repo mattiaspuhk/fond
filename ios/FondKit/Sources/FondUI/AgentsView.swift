@@ -4,19 +4,18 @@ import SwiftUI
 /// Which AI agents can read their saves: let one in, see when each last came, and shut one out.
 struct AgentsView: View {
     @Environment(Session.self) private var session
-    /// nil until the server has answered.
-    @State private var agents: [AgentToken]?
+    /// nil until the server has answered. The first are those that signed in, the others were given a token.
+    @State private var agents: (signedIn: AgentConnections, tokens: [AgentToken])?
     @State private var isAdding = false
-    @State private var isRemoving: AgentToken?
     @State private var notLoaded: String?
     @State private var problem: String?
 
     var body: some View {
         Form {
             Section {
-                Button("Connect an agent", systemImage: "plus") { isAdding = true }.tint(.primary).listItemTint(.primary)
+                Button("Connect an agent", systemImage: "plus") { isAdding = true }.tint(.primary).listItemTint(.primary).disabled(agents == nil)
             } footer: {
-                Text("An AI agent on your computer, such as Claude Code, can use your saves to plan a trip. It can read all of them, with your notes, and can't change anything.")
+                Text("An AI agent, such as Claude, can use your saves to plan a trip. It can read all of them, with your notes, and can't change anything.")
             }
             if let notLoaded {
                 Section {
@@ -25,7 +24,16 @@ struct AgentsView: View {
                 }
             }
             if let agents {
-                if !agents.isEmpty { Section("Can read your saves") { ForEach(agents) { row($0) } } }
+                if !agents.tokens.isEmpty || !agents.signedIn.connections.isEmpty {
+                    Section("Can read your saves") {
+                        ForEach(agents.signedIn.connections) { agent in
+                            AgentRow(name: agent.name, detail: agent.fromWhere(), button: "Disconnect", warning: "It can't read anything from now on. To let it in again, sign in from it again.") { await take { try await session.disconnect(agent.id) } }
+                        }
+                        ForEach(agents.tokens) { agent in
+                            AgentRow(name: agent.name, detail: agent.lastUsed(), button: "Remove", warning: "Its token stops working at once. To let it in again, connect it again.") { await take { try await session.revokeAgentToken(agent.id) } }
+                        }
+                    }
+                }
             } else if notLoaded == nil {
                 ProgressView().frame(maxWidth: .infinity)
             }
@@ -34,51 +42,69 @@ struct AgentsView: View {
         .smallTitle()
         .task { await load() }
         .refreshable { await load() }
-        .sheet(isPresented: $isAdding, onDismiss: { Task { await load() } }) { NewAgentSheet() }
+        .sheet(isPresented: $isAdding, onDismiss: { Task { await load() } }) { NewAgentSheet(canSignIn: agents?.signedIn.canSignIn == true) }
         .alert(for: $problem)
     }
 
-    private func row(_ agent: AgentToken) -> some View {
-        // Next to each other, or below each other when the letters are large.
-        ViewThatFits(in: .horizontal) {
-            HStack { words(agent).lineLimit(1); Spacer(minLength: 12); remove(agent) }
-            VStack(alignment: .leading, spacing: 8) { words(agent); remove(agent) }
-        }
-        .confirmationDialog("Stop this agent from reading your saves?", isPresented: Binding { isRemoving?.id == agent.id } set: { if !$0 { isRemoving = nil } }, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { Task { await take(away: agent) } }
-        } message: {
-            Text("Its token stops working at once. To let it in again, connect it again.")
-        }
-    }
-
-    private func words(_ agent: AgentToken) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: agent.name)
-            Text(verbatim: agent.lastUsed()).font(.subheadline).foregroundStyle(QuietText())
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func remove(_ agent: AgentToken) -> some View {
-        Button("Remove", role: .destructive) { isRemoving = agent }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(Text(verbatim: "Remove \(agent.name)"))
-    }
-
     private func load() async {
-        notLoaded = await problemWith { agents = try await session.agentTokens() }
+        notLoaded = await problemWith {
+            async let signedIn = session.agentConnections()
+            async let tokens = session.agentTokens()
+            agents = try await (signedIn, tokens)
+        }
     }
 
-    private func take(away agent: AgentToken) async {
-        problem = await problemWith { try await session.revokeAgentToken(agent.id) }
+    private func take(away: () async throws -> Void) async {
+        problem = await problemWith(away)
         await load()
     }
 }
 
-/// Gives an agent a name, and then shows its token. That is the only time anyone can see it.
+/// An agent, with the button that shuts it out.
+private struct AgentRow: View {
+    /// Its own words, or the person's.
+    let name: String
+    let detail: String
+    let button: LocalizedStringKey
+    let warning: LocalizedStringKey
+    let shutOut: () async -> Void
+    @State private var isAsking = false
+
+    var body: some View {
+        // Next to each other, or below each other when the letters are large.
+        ViewThatFits(in: .horizontal) {
+            HStack { words.lineLimit(1); Spacer(minLength: 12); action }
+            VStack(alignment: .leading, spacing: 8) { words; action }
+        }
+        .confirmationDialog("Stop this agent from reading your saves?", isPresented: $isAsking, titleVisibility: .visible) {
+            Button(button, role: .destructive) { Task { await shutOut() } }
+        } message: {
+            Text(warning)
+        }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: name)
+            Text(verbatim: detail).font(.subheadline).foregroundStyle(QuietText())
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var action: some View {
+        Button(button, role: .destructive) { isAsking = true }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text("\(Text(button)) \(name)"))
+    }
+}
+
+/// How to let an agent in. It signs in by itself when it can. Otherwise it gets a name here, and then its token, which
+/// is shown only this once.
 private struct NewAgentSheet: View {
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
+    let canSignIn: Bool
+    @State private var withToken = false
     @State private var name = "Claude Code"
     @State private var new: NewAgentToken?
     @State private var isMaking = false
@@ -90,9 +116,11 @@ private struct NewAgentSheet: View {
     var body: some View {
         NavigationStack {
             ScrollingPage {
-                if let new { made(new) } else { asking }
+                if let new { made(new) } else if canSignIn, !withToken { signingIn } else { asking }
             } action: {
-                if new == nil {
+                if canSignIn, !withToken {
+                    Button { dismiss() } label: { Text("Done").frame(maxWidth: .infinity) }
+                } else if new == nil {
                     Button { Task { await make() } } label: { Text("Create token").frame(maxWidth: .infinity) }.disabled(isMaking || words.isEmpty)
                 } else {
                     Button { dismiss() } label: { Text("Done").frame(maxWidth: .infinity) }
@@ -108,6 +136,14 @@ private struct NewAgentSheet: View {
     }
 
     private var words: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    @ViewBuilder private var signingIn: some View {
+        Text("Add Fond to your agent. It opens a page where you sign in and allow it to read your saves.").font(.headline)
+        ToCopy(title: "For Claude Code, paste this in Terminal", words: session.claudeCodeCommand(), button: "Copy command")
+        ToCopy(title: "For another agent, add this address", words: session.agentAddress, button: "Copy address")
+        Text("Some agents can't sign in. They need a token, which you copy once.").font(.subheadline).foregroundStyle(QuietText())
+        Button { withToken = true } label: { Text("Use a token instead").frame(maxWidth: .infinity) }.secondButton()
+    }
 
     @ViewBuilder private var asking: some View {
         Text("What do you call it?").font(.headline)
