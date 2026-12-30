@@ -78,7 +78,7 @@ private struct IngredientRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: isTall ? .leading : .trailing, spacing: 2) {
-                if let howMuch = ingredient.howMuch { Text(verbatim: howMuch).fontWeight(.semibold) }
+                if let howMuch = ingredient.howMuch { Text(verbatim: howMuch).fontWeight(ingredient.amount?.source == .estimated ? .light : .semibold) } // a guess is thin
                 Text(ingredient.origin).font(.subheadline).foregroundStyle(QuietText())
             }
             .multilineTextAlignment(isTall ? .leading : .trailing)

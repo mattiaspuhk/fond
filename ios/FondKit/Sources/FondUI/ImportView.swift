@@ -14,7 +14,7 @@ struct ImportView: View {
             if let running = session.lastImport, running.status == .saving {
                 ProgressView(value: Double(running.done), total: Double(max(running.total, 1))) { Text(verbatim: running.progress).monospacedDigit() }.tint(.primary)
                 Text("You can leave this page. Fond goes on by itself.").foregroundStyle(QuietText())
-            } else if let over = session.lastImport {
+            } else if let over = session.lastImport, problem == nil { // that was about another file
                 Label { Text(verbatim: over.result) } icon: { Image(systemName: over.status == .done ? "checkmark.circle" : "exclamationmark.circle") }
             } else {
                 Text("Instagram can give you a file with everything you saved there. Fond takes the link, the date and who posted it, and doesn't keep the file.")
