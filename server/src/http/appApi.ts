@@ -161,7 +161,7 @@ const AgentConnections = z.object({ can_sign_in: z.boolean(), connections: z.arr
 
 const REFUSALS = ['link_expired', 'already_linked', 'instagram_taken'] as const satisfies readonly LinkRefusal[];
 const LINKS_REFUSED = ['not_a_link', 'from_instagram', 'from_tiktok'] as const satisfies readonly LinkRefused[];
-const FILES_REFUSED = ['unknown_file', 'collections_file', 'too_many_posts', 'still_importing'] as const satisfies readonly FileRefused[];
+const FILES_REFUSED = ['unknown_file', 'collections_file', 'too_many_posts', 'still_importing', 'too_many_old_saves'] as const satisfies readonly FileRefused[];
 const ApiError = z.object({ error: z.enum(['bad_request', 'signed_out', 'sign_in_refused', 'not_found', 'too_big', 'too_many_requests', ...REFUSALS, ...LINKS_REFUSED, ...FILES_REFUSED]) }).openapi('ApiError');
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({ description, content: { 'application/json': { schema } } });

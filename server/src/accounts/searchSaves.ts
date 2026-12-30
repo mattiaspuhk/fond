@@ -4,16 +4,16 @@
  * accents and languages without spaces work the same way as in evidence.ts. Old saves with only a link can be many
  * times more, so Postgres leaves out those that can't match. While we compare, nobody else gets an answer.
  */
-import { and, eq, not, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, not, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { posts, saves } from '../db/schema.ts';
+import { extractions, posts, saves } from '../db/schema.ts';
 import { CATEGORIES, CATEGORY_LABELS, type Category } from '../lib/categories.ts';
 import { cityNames, isInCity, usualCity } from '../lib/cities.ts';
 import { NO_EDGES, normalise } from '../pipeline/evidence.ts';
 import { isLoose, isLooseLink, listed, pageOf, saveRows, type ListedSave, type SaveRow, type SavesPage } from './savesList.ts';
 
-/** The newest of those that can match. Comparing this many takes a tenth of a second. */
-export const MOST_COMPARED = 20_000;
+/** Of the old saves that can match, the newest. Comparing this many takes a tenth of a second. What Fond has read is always compared. */
+const MOST_LINKS = 20_000;
 
 export interface Search {
   /** Every word has to be in the save, at the start of a word: "nood lon" finds noodles in London. */
@@ -29,25 +29,28 @@ export interface Search {
   after?: string | undefined;
 }
 
-export const searchSaves = async (db: Db, userId: string, search: Search): Promise<SavesPage> => pageOf((await findSaves(db, userId, search)).map((s) => s.save));
+export const searchSaves = async (db: Db, userId: string, search: Search): Promise<SavesPage> => pageOf((await findSaves(db, userId, search)).found.map((s) => s.save));
 
 /** A save as it's shown, and the row it was made from. */
 export interface FoundSave { row: SaveRow; save: ListedSave }
 
 /**
  * Every save this search finds, after the one it goes on from. Saves that carry the words in their name come first,
- * then the rest, each newest first. Those still being read aren't in it.
+ * then the rest, each newest first. Those still being read aren't in it. isCut: there were more old saves with only a
+ * link than we compare, so an older one can be missing.
  */
-export async function findSaves(db: Db, userId: string, { words = '', category, city, tag, done, links, after }: Search): Promise<FoundSave[]> {
+export async function findSaves(db: Db, userId: string, { words = '', category, city, tag, done, links, after }: Search): Promise<{ found: FoundSave[]; isCut: boolean }> {
   const wanted = wordsIn(words);
-  if (!wanted.length && words.trim()) return []; // only punctuation or emoji
+  if (!wanted.length && words.trim()) return { found: [], isCut: false }; // only punctuation or emoji
   // The save to go on after is always read, also when it has been changed since.
   const last = after ? sql`${saves.id}::text = ${after}` : undefined; // an agent can send anything
-  const looseToo = wanted.length ? or(not(isLoose), mayHold(wanted), last) : undefined;
-  const mayMatch = links || (wanted.length && !category) ? looseToo : or(not(isLoose), last);
   // Without words they are in the order of their dates, so what comes before it isn't read at all.
   const further = after && !wanted.length ? sql`(${saves.savedAt}, ${saves.id}) <= (select s.saved_at, s.id from ${saves} s where s.id::text = ${after} and s.user_id = ${userId})` : undefined;
-  const all = (await saveRows(db, and(eq(saves.userId, userId), mayMatch, further)).limit(MOST_COMPARED)).map((row) => {
+  const newestLinks = db.select({ id: saves.id }).from(saves).innerJoin(posts, eq(posts.id, saves.postId))
+    .leftJoin(extractions, and(eq(extractions.postId, posts.id), eq(extractions.isCurrent, true)))
+    .where(and(eq(saves.userId, userId), isLoose, wanted.length ? mayHold(wanted) : undefined, further)).orderBy(desc(saves.savedAt), desc(saves.id)).limit(MOST_LINKS + 1);
+  const linksToo = links || (wanted.length > 0 && !category) ? inArray(saves.id, newestLinks) : undefined;
+  const all = (await saveRows(db, and(eq(saves.userId, userId), or(not(isLoose), last, linksToo), further))).map((row) => {
     const save = listed(row);
     const name = wordsIn([save.title?.value, ...save.places.map((p) => p.name)].join(' '));
     return { row, save, name, inName: holds(name, wanted) };
@@ -55,14 +58,16 @@ export async function findSaves(db: Db, userId: string, { words = '', category, 
   const ranked = [...all.filter((s) => s.inName), ...all.filter((s) => !s.inName)];
   // Looked up before anything is left out, so that paging goes on when that save has just been moved or deleted.
   const start = after ? ranked.findIndex((s) => s.save.id === after) + 1 : 0;
-  if (after && !start) return [];
-  return ranked.slice(start).filter(({ row, save, name, inName }) => isThere(row, save)
+  if (after && !start) return { found: [], isCut: false };
+  const isCut = all.filter(({ save }) => isLooseLink(save) && save.id !== after).length > MOST_LINKS;
+  const found = ranked.slice(start).filter(({ row, save, name, inName }) => isThere(row, save)
     && (links ? save.state === 'link_only' : !isLooseLink(save) || (wanted.length > 0 && !category))
     && (!category || save.category === category)
     && (!city || save.places.some((p) => isInCity(p, city)))
     && (!tag || row.found?.tags.some((t) => normalise(t) === normalise(tag)))
     && (done === undefined || save.done === done)
     && (inName || holds([...name, ...otherWords(row, save)], wanted)));
+  return { found, isCut };
 }
 
 export interface Overview {

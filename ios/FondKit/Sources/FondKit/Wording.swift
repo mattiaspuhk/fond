@@ -206,6 +206,7 @@ extension FondError {
         case .refused(.unknownFile): "Fond doesn't recognise this file. Pick saved_posts.json, from an export in the JSON format."
         case .refused(.collectionsFile): "This file lists your collections. Pick saved_posts.json, from the same folder."
         case .refused(.tooManyPosts): "This file holds more than 50,000 posts, and Fond can't take that many at once."
+        case .refused(.tooManyOldSaves): "You've already brought in 100,000 old saves, and Fond can't take more than that."
         case .refused(.stillImporting): "Fond is still adding the posts from your last file. Try again when those are in."
         case .refused(.badRequest), .broken: "Something went wrong at Fond. Try again in a bit."
         }

@@ -1,6 +1,6 @@
 /** Old saves from Instagram's export: reading the file, and saving what is in it. Every file here is FAKE. */
 import { readFileSync } from 'node:fs';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claimLink, newLinkCode, signIn } from '../src/accounts/accounts.ts';
 import { startImport, type Import } from '../src/accounts/addSaves.ts';
@@ -166,6 +166,15 @@ describe('importing', () => {
     await t.db.update(imports).set({ createdAt: new Date(Date.now() - 90_000_000) }); // its job got lost
     expect(await start('D')).toMatchObject({ status: 'saving' });
   });
+
+  it('someone with 100,000 old saves cannot bring in more, also when they deleted them', async () => {
+    const add = (from: number, to: number) => t.db.execute(sql`with p as (insert into posts (id, platform, url) select gen_random_uuid(), 'instagram', 'https://www.instagram.com/p/FAKE' || i || '/' from generate_series(${sql.raw(`${from}, ${to}`)}) i returning id)
+      insert into saves (id, user_id, post_id, source, saved_at, deleted_at) select gen_random_uuid(), ${me}, id, 'import', now(), now() from p`);
+    await add(1, 99_999);
+    expect(await bring(older([{ code: 'A' }]))).toMatchObject({ added: 1 });
+    expect(await startImport(t.asDb, t.queue, me, older([{ code: 'B' }]))).toBe('too_many_old_saves');
+    expect(await bring(older([{ code: 'B' }]), await person('FAKE_BOB'))).toMatchObject({ added: 1 });
+  }, 60_000);
 
   it('that keeps failing says so, and what was saved stays', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});

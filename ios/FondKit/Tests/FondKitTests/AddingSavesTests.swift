@@ -136,7 +136,7 @@ import Testing
         #expect(session.lastImport == nil)
     }
 
-    @Test(arguments: [("too_many_posts", FondError.refused(.tooManyPosts), "50,000"), ("still_importing", .refused(.stillImporting), "still adding")])
+    @Test(arguments: [("too_many_posts", FondError.refused(.tooManyPosts), "50,000"), ("too_many_old_saves", .refused(.tooManyOldSaves), "100,000 old saves"), ("still_importing", .refused(.stillImporting), "still adding")])
     func aFileFondCannotTakeSaysWhy(why: String, error: FondError, words: String) async throws {
         let (session, _) = FakeServer(.refused(422, why)).session()
         await #expect(throws: error) { try await session.importSaves(from: Data()) }

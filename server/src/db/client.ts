@@ -11,7 +11,8 @@ export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
 export const migrationsFolder = fileURLToPath(new URL('./migrations', import.meta.url));
 
 export function connect(url: string) {
-  const sql = postgres(url, { max: 5 });
+  // Without jit, because Postgres would spend a fifth of a second preparing a query over someone's saves that takes a twentieth.
+  const sql = postgres(url, { max: 5, connection: { jit: 'off' } });
   const db = drizzle(sql, { schema });
   return { db: db as unknown as Db, close: () => sql.end() };
 }

@@ -96,7 +96,8 @@
               "unknown_file",
               "collections_file",
               "too_many_posts",
-              "still_importing"
+              "still_importing",
+              "too_many_old_saves"
             ]
           }
         },

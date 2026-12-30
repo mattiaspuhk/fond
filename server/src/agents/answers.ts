@@ -81,7 +81,8 @@ const Save = z.object({
 
 export const SavesFound = z.object({
   results: z.array(Save),
-  next_cursor: z.string().nullable().describe('Pass this as cursor for more. Null when this is all.'),
+  next_cursor: z.string().nullable().describe('Pass this as cursor for more. Null when there is no more to get.'),
+  may_be_missing_links: z.boolean().describe('True when the user has more old Instagram saves with only a link than one search looks through. Then the oldest of those can be missing, so never say that this is all of them. Another word, or more of it, can find them. Saves that Fond has read are never missing for this reason.'),
   link_only_count: z.int().describe('How many old Instagram saves there are of which Fond has only the link. They are only in the results when you ask for them with link_only, or when a word is in the name of who posted it or in the note. Those that the user put in a category are in the results like any other, and not in this count.'),
 });
 
@@ -104,8 +105,8 @@ export const PlacesFound = z.object({
 });
 
 export async function savesFor(db: Db, userId: string, search: Search, limit: number): Promise<z.infer<typeof SavesFound>> {
-  const [found, app, links] = await Promise.all([findSaves(db, userId, search), mapsAppOf(db, userId), countLinks(db, userId)]);
-  return { results: found.slice(0, limit).map((one) => saveOf(one, app)), next_cursor: nextAfter(found.map((s) => s.save), limit) ?? null, link_only_count: links };
+  const [{ found, isCut }, app, links] = await Promise.all([findSaves(db, userId, search), mapsAppOf(db, userId), countLinks(db, userId)]);
+  return { results: found.slice(0, limit).map((one) => saveOf(one, app)), next_cursor: nextAfter(found.map((s) => s.save), limit) ?? null, may_be_missing_links: isCut, link_only_count: links };
 }
 
 /** Null when it isn't theirs, was deleted or never existed. */
@@ -124,7 +125,7 @@ export interface PlaceSearch { city?: string | undefined; category?: 'food_place
 
 /** Sorted by city and then area, so that places close to each other are together. */
 export async function placesFor(db: Db, userId: string, { city, category, done, limit, offset }: PlaceSearch): Promise<z.infer<typeof PlacesFound>> {
-  const [found, app] = await Promise.all([findSaves(db, userId, { category }), mapsAppOf(db, userId)]);
+  const [{ found }, app] = await Promise.all([findSaves(db, userId, { category }), mapsAppOf(db, userId)]);
   const all = found.flatMap(({ save }) => save.places.map((place) => ({ place, save })));
 
   const places = new Map<string, z.infer<typeof PlacesFound>['places'][number]>();
