@@ -15,7 +15,7 @@ import { cleanUp } from '../src/jobs/cleanUp.ts';
 import { CLEAN_UP } from '../src/jobs/queue.ts';
 import { newId } from '../src/lib/ids.ts';
 import { clientFinder, UnknownClient } from '../src/oauth/clients.ts';
-import { swapRefreshToken } from '../src/oauth/connections.ts';
+import { isLetIn, swapRefreshToken } from '../src/oauth/connections.ts';
 import type { Get } from '../src/web/fetchPage.ts';
 import { testApp, testServer } from './helpers.ts';
 
@@ -40,7 +40,7 @@ function internet(more: Record<string, Reply> = {}) {
     const { status = 200, headers = {}, body = '' } = sites[url] ?? { status: 404 };
     return { status, headers: { 'content-type': 'application/json', ...headers }, body: Readable.from([Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))]) };
   };
-  return { sites, seen, find: clientFinder(get) };
+  return { sites, seen, find: clientFinder((id) => isLetIn(db, id), get) };
 }
 
 let t: Awaited<ReturnType<typeof testApp>>, db: Db, at: string, net: ReturnType<typeof internet>;
@@ -48,7 +48,7 @@ const close = async () => { if (t && !t.client.closed) await t.close(); };
 const start = async (publicUrl: string, options: Parameters<typeof testApp>[0] = {}) => {
   await close();
   net = internet();
-  t = await testApp({ publicUrl, findClient: (id) => net.find(id), checkSignIn: async () => { throw new SignInRefused('No'); }, ...options });
+  t = await testApp({ publicUrl, findClient: (id, address) => net.find(id, address), checkSignIn: async () => { throw new SignInRefused('No'); }, ...options });
   [db, at] = [t.db as unknown as Db, publicUrl];
 };
 beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
@@ -76,6 +76,9 @@ type Params = Record<string, string | undefined>;
 const query = (over: Params = {}) => new URLSearchParams(Object.entries({
   response_type: 'code', client_id: TERMINAL, redirect_uri: BACK, code_challenge: s256(VERIFIER), code_challenge_method: 'S256', state: 'FAKE state&1', resource: `${at}/mcp`, scope: 'saves:read', ...over,
 }).filter((entry): entry is [string, string] => entry[1] !== undefined)).toString();
+/** Railway's proxy says where a request is from. */
+const from = (address: string) => ({ 'x-real-ip': address });
+const madeUp = (i: number) => ({ client_id: `https://agent.fakecorp.com/made-up/${i}` });
 const page = (over?: Params, headers = {}) => t.app.request(`${at}/oauth/authorize?${query(over)}`, { headers });
 const answer = (body: Params, over?: Params, headers: Params = {}) => t.app.request(`${at}/oauth/authorize?${query(over)}`, {
   method: 'POST', headers: Object.fromEntries(Object.entries({ origin: at, 'content-type': 'application/x-www-form-urlencoded', ...headers }).filter(([, v]) => v !== undefined)) as Record<string, string>, body: new URLSearchParams(body as Record<string, string>),
@@ -177,6 +180,8 @@ describe('the consent page', () => {
       const headers = Object.fromEntries(res.headers);
       expect(headers['content-security-policy']).toMatch(/default-src 'none'.*frame-ancestors 'none'/);
       expect(headers).toMatchObject({ 'x-frame-options': 'DENY', 'cache-control': 'no-store', 'referrer-policy': 'same-origin' });
+      // An agent that opened this in a pop-up is told how it went by that pop-up, which "same-origin" would cut off from it.
+      expect(headers['cross-origin-opener-policy']).toBe('unsafe-none');
       const style = /<style>([\s\S]*)<\/style>/.exec(await res.text())![1]!;
       expect(headers['content-security-policy']).toContain(`'sha256-${createHash('sha256').update(style).digest('base64')}'`);
     }
@@ -250,7 +255,8 @@ describe('the consent page', () => {
 });
 
 describe('who the agent is', () => {
-  const why = (id: string, find = net.find) => find(id).then(() => 'known', (err: unknown) => (err instanceof UnknownClient ? err.message : `not an UnknownClient: ${String(err)}`));
+  const why = (id: string, find = net.find) => find(id, 'unknown').then(() => 'known', (err: unknown) => (err instanceof UnknownClient ? err.message : `not an UnknownClient: ${String(err)}`));
+  const nobody = async () => false;
   const about = (over: object) => ({ body: { client_id: TERMINAL, client_name: 'Fake Terminal', redirect_uris: [BACK], ...over } });
   beforeEach(async () => { await start(LIVE); });
 
@@ -266,7 +272,7 @@ describe('who the agent is', () => {
   it('refuses a public name that leads into a network, when it connects', async () => {
     const { publicOnly } = await import('../src/lib/fetchPolicy.ts');
     const inside: Get = (_url, _headers, _signal) => new Promise((_resolve, reject) => publicOnly(async () => [{ address: '10.0.0.1', family: 4 }])('agent.fakecorp.com', { all: true }, (err) => reject(err)));
-    expect(await why(TERMINAL, clientFinder(inside))).toBe('the client metadata document is not at a public address');
+    expect(await why(TERMINAL, clientFinder(nobody, inside))).toBe('the client metadata document is not at a public address');
   });
 
   it.each<[string, Reply, string]>([
@@ -285,32 +291,88 @@ describe('who the agent is', () => {
 
   it('gives up on a site that says nothing for 5 seconds, or breaks off', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => AbortSignal.abort());
-    expect(await why(TERMINAL, clientFinder(async (_url, _headers, signal) => { signal.throwIfAborted(); throw new Error('unreachable'); }))).toContain('took too long');
+    expect(await why(TERMINAL, clientFinder(nobody, async (_url, _headers, signal) => { signal.throwIfAborted(); throw new Error('unreachable'); }))).toContain('took too long');
     expect(timeout).toHaveBeenCalledWith(5000);
     timeout.mockRestore();
     const broken = new Readable({ read() { this.destroy(new Error('reset by agent.fakecorp.com')); } });
-    expect(await why(TERMINAL, clientFinder(async () => ({ status: 200, headers: { 'content-type': 'application/json' }, body: broken })))).toBe('the client metadata document could not be read');
+    expect(await why(TERMINAL, clientFinder(nobody, async () => ({ status: 200, headers: { 'content-type': 'application/json' }, body: broken })))).toBe('the client metadata document could not be read');
   });
 
-  it('remembers a document as long as it allows, at most a day, and never a failure', async () => {
+  it('remembers a document as long as it allows, at least a minute and at most a day, and never a failure', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const asked = async (cacheControl: string | undefined, seconds: number) => {
       net = internet();
       net.sites[TERMINAL]!.headers = cacheControl === undefined ? {} : { 'cache-control': cacheControl };
-      await net.find(TERMINAL);
+      await net.find(TERMINAL, 'unknown');
       vi.advanceTimersByTime(seconds * 1000);
-      await net.find(TERMINAL);
+      await net.find(TERMINAL, 'unknown');
       return net.seen.length;
     };
-    expect([await asked('public, max-age=300', 299), await asked('public, max-age=300', 301), await asked(undefined, 3599), await asked(undefined, 3601), await asked('max-age=99999999', 86_401), await asked('no-store', 0)]).toEqual([1, 2, 1, 2, 2, 2]);
+    expect([await asked('public, max-age=300', 299), await asked('public, max-age=300', 301), await asked(undefined, 3599), await asked(undefined, 3601), await asked('max-age=99999999', 86_401), await asked('no-store', 59), await asked('no-store', 61), await asked('max-age=0', 59)]).toEqual([1, 2, 1, 2, 2, 1, 2, 1]);
     net.sites[EVIL] = { status: 500 };
     expect([await why(EVIL), await why(EVIL), net.seen.filter((url) => url === EVIL).length]).toEqual([expect.stringContaining('500'), expect.stringContaining('500'), 2]);
   });
 
-  it('asks only so many new addresses a minute', async () => {
-    const answers = [];
-    for (let i = 0; i < 61; i++) answers.push(await why(`https://agent.fakecorp.com/${i}`));
-    expect([answers[59], answers[60], net.seen.length]).toEqual([expect.stringContaining('404'), expect.stringContaining('too many'), 60]);
+  it('gives up on new ones for a minute when there are too many from everywhere', async () => {
+    const flood = async (i: number) => (await page(madeUp(i), from(`203.0.113.${i % 250}`))).status;
+    for (let i = 0; i < 300; i++) expect(await flood(i)).toBe(400);
+    const res = await page({}, from('198.51.100.7'));
+    expect([res.status, res.headers.get('location'), net.seen.length]).toEqual([429, null, 300]);
+    expect(await res.text()).toContain('Wait a minute');
+  });
+});
+
+describe('a stranger who asks for made-up agents', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+  const hour = () => vi.advanceTimersByTime(3_601_000);
+  /** Everything one address can ask for in a minute, and more. */
+  const flood = async (headers: (i: number) => Record<string, string>, times = 100) => {
+    for (let i = 0; i < times; i++) await page(madeUp(i), headers(i));
+  };
+
+  it('keeps out nobody at another address', async () => {
+    await start(LIVE);
+    await flood(() => from('203.0.113.9'));
+    expect((await page({}, from('198.51.100.7'))).status).toBe(200);
+    expect((await page({ client_id: WEBSITE, redirect_uri: WEB_BACK }, from('203.0.113.9'))).status).toBe(429);
+    expect(net.seen).toHaveLength(21);
+  });
+
+  it.each<[string, (i: number) => Record<string, string>]>([
+    ['headers that anyone can make up', (i) => ({ ...from('203.0.113.9'), 'x-forwarded-for': `198.51.100.${i}`, 'cf-connecting-ip': `198.51.100.${i}`, forwarded: `for=198.51.100.${i}` })],
+    ['the many addresses that come with one IPv6 connection', (i) => from(`2001:db8:7:${i.toString(16)}::${i}`)],
+    ['the same address written in other ways', (i) => from(['2001:db8:7::1', '2001:0DB8:0007:0:0:0:0:1', '2001:db8:7:0::0001'][i % 3]!)],
+    ['IPv4 written as IPv6', (i) => from(i % 2 ? '203.0.113.9' : '::ffff:203.0.113.9')], ['an address that is none', (i) => from(`FAKE ${i}`)], ['no address', () => ({})],
+  ])('counts as one with %s', async (_what, headers) => {
+    await start(LIVE);
+    await flood(headers);
+    expect(net.seen).toHaveLength(20);
+  });
+
+  it('keeps out no agent that someone has let in, even at the same address', async () => {
+    await onThisMac();
+    await connect();
+    hour();
+    await flood((i) => from(`203.0.113.${i % 250}`), 301);
+    await flood(() => from('203.0.113.1'));
+    expect((await page({}, from('203.0.113.1'))).status).toBe(200);
+    expect((await page({ client_id: WEBSITE, redirect_uri: WEB_BACK }, from('203.0.113.1'))).status).toBe(429);
+  });
+
+  it('makes Fond forget no agent that someone has let in', async () => {
+    await onThisMac();
+    await connect();
+    hour();
+    await page();
+    for (let i = 0; i < 250; i++) {
+      if (i % 50 === 0) vi.advanceTimersByTime(61_000);
+      const { client_id } = madeUp(i);
+      net.sites[client_id] = { body: { client_id, client_name: 'x', redirect_uris: [BACK] } };
+      expect((await page({ client_id }, from(`203.0.113.${i}`))).status).toBe(200);
+    }
+    const asked = () => net.seen.filter((url) => url === TERMINAL).length;
+    const before = asked();
+    expect([(await page()).status, asked()]).toEqual([200, before]);
   });
 });
 
@@ -572,7 +634,7 @@ describe('signing in on the page', () => {
     expect(await (await answer({ answer: 'allow', who: 'me' })).text()).toContain('Sign in with Apple'); // not before
 
     const { raw } = await leave();
-    expect(raw).toMatch(/^__Host-fond_at_apple=[^;]+; Max-Age=600; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
+    expect(raw).toMatch(/(?:^|,)__Host-fond_at_apple=[^;]+; Max-Age=600; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
     const res = await signInAs('FAKE_ANN_SUB');
     expect(sentBack(res).toString()).toBe(`${LIVE}/oauth/authorize?${query()}`);
     const cookie = cookies(res);
@@ -583,6 +645,16 @@ describe('signing in on the page', () => {
     const allowed = await answer({ answer: 'allow', who: 'me' }, {}, { cookie });
     expect(allowed.headers.getSetCookie().join()).toMatch(/__Host-fond_signed_in=; Max-Age=0/);
     expect(await howMany((await tokensFrom(await swap(sentBack(allowed).searchParams.get('code')!))).access_token)).toBe(2);
+  });
+
+  it('ends with "Don\'t allow", with another Apple Account, and is only for the agent they signed in for', async () => {
+    await start(LIVE, { appleOnTheWeb: apple });
+    await person('FAKE_ANN', 0, { appleSub: 'FAKE_ANN_SUB' });
+    const cookie = cookies(await signInAs('FAKE_ANN_SUB'));
+    const isSignedIn = async (over: Params = {}) => /You're signed in/.test(await (await page(over, { cookie })).text());
+    expect([await isSignedIn(), await isSignedIn({ client_id: WEBSITE, redirect_uri: WEB_BACK }), await isSignedIn({ state: 'FAKE later' })]).toEqual([true, false, false]);
+    expect(await (await answer({ answer: 'allow', who: 'me' }, { client_id: WEBSITE, redirect_uri: WEB_BACK }, { cookie })).text()).toContain('Sign in with Apple');
+    for (const say of ['deny', 'apple']) expect((await answer({ answer: say }, {}, { cookie })).headers.getSetCookie().join()).toMatch(/__Host-fond_signed_in=; Max-Age=0/);
   });
 
   it('takes nobody back who did not leave from this browser', async () => {

@@ -11,10 +11,16 @@ import { get, NoPage, one, textOf, type Answer, type Get } from '../web/fetchPag
 const TIMEOUT_MS = 5_000;
 const MAX_BYTES = 64 * 1024;
 const KEEP_SECONDS = 3600;
+/** Also when it allows less. One sign-in needs the document up to four times, and many people can share an address. */
+const KEEP_AT_LEAST_SECONDS = 60;
 const KEEP_AT_MOST_SECONDS = 86_400;
 const MAX_KEPT = 200;
-/** Anyone can make us ask an address, so there is a limit for all of them together. */
-const NEW_ONES_A_MINUTE = 60;
+/**
+ * Anyone can make us ask for a document, so there are limits. The one for each address keeps a stranger from using up
+ * the one for everybody. Whole offices and phone networks share an address, but agents we remember don't count.
+ */
+const A_MINUTE_FOR_AN_ADDRESS = 20;
+const A_MINUTE_FOR_ALL = 300;
 
 export interface AgentClient {
   /** The address of its document. */
@@ -27,21 +33,29 @@ export interface AgentClient {
 /** We can't tell who is asking. Its message says why, for whoever makes the agent, and never repeats what the document says. */
 export class UnknownClient extends Error {}
 
-export type FindClient = (id: string) => Promise<AgentClient>;
+/** Nothing is wrong with this one. It only has to wait. */
+export class TooManyClients extends Error {}
 
-/** Remembers the documents it has read for as long as they allow, at most a day. Never remembers a failure. */
-export function clientFinder(ask: Get = get): FindClient {
-  const kept = new Map<string, { client: AgentClient; until: number }>();
-  const limited = limiter(NEW_ONES_A_MINUTE);
-  return async (id) => {
+/** from: the address that the request came from. */
+export type FindClient = (id: string, from: string) => Promise<AgentClient>;
+
+/**
+ * Remembers the documents it has read for as long as they allow, but at least a minute and at most a day. Never
+ * remembers a failure. Made-up agents can't push out one that somebody has let in, or use up its turn.
+ */
+export function clientFinder(isLetIn: (id: string) => Promise<boolean>, ask: Get = get): FindClient {
+  const kept = new Map<string, { client: AgentClient; until: number; letIn: boolean }>();
+  const [tooManyFrom, tooManyInAll] = [limiter(A_MINUTE_FOR_AN_ADDRESS), limiter(A_MINUTE_FOR_ALL)];
+  return async (id, from) => {
     const known = kept.get(id);
     if (known && known.until > Date.now()) return known.client;
     kept.delete(id);
     if (!isClientId(id)) throw new UnknownClient('client_id has to be the https address of a client metadata document');
-    if (limited('all')) throw new UnknownClient('too many new clients right now, try again in a minute');
+    const letIn = await isLetIn(id);
+    if (letIn ? tooManyFrom(`${from} ${id}`) : tooManyFrom(from) || tooManyInAll('all')) throw new TooManyClients();
     const { client, seconds } = await read(ask, id);
-    if (kept.size >= MAX_KEPT) kept.delete(kept.keys().next().value!);
-    if (seconds > 0) kept.set(id, { client, until: Date.now() + seconds * 1000 });
+    if (kept.size >= MAX_KEPT) kept.delete(([...kept].find(([, one]) => !one.letIn) ?? [...kept][0]!)[0]);
+    kept.set(id, { client, until: Date.now() + seconds * 1000, letIn });
     return client;
   };
 }
@@ -103,9 +117,9 @@ function clientFrom(id: string, text: string): AgentClient {
 const nameFrom = (claimed: string): string => [...claimed.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}]/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, 60).join('').trim();
 
 const secondsToKeep = (cacheControl: string): number => {
-  if (/\bno-(?:store|cache)\b/i.test(cacheControl)) return 0;
+  if (/\bno-(?:store|cache)\b/i.test(cacheControl)) return KEEP_AT_LEAST_SECONDS;
   const [, seconds] = /\bmax-age=(\d+)/i.exec(cacheControl) ?? [];
-  return Math.min(seconds === undefined ? KEEP_SECONDS : Number(seconds), KEEP_AT_MOST_SECONDS);
+  return Math.max(KEEP_AT_LEAST_SECONDS, Math.min(seconds === undefined ? KEEP_SECONDS : Number(seconds), KEEP_AT_MOST_SECONDS));
 };
 
 /** A program on the person's own computer, which listens there for the answer. */

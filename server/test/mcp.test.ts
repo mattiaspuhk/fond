@@ -138,6 +138,21 @@ describe('the tools', () => {
     await client.close();
   });
 
+  it('say what the answers really hold: addresses, web pages, and old saves with only a link', async () => {
+    const client = await connect();
+    const { tools } = await client.listTools();
+    const [search, one, places] = tools.map((tool) => tool.description!);
+    for (const text of [client.getInstructions()!, places!]) {
+      expect(text).not.toMatch(/doesn't know [^.]*address/);
+      expect(text).toMatch(/address is only known when a web page gave one/);
+    }
+    for (const text of [client.getInstructions(), search, one, places]) expect(text).toMatch(/made: names, addresses, /);
+    expect(search).toContain('still reading');
+    expect(one).toContain('A web page has no caption');
+    expect(places).toContain('link_only');
+    await client.close();
+  });
+
   it("a failure says nothing about the query, here or in the log", async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     await t.db.execute('alter table place_corrections rename to gone');

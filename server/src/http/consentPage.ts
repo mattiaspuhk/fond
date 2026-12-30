@@ -31,12 +31,16 @@ button.link{min-height:2.75rem;padding:0;text-align:left;background:none;font-we
 /**
  * Nobody may show this page inside their own, where they could lay something over "Allow". Forms are left out of the
  * policy on purpose: browsers hold it against the redirect after "Allow", which has to leave this site.
+ *
+ * Agents on the web open it in a pop-up, and many wait for a message from that pop-up once it's back at their own
+ * address. Any other opener policy here cuts the two apart for good. All that an opener can do to this page is send the
+ * window elsewhere or close it: it can't read or press anything.
  */
 export const PAGE_HEADERS = {
   'content-security-policy': `default-src 'none'; style-src 'sha256-${createHash('sha256').update(STYLE).digest('base64')}'; base-uri 'none'; frame-ancestors 'none'`,
   'x-frame-options': 'DENY',
   'x-content-type-options': 'nosniff',
-  'cross-origin-opener-policy': 'same-origin',
+  'cross-origin-opener-policy': 'unsafe-none',
   // Not "no-referrer": the form would then come without saying where it's from.
   'referrer-policy': 'same-origin',
 };
