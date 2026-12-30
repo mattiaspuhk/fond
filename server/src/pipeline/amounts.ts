@@ -3,7 +3,7 @@
  * "1.5 tbsp" are the same amount, and "2 tbsp" is not in "12 tbsp", "1/2 tbsp" or "2-3 tbsp". Number words and
  * spelled-out units are English. In other languages, digits work, and a unit has to be spelled as in the quote.
  */
-import { containsWords, NO_EDGES, normalise } from './evidence.ts';
+import { containsWords, names, NO_EDGES, normalise } from './evidence.ts';
 
 /** A word, or a number as "#1.5", or a range as "#2~3". */
 type Token = string;
@@ -18,6 +18,8 @@ const SPELLINGS: Record<string, string[]> = {
 const SPELLED = new Map(Object.entries(SPELLINGS).flatMap(([unit, ways]) => ways.map((way) => [way, unit])));
 /** After a number, these say how much of it, not how many. "2" isn't what "2 tbsp" says. */
 const UNITS = new Set([...Object.keys(SPELLINGS), 'cup', 'pint', 'quart', 'clove', 'tin', 'can', 'jar', 'bottle', 'packet', 'pack', 'bag', 'block', 'ball', 'slice', 'piece', 'pinch', 'dash', 'splash', 'drizzle', 'glug', 'drop', 'knob', 'handful', 'bunch', 'sprig', 'stalk', 'stick', 'sheet', 'head', 'spoon', 'spoonful', 'scoop', 'inch', 'mm', 'percent']);
+/** Can stand before a unit: "3 heaped tsp" is 3 tsp. */
+const SIZES = new Set(['heaped', 'heaping', 'level', 'rounded', 'scant', 'generous', 'big', 'large', 'small']);
 
 const FRACTION = /[\u00bc-\u00be\u2150-\u215e]/g;
 /** "1½" becomes "1 1/2". Otherwise taking accents off would make it 11/2. */
@@ -48,7 +50,7 @@ function asWord(word: string): Token {
   if (TENS[word]) return asNumber(TENS[word]);
   if (word === 'half') return '#0.5';
   const one = singular(word);
-  return SPELLED.get(one) ?? one;
+  return SPELLED.get(one) ?? one.replace(/ie$/, 'y'); // so that "berries" and "berry" are the same
 }
 
 function singular(word: string): string {
@@ -89,15 +91,33 @@ function joined(pieces: Token[]): Token[] {
   return out;
 }
 
-/** Where inner starts in outer, or -1. Japanese has no spaces, so there an end may be part of a longer piece. */
-function find(outer: Token[], inner: Token[]): number {
-  if (!inner.length) return -1;
-  return outer.findIndex((_, at) => inner.every((t, i) => {
+/** A piece of a text in tokens. Counted in tokens, with the letter as the part after the point. */
+interface Span { from: number; to: number }
+const LETTER = 1 / 1024;
+
+/** Where inner stands when it starts at this token of outer, or null. Japanese has no spaces, so there an end may be part of a longer piece. */
+function standsAt(outer: Token[], inner: Token[], at: number, isSame = (a: Token, b: Token) => a === b): Span | null {
+  const span = { from: at, to: at + inner.length };
+  const fits = inner.length > 0 && inner.every((t, i) => {
     const there = outer[at + i];
-    if (there === t) return true;
-    return there !== undefined && !isNumber(t) && !isNumber(there) && NO_EDGES.test(t) && ((i === 0 && there.endsWith(t)) || (i === inner.length - 1 && there.startsWith(t)));
-  }));
+    if (there !== undefined && isSame(there, t)) return true;
+    if (there === undefined || isNumber(t) || isNumber(there) || !NO_EDGES.test(t)) return false;
+    if (i === 0 && there.endsWith(t)) span.from = at + (there.length - t.length) * LETTER;
+    else if (i === inner.length - 1 && there.startsWith(t)) span.to = at + i + t.length * LETTER;
+    else return false;
+    return true;
+  });
+  return fits ? span : null;
 }
+
+/** Everywhere the text has this whole name, whatever its endings. */
+const spansOf = (text: Token[], name: Token[]): Span[] => text.flatMap((_, at) => standsAt(text, name, at, isSameWord) ?? []);
+/** Where inner starts in outer, or -1. */
+const find = (outer: Token[], inner: Token[]): number => outer.findIndex((_, at) => standsAt(outer, inner, at));
+const overlap = (a: Span, b: Span): boolean => a.from < b.to && b.from < a.to;
+const isInside = (a: Span, b: Span): boolean => b.from <= a.from && a.to <= b.to;
+/** "butter" in "peanut butter". */
+const isPartOf = (a: Span, b: Span): boolean => isInside(a, b) && (b.from < a.from || a.to < b.to);
 
 /** True when these words are in the text, letter for letter, and no number at either end was cut short: "400 g tins" isn't all of "2 x 400 g tins". */
 function isIn(text: string, quote: string): boolean {
@@ -107,9 +127,69 @@ function isIn(text: string, quote: string): boolean {
   return at !== -1 && !(isNumber(said[0]) && all[at - 1] === 'x');
 }
 
-/** True when a word of the name is there: "2 tbsp soy" is about "soy sauce". Endings may differ, as in Estonian "manna" and "mannat". */
-const mentions = (tokens: Token[], name: string): boolean => read(name).some((word) => !isNumber(word) && (word.length > 2 || NO_EDGES.test(word))
-  && (find(tokens, [word]) !== -1 || (word.length > 4 && tokens.some((t) => t.slice(0, 5) === word.slice(0, 5)))));
+/** The same word, give or take an ending, as in Estonian "manna" and "mannat". "Butternut" isn't "butter" with an ending. */
+function isSameWord(a: Token, b: Token): boolean {
+  if (a === b || isNumber(a) || isNumber(b)) return a === b;
+  let same = 0;
+  while (a[same] !== undefined && a[same] === b[same]) same++;
+  return same > 4 && Math.max(a.length, b.length) - same < 3;
+}
+
+/** Words of the name that stand together, whatever their order, without the rest: "soy" for "soy sauce", "cloves garlic" for "garlic cloves". */
+function partsOf(said: Token[], name: Token[]): Span[] {
+  const parts: (Span & { counts: boolean })[] = [];
+  said.forEach((token, at) => {
+    for (const word of name) {
+      if (isNumber(word)) continue;
+      const span = standsAt([token], [word], 0, isSameWord);
+      if (!span) continue;
+      const last = parts.at(-1);
+      const counts = word.length > 2 || NO_EDGES.test(word);
+      if (last?.to === at + span.from) Object.assign(last, { to: at + span.to, counts: last.counts || counts });
+      else parts.push({ from: at + span.from, to: at + span.to, counts });
+      break;
+    }
+  });
+  return parts.filter((part) => part.counts);
+}
+
+/** With these, "a pinch of salt and pepper" is a pinch of both. "2 tbsp oil and honey" doesn't say how much honey. */
+const VAGUE = new Set(['pinch', 'dash', 'splash', 'drizzle', 'glug', 'drop', 'knob', 'handful']);
+
+/**
+ * True when the amount in the quote is this ingredient's and not another's. `before` and `after` are the words around
+ * the quote, which can have cut a name short: "30 g butter" out of "30 g butter beans".
+ */
+function isFor({ before, said, after }: { before: Token[]; said: Token[]; after: Token[] }, amount: Token[], name: Token[], others: Token[][]): boolean {
+  const all = [...before, ...said, ...after];
+  const quote = { from: before.length, to: before.length + said.length };
+  const here = standsAt(said, amount, find(said, amount))!;
+  const given = { from: here.from + quote.from, to: here.to + quote.from };
+  const theirs = others.flatMap((other) => spansOf(all, other)).filter((span) => overlap(span, quote));
+
+  const whole = spansOf(all, name).filter((own) => overlap(own, quote) && !theirs.some((their) => isPartOf(own, their)));
+  const parts = partsOf(said, name).map(({ from, to }) => ({ from: from + quote.from, to: to + quote.from }))
+    .filter((own) => !theirs.some((their) => overlap(own, their) && !isPartOf(their, own)));
+
+  const isNextTo = (a: Span, b: Span) => a.to <= b.from && all.slice(Math.ceil(a.to), Math.floor(b.from)).every((t) => t === 'of');
+  return (whole.length ? whole : parts).some((own) => {
+    const rivals = theirs.filter((their) => isInside(their, quote) && !overlap(their, own) && !overlap(their, given));
+    // The cloves in "2 cloves garlic" are garlic.
+    if (isInside(own, given)) return !(rivals.length && UNITS.has(all[Math.floor(own.from)]!));
+    const isShared = all[Math.ceil(given.to)] === 'each' || (amount.some((t) => VAGUE.has(t)) && all[Math.floor(own.from) - 1] === 'and');
+    return isShared || !rivals.some((their) => (given.to <= their.from && their.to <= own.from) || (own.to <= their.from && their.to <= given.from)
+      || (isNextTo(own, given) && isNextTo(given, their)) || (isNextTo(their, given) && isNextTo(given, own)));
+  });
+}
+
+/** True when the text names this ingredient on its own, and not only inside another's name: "peanut butter" doesn't name butter. */
+export function namesApart(text: string, name: string, others: string[]): boolean {
+  if (!names(text, name)) return false;
+  const [all, own] = [read(text), read(name)];
+  const theirs = others.map(read).flatMap((other) => spansOf(all, other));
+  const spans = spansOf(all, own);
+  return !spans.length || spans.some((span) => !theirs.some((their) => isPartOf(span, their)));
+}
 
 export interface GivenAmount { text: string; quantity: number | null; quantity_max: number | null; unit: string | null }
 
@@ -121,22 +201,27 @@ export function backsAmount(text: string, quote: string | null, amount: GivenAmo
   if (quote === null || !isIn(text, quote)) return false;
   const [said, wanted] = [read(quote), read(amount.text)];
   const at = find(said, wanted);
-  if (at === -1 || !mentions(said, name)) return false;
+  if (at === -1) return false;
+  const [all, own, theirs] = [read(text), read(name), others.map(read)];
+  const longest = Math.max(own.length, ...theirs.map((other) => other.length));
+  const isIts = all.some((_, start) => standsAt(all, said, start)
+    && isFor({ before: all.slice(Math.max(0, start - longest), start), said, after: all.slice(start + said.length, start + said.length + longest) }, wanted, own, theirs.filter((other) => other.join(' ') !== own.join(' '))));
+  if (!isIts) return false;
   // Two 400 g tins aren't 400 g.
   if (isNumber(wanted[0]) && (said[at - 1] === 'x' || isNumber(said[at - 1]))) return false;
 
-  const own = read(name);
   const rest = said.filter((t, i) => isNumber(t) && (i < at || i >= at + wanted.length));
-  if (rest.length && others.some((other) => find(own, read(other)) === -1 && find(said, read(other)) !== -1)) return false;
+  if (rest.length && theirs.some((other) => find(own, other) === -1 && find(said, other) !== -1)) return false;
 
   if (amount.quantity === null) return true;
   const number = numberFor(amount.quantity, amount.quantity_max);
   const i = wanted.findIndex(isNumber);
   if (wanted[i] !== number) return false;
-  if (amount.unit === null) return !UNITS.has(said[at + i + 1] ?? '');
+  if (amount.unit === null) return !UNITS.has(said.slice(at + i + 1).find((t) => !SIZES.has(t)) ?? '');
   const unit = read(amount.unit);
   const after = wanted[i + 1] === 'x' ? i + 2 : i + 1;
-  return find(wanted.slice(after, after + unit.length), unit) === 0 || find(wanted.slice(Math.max(0, i - unit.length), i), unit) === 0;
+  const size = wanted.slice(after).findIndex((t) => !SIZES.has(t));
+  return [after, after + size].some((from) => find(wanted.slice(from, from + unit.length), unit) === 0) || find(wanted.slice(Math.max(0, i - unit.length), i), unit) === 0;
 }
 
 /** The unit in "2 tins", as it's spelled there. Null in "2" or "2 large". */
@@ -145,12 +230,21 @@ export function unitIn(text: string): string | null {
   return word && /^[\d\u00bc-\u00be\u2150-\u215e]/.test(text.trim()) && UNITS.has(asWord(word.toLowerCase())) ? word : null;
 }
 
-/** For servings. The number has to stand next to a word that isn't a unit, so "2 tbsp" doesn't back "serves 2". */
-export function backsCount(text: string, quote: string | null, count: number, max: number | null, of: string | null): boolean {
+/** Ends the search for what a number counts: "serves 2 with rice". */
+const NOT_COUNTED = new Set(['-', 'with', 'and', 'or', 'as', 'for', 'in', 'to']);
+
+/** For servings. The number has to stand next to a word that isn't a unit or one of the ingredients, so neither "2 tbsp" nor "2 large eggs" backs "serves 2". */
+export function backsCount(text: string, quote: string | null, count: number, max: number | null, of: string | null, ingredients: string[] = []): boolean {
   if (quote === null || !isIn(text, quote)) return false;
   const said = read(quote);
   const at = said.indexOf(numberFor(count, max));
-  return at !== -1 && said.length > 1 && !UNITS.has(said[at + 1] ?? '') && (of === null || find(said, read(of)) !== -1);
+  if (at === -1 || said.length === 1 || UNITS.has(said[at + 1] ?? '')) return false;
+  const others = ingredients.map(read);
+  if (of !== null) return find(said, read(of)) !== -1 && !others.some((other) => other.join(' ') === read(of).join(' '));
+  const next = said.slice(at + 1, at + 4);
+  const end = next.findIndex((t) => NOT_COUNTED.has(t));
+  const counted = end === -1 ? next : next.slice(0, end);
+  return !others.some((other) => partsOf(counted, other).length);
 }
 
 /** For how long a dish takes: "1 hour 15" backs 75. A sum of two times is ours, so "10 min prep, 20 min cooking" doesn't back 30. */

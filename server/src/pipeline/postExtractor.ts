@@ -60,7 +60,7 @@ export interface ExtractorOptions {
 
 export function postExtractor({ ask, askAboutVideo, pages, readVideo, videoSenders = [] }: ExtractorOptions): Extractor {
   return {
-    version: 'post-2',
+    version: 'post-4',
     videoSenders: readVideo ? videoSenders : [],
     async run(post, job) {
       if (post.platform === 'web' && post.url && pages) return readWebPage(post.url, job, ask, pages.fetchPage);
@@ -157,26 +157,26 @@ async function watch(link: string | null, job: ExtractionJob, readVideo?: ReadVi
 
 /**
  * Adds what the video gave an earlier time, for a post whose link has expired since. The video can't be read
- * again, and what it showed is still true. What the caption says goes first.
+ * again, and what it showed is still true, also when the caption alone looks like another kind of post. What the
+ * caption says goes first.
  */
 function withEarlier(now: ExtractionResult, earlier: ExtractionResult): ExtractionResult {
   const [data, before] = [now.data as PostData | null, earlier.data as PostData | null];
   if (!data || !before) return data ? now : earlier;
-  const base = now.category === 'other' ? earlier : now;
-  if (base.category === 'recipe') {
-    const recipe = fuller(data.recipe, before.recipe);
-    return { ...base, data: { ...(base.data as PostData), ...(recipe && { recipe }) } satisfies PostData };
-  }
-  if (!HAS_PLACES.includes(base.category)) return base;
+  const holds = ({ places, recipe }: PostData) => Boolean(places?.length || recipe?.ingredients.length);
+  const isSameKind = now.category === earlier.category || (HAS_PLACES.includes(now.category) && HAS_PLACES.includes(earlier.category));
+  // The video told more than the caption does, so what was found in it decides what the post is.
+  const base = now.category === 'other' || (!isSameKind && holds(before)) ? earlier : now;
+  const recipe = fuller(data.recipe, before.recipe);
   const seen = [...(before.places ?? [])];
   const found = (data.places ?? []).map((p) => {
     const at = seen.findIndex((s) => normalise(s.name) === normalise(p.name));
     return at === -1 ? p : join(p, seen.splice(at, 1)[0]!);
   });
-  const places = [...found, ...seen];
+  const places = data.places || before.places ? [...found, ...seen] : null;
   // What was only possible then may be named now.
-  const possible = before.possible.filter((p) => !places.some((known) => normalise(known.name) === normalise(p.name)));
-  return { ...base, data: { ...(base.data as PostData), places, possible } satisfies PostData };
+  const possible = before.possible.filter((p) => !places?.some((known) => normalise(known.name) === normalise(p.name)));
+  return { ...base, data: { ...(base.data as PostData), places, possible, ...(recipe && { recipe }) } satisfies PostData };
 }
 
 /** Of two readings of one recipe, the one that has more amounts somebody gave. Not joined, because amounts from two readings may not fit together. */

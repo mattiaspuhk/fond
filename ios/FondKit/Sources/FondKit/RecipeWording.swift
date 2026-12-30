@@ -31,9 +31,9 @@ extension Ingredient {
     /// How much. "Probably" goes before an amount that is a guess, unless the name says it already.
     public var howMuch: String? { amount.map { source == .estimated ? $0.value : $0.source.marked($0.value) } }
 
-    /// Who gave the amount. When nobody named the ingredient, how much of it is no better known.
+    /// Who gave the amount, or who named it when nobody said how much. When nobody named the ingredient, how much of it is no better known.
     public var origin: String {
-        guard let amount else { return source == .estimated ? "\(source.label), amount not given" : "Amount not given" }
+        guard let amount else { return source == .creator ? "Amount not given" : "\(source.label), amount not given" }
         return source == .estimated ? source.label : amount.source.label
     }
 

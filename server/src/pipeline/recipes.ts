@@ -1,8 +1,8 @@
 /** The recipe in a post, and a check in code of what the creator really said. */
 import { z } from 'zod';
-import { backsAmount, backsCount, backsMinutes, backsStep, unitIn } from './amounts.ts';
+import { backsAmount, backsCount, backsMinutes, backsStep, namesApart, unitIn } from './amounts.ts';
 import type { AskClaude, Question } from './claude.ts';
-import { containsWords, names, type Source } from './evidence.ts';
+import { containsWords, type Source } from './evidence.ts';
 import { DATA_RULE, MEDIA, postAsData, shorten, VIDEO_DATA_RULE, type From, type Material } from './post.ts';
 
 const MAX_INGREDIENTS = 60;
@@ -151,21 +151,18 @@ export function checkRecipe({ words, page = '' }: Pick<Material, 'words' | 'page
     return from ? { source, from } : { source: 'estimated', from: null };
   };
   const short = (quote: string | null) => (quote !== null && quote.length <= MAX_QUOTE ? quote : null);
-  /** These carry no label of their own, so they have to be someone's words. */
-  const said = (value: string | null): string | null => {
+  /** These carry no label of their own. So they have to be someone's words, and the page's only where the label next to them is the page's. */
+  const said = (value: string | null, isFromPage: boolean): string | null => {
     const is = value?.trim();
-    return is && is.length <= MAX_NAME && [...MEDIA.map((m) => words[m]), page].some((text) => containsWords(text, is)) ? is : null;
+    return is && is.length <= MAX_NAME && [...MEDIA.map((m) => words[m]), ...(isFromPage ? [page] : [])].some((text) => containsWords(text, is)) ? is : null;
   };
 
   const listed = claimed.ingredients.filter(({ name }) => name.trim() && name.length <= MAX_NAME).slice(0, MAX_INGREDIENTS);
   const all = listed.map((i) => i.name);
-  // A guess can only be measured against amounts that somebody gave.
-  const someGiven = listed.some(({ amount }) => amount && amount.source !== 'estimated');
-
-  const ingredients = listed.map(({ name, source, part, amount, preparation, optional }): Ingredient => {
+  const found = listed.map(({ name, source, part, amount, preparation, optional }): Ingredient => {
     let given: Ingredient['amount'] = null;
     const text = withoutName(amount?.text ?? '', name);
-    if (amount && text && text.length <= MAX_AMOUNT && someGiven && !NOT_HOW_MUCH.test(text)) {
+    if (amount && text && text.length <= MAX_AMOUNT && !NOT_HOW_MUCH.test(text)) {
       const { quantity, quantity_max } = amount;
       const claimedUnit = withoutName(amount.unit ?? '', name);
       // "2 eggs" counts eggs, so its unit is null.
@@ -176,15 +173,21 @@ export function checkRecipe({ words, page = '' }: Pick<Material, 'words' | 'page
       given = { text, quantity, quantity_max, unit, ...grounds, evidence: grounds.from && quote!.trim() };
     }
     // "2 cloves garlic, crushed" names it, and so does a quote for its amount that holds the whole name in pieces.
-    const grounds = check('name', source, (text) => names(text, name) || (given?.evidence ? text.includes(given.evidence) && name.split(/\s+/).every((word) => containsWords(given.evidence!, word)) : false));
-    return { name: name.trim(), ...grounds, part: said(part), amount: given, preparation: said(preparation), optional };
+    const grounds = check('name', source, (text) => namesApart(text, name, all) || (given?.evidence ? text.includes(given.evidence) && name.split(/\s+/).every((word) => containsWords(given.evidence!, word)) : false));
+    const isFromPage = (given ?? grounds).source === 'website';
+    return { name: name.trim(), ...grounds, part: said(part, isFromPage), amount: given, preparation: said(preparation, isFromPage), optional };
   });
+  // A guess can only be measured against amounts that somebody really gave.
+  const someGiven = found.some(({ amount }) => amount && amount.source !== 'estimated');
+  // A part that one of its ingredients lost goes for all of them, or it would be split in two.
+  const lost = new Set(listed.filter((_, i) => found[i]!.part === null).map(({ part }) => part?.trim()));
+  const ingredients = found.map((i) => ({ ...i, amount: someGiven ? i.amount : null, part: i.part !== null && lost.has(i.part) ? null : i.part }));
 
   const { servings, total_minutes: time } = claimed;
   const recipe: Recipe = {
     servings: servings && servings.value > 0 ? {
       value: servings.value, value_max: servings.value_max, makes: servings.makes?.trim() || null,
-      ...check('servings', servings.source, (text) => backsCount(text, short(servings.evidence), servings.value, servings.value_max, servings.makes?.trim() || null)),
+      ...check('servings', servings.source, (text) => backsCount(text, short(servings.evidence), servings.value, servings.value_max, servings.makes?.trim() || null, all)),
     } : null,
     total_minutes: time && time.value > 0 ? { value: Math.round(time.value), ...check('time', time.source, (text) => backsMinutes(text, short(time.evidence), time.value)) } : null,
     ingredients,
