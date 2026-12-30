@@ -13,6 +13,9 @@ public final class Session {
     /// The file with old saves they gave last, for as long as the app is open.
     public private(set) var lastImport: Import?
 
+    /// Set by the list of saves, which holds a deletion back for as long as it can be undone.
+    @ObservationIgnored var sendTheRest: (() async throws -> Void)?
+
     let server: URL
     private let client: Client
     private let tokens: any TokenStore
@@ -32,8 +35,12 @@ public final class Session {
         (me, isSignedIn) = (signedIn.me, true)
     }
 
+    /// Call before someone else is signed in here: what was changed is sent as the person who changed it.
+    public func finishSending() async throws { try await sendTheRest?() }
+
     /// Always signs this phone out. When the server can't be reached, it keeps a session that nobody has the token of.
     public func signOut() async {
+        try? await finishSending()
         _ = try? await client.signOut()
         forget()
     }
