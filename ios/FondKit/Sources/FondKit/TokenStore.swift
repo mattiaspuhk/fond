@@ -13,9 +13,12 @@ public protocol TokenStore: Sendable {
 public struct KeychainTokenStore: TokenStore {
     struct Failed: Error { let status: OSStatus }
 
-    private var query: [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: "fond.session", kSecAttrAccount: "token"] }
+    private var query: [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "token"] }
 
-    public init() {}
+    private let service: String
+
+    /// - Parameter service: another name keeps another session next to the first.
+    public init(service: String = "fond.session") { self.service = service }
 
     public func read() -> String? {
         var found: CFTypeRef?
