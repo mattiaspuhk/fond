@@ -223,6 +223,19 @@ describe('importing', () => {
       expect(await listSaves(t.asDb, bob, { only: 'links' })).toEqual({ saves: [], next: undefined, link_count: 0 });
     });
 
+    it('one that is paused is on the board and says so, also when an earlier try found nothing', async () => {
+      await bring(older([{ code: 'A' }]));
+      const { postId } = await shared('A', new Date());
+      const until = new Date(Date.now() + 3_600_000);
+      await t.db.update(posts).set({ waitsUntil: until }).where(eq(posts.id, postId));
+      const paused = { saves: [{ state: 'reading', pausedUntil: until }], link_count: 0 };
+      expect(await listSaves(t.asDb, me)).toMatchObject(paused);
+      await t.db.insert(extractions).values({ id: newId(), postId, status: 'failed', isCurrent: true, pipelineVersion: 'FAKE', contentVersion: 1 });
+      expect(await listSaves(t.asDb, me)).toMatchObject(paused);
+      await t.db.update(posts).set({ waitsUntil: null }).where(eq(posts.id, postId));
+      expect(await listSaves(t.asDb, me, { only: 'links' })).toMatchObject({ saves: [{ state: 'link_only' }], link_count: 1 });
+    });
+
     it('one that Fond could read is on the board', async () => {
       await bring(older([{ code: 'A' }]));
       const { postId } = await shared('A', new Date());

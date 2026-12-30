@@ -47,6 +47,13 @@ describe('the places in a page', () => {
       { name: 'FAKE shop', kind: null, street: '1 Fake Street', city: 'London', country: 'United Kingdom', image: null },
     ]);
   });
+  it('are apart when only the address differs, and one when it is told twice', () => {
+    const at = (streetAddress?: string, addressLocality = 'London') => ({ ...bao, address: { streetAddress, addressLocality } });
+    const streets = (...nodes: object[]) => placesIn(data(...nodes)).map((p) => p.street);
+    expect(streets(at('1 Fake Street'), at('2 Fake Street'), at('1 Fake Street', 'Leeds'))).toEqual(['1 Fake Street', '2 Fake Street', '1 Fake Street']);
+    expect(streets(at('1 Fake Street, 78701'), at('2 Fake Street, 78701'), at('Fake Station'))).toHaveLength(3);
+    expect(streets(at('12 Fake Street'), at('12 Fake St'), at())).toEqual(['12 Fake Street']);
+  });
   it.each([['no address', { ...bao, address: undefined }], ['no name', { ...bao, name: ' ' }], ['only a country', { ...bao, address: { addressCountry: 'GB' } }], ['another type', { ...bao, '@type': 'Organization' }]])('%s is no place', (_what, node) => expect(placesIn(data(node))).toEqual([]));
 });
 
@@ -162,6 +169,56 @@ describe('a page somebody saved', () => {
     const again = await save(URL_, fakeClaude(other));
     expect(again.isNew).toBe(false);
     expect(again.first).toMatchObject({ state: 'read', title: { value: 'Back again' } });
+  });
+});
+
+describe('a page that nobody has saved any more', () => {
+  it('is not opened, and is when someone saves it again', async () => {
+    web[URL_] = html({ title: 'Orzo' });
+    const claude = fakeClaude(other);
+    const add = async () => (await saveLink(t.asDb, t.queue, me, URL_)) as { save: { id: string } };
+    const ask = askClaude({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch: claude.fetch });
+    t.setExtractor(postExtractor({ ask, askAboutVideo: ask, pages: { fetchPage: fromWeb } }).run, 'FAKE-1');
+    await deleteSave(t.asDb, me, (await add()).save.id);
+    await t.drain();
+    expect(asked).toEqual([]);
+    expect(await t.db.select().from(extractions)).toEqual([]);
+    await add();
+    await t.drain();
+    expect((await listSaves(t.asDb, me)).saves).toMatchObject([{ state: 'read', title: { value: 'Orzo' } }]);
+  });
+});
+
+describe('a place in a page that was put right', () => {
+  const at = (streetAddress: string, addressLocality = 'London') => ({ ...bao, address: { ...bao.address, streetAddress, addressLocality } });
+  /** The page as it is now, read again. */
+  const readAgain = async (...branches: object[]) => {
+    await t.db.update(extractions).set({ contentVersion: 0 });
+    web[URL_] = html({ title: 'Bao Example', body: data(...branches) });
+    return (await save(URL_, fakeClaude({ ...foodPlace, title: 'Bao Example' }))).first;
+  };
+  const right = (id: string, found_name: string, place: object) => changeSave(t.asDb, me, id, { place: { found_name, ...place } });
+  const told = async () => (await listSaves(t.asDb, me)).saves[0]!.places.map((p) => [p.name, p.address?.value, p.apple_place_id]);
+
+  it('stays that branch when the page has them in another order', async () => {
+    const { id, places } = await readAgain(at('1 Fake Street'), at('2 Fake Street'));
+    await right(id, places[1]!.found_name!, { name: 'Bao Example', city: 'London', apple_place_id: 'FAKE_TWO' });
+    const both = [['Bao Example', '1 Fake Street', undefined], ['Bao Example', '2 Fake Street', 'FAKE_TWO']];
+    expect(await told()).toEqual(both);
+    await readAgain(at('2 Fake Street'), at('1 Fake Street'));
+    expect(await told()).toEqual(both.toReversed());
+    await readAgain(at('2 Fake Street'));
+    expect(await told()).toEqual([both[1]]);
+  });
+
+  it('gets no address when nobody knows which branch they meant', async () => {
+    const { id } = await readAgain(at('1 Fake Street'));
+    await right(id, 'Bao Example', { name: 'Bao Example', city: 'London', apple_place_id: 'FAKE_ONE' });
+    expect(await told()).toEqual([['Bao Example', '1 Fake Street', 'FAKE_ONE']]);
+    await readAgain(at('3 Fake Street'), at('1 Fake Street'));
+    expect(await told()).toEqual([['Bao Example', undefined, 'FAKE_ONE'], ['Bao Example', '1 Fake Street', undefined]]);
+    await readAgain(at('3 Fake Street', 'Leeds'), at('1 Fake Street'));
+    expect(await told()).toEqual([['Bao Example', '3 Fake Street', undefined], ['Bao Example', '1 Fake Street', 'FAKE_ONE']]);
   });
 });
 

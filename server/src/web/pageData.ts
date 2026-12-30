@@ -27,6 +27,8 @@ const MAX_DESCRIPTION = 1000;
 /** Longer than any real one. Keeps a page full of unclosed tags from taking minutes. */
 const MAX_TAG = 5000;
 const MAX_ADDRESS = 2000;
+/** Each one is held against those before it. */
+const MAX_PLACES = 100;
 
 export function headOf(html: string, url: string): PageHead {
   const meta = new Map<string, string>();
@@ -104,16 +106,23 @@ const ANY = new Set(['LocalBusiness', 'Store', 'ShoppingCenter', 'BookStore', 'C
 
 /** Every place on the page that has a name and an address, each once. */
 export function placesIn(html: string): PagePlace[] {
-  const found = new Map<string, PagePlace>();
+  const found: PagePlace[] = [];
   for (const node of dataIn(html).flat()) {
+    if (found.length === MAX_PLACES) break;
     const types = typesOf(node);
     if (!types.some((t) => FOOD.has(t) || TRAVEL.has(t) || ANY.has(t))) continue;
     const name = lines(node.name)[0]?.split(' | ')[0]; // some put the page's whole title there
     const address = addressOf(node.address);
-    if (!name || !address || found.has(name.toLowerCase())) continue;
-    found.set(name.toLowerCase(), { name, kind: types.some((t) => FOOD.has(t)) ? 'food_place' : types.some((t) => TRAVEL.has(t)) ? 'travel_spot' : null, ...address, image: imageOf(node) });
+    if (!name || !address || found.some((p) => p.name.toLowerCase() === name.toLowerCase() && isSame(p.city, address.city) && isSame(p.street, address.street))) continue;
+    found.push({ name, kind: types.some((t) => FOOD.has(t)) ? 'food_place' : types.some((t) => TRAVEL.has(t)) ? 'travel_spot' : null, ...address, image: imageOf(node) });
   }
-  return [...found.values()];
+  return found;
+}
+
+/** The same place, told twice in other words: "12 High St" and "12 High Street". The first number is the house, and a later one can be a postcode. */
+function isSame(a: string | null, b: string | null): boolean {
+  const house = (text: string) => /\b\d+\b/.exec(text)?.[0];
+  return !a || !b || a.toLowerCase() === b.toLowerCase() || (house(a) !== undefined && house(a) === house(b));
 }
 
 /** Null when it says nothing about where. An address in one piece is only a street to us: which part is the city would be a guess. */

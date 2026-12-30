@@ -157,6 +157,31 @@ describe('the limit halfway through a web page', () => {
     expect((await shown())[0]).toMatchObject({ state: 'read', category: 'recipe', title: { value: 'Lemon orzo', source: 'website' } });
   });
 
+  it('one that could not be read before says it is paused, not unreadable', async () => {
+    const { claude, site } = await saved(page(recipe), foodPlace);
+    await t.db.delete(extractions);
+    await t.db.update(posts).set({ waitsUntil: null });
+    const again = async () => { await saveLink(t.asDb, t.queue, (await t.db.select().from(users))[0]!.id, link); await t.drain(); };
+    site.html = undefined;
+    await again();
+    expect(await shown()).toMatchObject([{ state: 'unreadable', pausedUntil: undefined }]);
+    site.html = page(recipe);
+    await again();
+    expect(claude.requests).toHaveLength(1);
+    expect(await shown()).toMatchObject([{ state: 'reading', pausedUntil: tomorrow() }]);
+  });
+
+  it('one that was deleted meanwhile is not opened again the next day', async () => {
+    const { claude, site } = await saved(page(recipe), foodPlace);
+    const opened = vi.fn(() => page(recipe));
+    Object.defineProperty(site, 'html', { get: opened });
+    await t.db.update(saves).set({ deletedAt: new Date() });
+    await nextDay();
+    expect(opened).not.toHaveBeenCalled();
+    expect(claude.requests).toHaveLength(1);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
   it('linking Instagram does not start the day over', async () => {
     await saved(page(recipe), foodPlace);
     const [instagram] = await t.db.insert(users).values({ id: newId(), igSenderId: 'FAKE_A' }).returning();

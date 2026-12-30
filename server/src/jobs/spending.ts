@@ -28,17 +28,21 @@ export async function spentToday(db: Db): Promise<number> {
   return row!.total;
 }
 
+const savedBy = (postId: string) => and(eq(saves.postId, postId), isNull(saves.deletedAt));
+export async function isSaved(db: Db, postId: string): Promise<boolean> {
+  return (await db.select({ id: saves.id }).from(saves).where(savedBy(postId)).limit(1)).length > 0;
+}
+
 /**
  * Whose limit the next paid call about this post counts for: whoever saved it last and has something left today. Throws
  * OverLimit when there is nothing left, and NotSaved when they all deleted it. Calls that run at the same time can go
  * over by what they cost, which is cents.
  */
 export async function whoPays(db: Db, postId: string, limits: Limits): Promise<string> {
-  const saved = and(eq(saves.postId, postId), isNull(saves.deletedAt));
-  if (!(await db.select({ id: saves.id }).from(saves).where(saved).limit(1)).length) throw new NotSaved();
+  if (!(await isSaved(db, postId))) throw new NotSaved();
   if ((await spentToday(db)) >= limits.everyone) throw new OverLimit('everyone');
   const spent = db.select({ total }).from(usageEvents).where(and(eq(usageEvents.userId, saves.userId), gte(usageEvents.createdAt, today)));
-  const [payer] = await db.select({ id: saves.userId }).from(saves).where(and(saved, lt(sql`(${spent})`, limits.person))).orderBy(desc(saves.savedAt)).limit(1);
+  const [payer] = await db.select({ id: saves.userId }).from(saves).where(and(savedBy(postId), lt(sql`(${spent})`, limits.person))).orderBy(desc(saves.savedAt)).limit(1);
   if (!payer) throw new OverLimit('person');
   return payer.id;
 }

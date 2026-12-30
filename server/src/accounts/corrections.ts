@@ -41,6 +41,7 @@ export async function mergeCorrections(tx: Db, keepId: string, dropId: string, d
 export function corrected(found: ListedPlace[], corrections: Correction[]): ListedPlace[] {
   const keyed = withKeys(found);
   const rightFor = new Map<ListedPlace, Correction>();
+  const unsure = new Set<ListedPlace>();
   /** Gives each correction its place, and returns those that have none. */
   const match = (all: Correction[], placeOf: (c: Correction) => ListedPlace | undefined) => all.filter((c) => {
     const place = placeOf(c);
@@ -51,19 +52,23 @@ export function corrected(found: ListedPlace[], corrections: Correction[]): List
   // Read again, the post may have two places of this name where it had one, or one where it had two.
   const left = match(unmatched, (c) => {
     const same = keyed.filter((p) => !rightFor.has(p) && (p.name === c.foundName || longKey(p) === c.foundName));
-    return same.find((p) => c.city && p.city && normalise(p.city.value) === normalise(c.city)) ?? same[0];
+    const there = same.filter((p) => c.city && p.city && normalise(p.city.value) === normalise(c.city));
+    const [first, another] = there.length ? there : same;
+    if (first && another) unsure.add(first);
+    return first;
   }).filter((c) => c.name).map((c) => withCorrection({ name: c.foundName, source: 'estimated' }, c));
-  const places = keyed.map((place) => (rightFor.has(place) ? withCorrection(place, rightFor.get(place)!) : place));
+  // It could be the other one's address.
+  const places = keyed.map((place) => (rightFor.has(place) ? withCorrection(unsure.has(place) ? { ...place, address: undefined } : place, rightFor.get(place)!) : place));
   // The only place there is can't be a second one: it's another idea about the place that was put right.
   if (left.length && found.length === 1 && !rightFor.size) return left;
   return [...places, ...left];
 }
 
-const longKey = (place: ListedPlace): string => [place.name, (place.city ?? place.area)?.value].filter(Boolean).join(', ');
+const longKey = (place: ListedPlace): string => [place.name, place.address?.value, (place.city ?? place.area)?.value].filter(Boolean).join(', ');
 
 /**
  * A place goes by the name Fond found. Two of the same name in one post, such as a bakery's two branches, also need
- * their city, and a number if that's the same too. Otherwise putting one right would change both.
+ * their address and city, and a number if those are the same too. Otherwise putting one right would change both.
  */
 function withKeys(found: ListedPlace[]): ListedPlace[] {
   const taken = new Set<string>();

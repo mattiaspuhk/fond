@@ -84,6 +84,28 @@ import Testing
         #expect(list.linkCount == 1 && older.saves.map(\.id) == ["y"])
     }
 
+    @Test func signingOutSendsADeletionThatWasHeldBackAlsoOfAPageOrAnOldLink() async throws {
+        for old in [true, false] {
+            let server = FakeServer(page([save("a", #""places":[],"state":"read",\#(site)"#)], links: 1), page([link("x")]), .json(204, ""), .json(204, ""))
+            let (session, _) = server.session()
+            let list = SavesList(session: session), older = OlderSaves(in: list)
+            try await list.refresh()
+            try await older.refresh()
+            try await list.delete(old ? older.saves[0] : list.saves[0])
+            await session.signOut()
+            #expect(server.seen.dropFirst(2).map { "\($0.method) \($0.path)" } == ["DELETE /v1/saves/\(old ? "x" : "a")", "DELETE /v1/session"])
+        }
+    }
+
+    @Test func signingOutRightAfterAddingALinkStillSendsTheDeletion() async throws {
+        let server = FakeServer(.ok(#"{"save":\#(reading("new")),"is_new":true}"#), .json(204, ""), .json(204, ""))
+        let (session, _) = server.session()
+        let list = SavesList(session: session)
+        try await list.delete(try await list.add(linkIn: "example.com/orzo").save)
+        await session.signOut()
+        #expect(server.seen.map { "\($0.method) \($0.path)" } == ["POST /v1/saves", "DELETE /v1/saves/new", "DELETE /v1/session"])
+    }
+
     @Test func oldLinksComeInPagesAndByMonth() async throws {
         let server = FakeServer(page([link("a", "2023-03-04"), link("b", "2023-03-01")], links: 3, next: "b"), .ok(#"{"saves":[\#(link("c", "2022-12-24"))]}"#))
         let older = OlderSaves(in: SavesList(session: server.session().0))

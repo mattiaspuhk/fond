@@ -86,8 +86,9 @@ export async function countLinks(db: Db, userId: string): Promise<number> {
 export interface SavesPage { saves: ListedSave[]; next?: string | undefined; link_count?: number | undefined }
 
 const gaveUp = sql<boolean>`exists (select 1 from ${extractions} e where e.post_id = ${posts.id} and e.status = 'failed')`;
+const isPaused = sql<boolean>`(${extractions.data} is null and ${posts.waitsUntil} > now())`;
 const isReading = sql<boolean>`(${extractions.id} is null and (${posts.caption} is not null or ${posts.mediaUrl} is not null) and not ${gaveUp})`;
-const isLinkOnly = sql<boolean>`(${saves.source} = 'import' and ${extractions.data} is null and not ${isReading})`;
+const isLinkOnly = sql<boolean>`(${saves.source} = 'import' and ${extractions.data} is null and not ${isReading} and ${isPaused} is not true)`;
 /** Someone who moves one to a category wants to see it there. */
 export const isLoose = sql<boolean>`(${isLinkOnly} and coalesce(${saves.category}, 'other') = 'other')`;
 /** The same, for a save that was read already. */

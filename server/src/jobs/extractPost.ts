@@ -6,7 +6,7 @@ import type { Category } from '../lib/categories.ts';
 import { reportError } from '../lib/errors.ts';
 import { newId } from '../lib/ids.ts';
 import type { Usage } from '../pipeline/claude.ts';
-import { NO_LIMITS, NotSaved, whoPays, type Limits } from './spending.ts';
+import { isSaved, NO_LIMITS, NotSaved, whoPays, type Limits } from './spending.ts';
 
 /**
  * What became of the post's video. "not_allowed": nobody whose videos may be read has saved it. "expired": the
@@ -108,6 +108,7 @@ export async function extractPost(db: Db, postId: string, extractor: Extractor, 
   const [post] = await db.select().from(posts).where(eq(posts.id, postId)).for('share');
   if (!post) return postId; // merged into another post, which has its own job
   if (!(await needsExtraction(db, postId, extractor))) return postId;
+  if (!(await isSaved(db, postId))) return postId; // before a web page is opened, which nobody pays for
 
   const made = { pipelineVersion: extractor.version, contentVersion: post.contentVersion };
   const [kept] = await db.select().from(extractions).where(keptFor(postId, made));

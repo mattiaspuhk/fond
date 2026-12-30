@@ -201,6 +201,20 @@ describe('the daily clean-up', () => {
       expect(reports).toEqual([]);
     });
 
+    it.each([['brought in from their export meanwhile gets its details', false], ['they deleted since stays deleted, and is not read', true]])('one %s', async (_what, isDeleted) => {
+      await t.client.exec('alter table gone rename to users');
+      await t.db.insert(users).values({ id: newId(), igSenderId: 'FAKE_ANN' });
+      const { id } = await userOf('FAKE_ANN');
+      await startImport(t.asDb, t.queue, id, file('FAKE1'));
+      await t.drain();
+      if (isDeleted) await t.db.update(saves).set({ deletedAt: new Date() });
+      const before = await t.db.select().from(saves);
+      await cleanUpOn(1);
+      expect(await t.db.select().from(saves)).toEqual(before);
+      expect(await t.db.select().from(posts)).toMatchObject([{ caption: 'FAKE caption 1' }]);
+      expect(await t.db.select().from(extractions)).toHaveLength(isDeleted ? 0 : 1);
+    });
+
     it('is counted, without a word of it, for a week before it is emptied, and once more when it is', async () => {
       await cleanUpOn(KEEP_MESSAGES_DAYS - 8);
       expect(counts()).toEqual([]);
