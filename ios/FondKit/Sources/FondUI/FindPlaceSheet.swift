@@ -150,7 +150,6 @@ private struct CheckPlace: View {
 }
 
 /// As Apple has it. Only for screens that show its map.
-/// As Apple gives them. Only next to its map.
 struct NameAndAddress: View {
     let item: MKMapItem
 
