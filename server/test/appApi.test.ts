@@ -10,6 +10,7 @@ import { extractions, linkCodes, posts, saves, sessions, users } from '../src/db
 import { loadIphoneAppConfig } from '../src/lib/config.ts';
 import { decrypt, encrypt } from '../src/lib/encrypt.ts';
 import { newId } from '../src/lib/ids.ts';
+import { mapsLink } from '../src/lib/mapsLink.ts';
 import { TEST_KEY, testApp } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof testApp>>;
@@ -77,7 +78,7 @@ describe('signing in', () => {
 });
 
 describe('without a session', () => {
-  it.each([['GET', '/v1/me'], ['GET', '/v1/saves'], ['DELETE', '/v1/session'], ['POST', '/v1/search'], ['GET', '/v1/overview'], ['PATCH', '/v1/saves/x'], ['DELETE', '/v1/saves/x'], ['GET', '/v1/agent-tokens'], ['POST', '/v1/agent-tokens'], ['DELETE', '/v1/agent-tokens/x'], ['POST', '/v1/link/preview'], ['POST', '/v1/link/claim'], ['GET', '/v1/anything']])('%s %s is refused', async (method, path) => {
+  it.each([['GET', '/v1/me'], ['PATCH', '/v1/me'], ['GET', '/v1/saves'], ['DELETE', '/v1/session'], ['POST', '/v1/search'], ['GET', '/v1/overview'], ['PATCH', '/v1/saves/x'], ['DELETE', '/v1/saves/x'], ['GET', '/v1/agent-tokens'], ['POST', '/v1/agent-tokens'], ['DELETE', '/v1/agent-tokens/x'], ['POST', '/v1/link/preview'], ['POST', '/v1/link/claim'], ['GET', '/v1/anything']])('%s %s is refused', async (method, path) => {
     for (const token of [undefined, 'FAKE_WRONG']) expect(await call(method, path, { token, ...(method === 'POST' && { body: { code: 'x' } }) })).toMatchObject({ status: 401, body: { error: 'signed_out' } });
   });
 
@@ -93,6 +94,25 @@ describe('without a session', () => {
   });
 });
 
+describe('which maps app places open in', () => {
+  it('is Apple Maps until they choose, for this person only', async () => {
+    const [ann, bob] = [await signIn('FAKE_ANN'), await signIn('FAKE_BOB')];
+    const app = async (token: string) => (await call('GET', '/v1/me', { token })).body.maps_app;
+    expect(await app(ann)).toBe('apple');
+    expect(await call('PATCH', '/v1/me', { token: ann, body: { maps_app: 'google' } })).toMatchObject({ status: 200, body: { save_count: 0, maps_app: 'google' } });
+    expect([await app(ann), await app(bob)]).toEqual(['google', 'apple']);
+  });
+
+  it.each([{}, { maps_app: 'waze' }, { maps_app: null }])('refuses %j', async (body) => {
+    expect(await call('PATCH', '/v1/me', { token: await signIn('FAKE_ANN'), body })).toMatchObject({ status: 400, body: { error: 'bad_request' } });
+  });
+
+  // The app checks its own links against the same file.
+  it.each(JSON.parse(readFileSync(new URL('../fixtures/fake/maps-links.json', import.meta.url), 'utf8')) as any[])('$about', ({ place, apple, google }) => {
+    expect([mapsLink(place, 'apple'), mapsLink(place, 'google')]).toEqual([apple, google]);
+  });
+});
+
 describe('linking Instagram', () => {
   const link = (token: string, code: string, step = 'claim') => call('POST', `/v1/link/${step}`, { token, body: { code } });
 
@@ -101,14 +121,15 @@ describe('linking Instagram', () => {
     await savePost(bao.id);
     const [token, code] = [await signIn('FAKE_ANN'), await newLinkCode(db, bao.id)];
     expect(await link(token, code, 'preview')).toMatchObject({ status: 200, body: { username: 'fake_bao', save_count: 1 } });
-    expect((await call('GET', '/v1/me', { token })).body).toEqual({ save_count: 0 });
+    expect((await call('GET', '/v1/me', { token })).body).toEqual({ save_count: 0, maps_app: 'apple' });
   });
 
   it('then makes both one person, on every phone they are signed in on', async () => {
     const bao = await instagram('FAKE_BAO', { welcomedAt: new Date() });
     await savePost(bao.id);
     const [phone, tablet] = [await signIn('FAKE_ANN'), await signIn('FAKE_ANN')];
-    const linked = { instagram: { username: 'fake_bao' }, save_count: 1 };
+    expect((await call('PATCH', '/v1/me', { token: phone, body: { maps_app: 'google' } })).status).toBe(200);
+    const linked = { instagram: { username: 'fake_bao' }, save_count: 1, maps_app: 'google' };
     expect(await link(phone, await newLinkCode(db, bao.id))).toMatchObject({ status: 200, body: linked });
     expect(decrypt((await t.db.select().from(users))[0]!.appleRefreshToken!, TEST_KEY)).toBe('FAKE_REFRESH_2');
     for (const token of [phone, tablet, await signIn('FAKE_ANN')]) expect((await call('GET', '/v1/me', { token })).body).toEqual(linked);
@@ -123,7 +144,7 @@ describe('linking Instagram', () => {
     const [ann, bob] = [await signIn('FAKE_ANN'), await signIn('FAKE_BOB')];
     for (let i = 0; i < 2; i++) expect((await link(ann, code)).status).toBe(200);
     for (const step of ['preview', 'claim']) expect(await link(bob, code, step)).toMatchObject({ status: 409, body: { error: 'instagram_taken' } });
-    expect((await call('GET', '/v1/me', { token: bob })).body).toEqual({ save_count: 0 });
+    expect((await call('GET', '/v1/me', { token: bob })).body).toEqual({ save_count: 0, maps_app: 'apple' });
   });
 
   it('refuses a second Instagram account, and leaves both as they were', async () => {
@@ -391,6 +412,28 @@ describe('changing a save', () => {
       expect((await shown())[0].places.map((p: any) => p.name)).toEqual(['Casa Nova', 'Tasca', 'Bao']);
       await found();
       expect((await shown())[0].places.map((p: any) => p.name)).toEqual(['Bao']);
+    });
+
+    it('changes one place of several, and can go back', async () => {
+      await found({ name: 'Tasca', source: 'creator', city: stated('Porto') }, casa);
+      const [tasca, before] = (await shown())[0].places;
+      await change({ place: right });
+      expect((await shown())[0].places).toEqual([tasca, expect.objectContaining({ name: 'Bao', apple_place_id: 'IFAKE1' })]);
+      await change({ place: { found_name: 'Tasca', name: 'Tasca', city: 'Porto', apple_place_id: 'IFAKE2' } });
+      expect((await shown())[0].places).toMatchObject([{ name: 'Tasca', source: 'creator', city: stated('Porto'), apple_place_id: 'IFAKE2' }, { name: 'Bao' }]);
+      for (const found_name of ['Tasca', 'Casa Lume']) await change({ place: { found_name } });
+      expect((await shown())[0].places).toEqual([tasca, before]);
+    });
+
+    it('tells two places of the same name apart', async () => {
+      const branch = (city?: string) => ({ name: 'Lumo', source: 'creator', ...(city && { city: stated(city) }) });
+      await found(branch('Hamburg'), branch('Berlin'), branch('Berlin'), branch());
+      const before = (await shown())[0].places;
+      expect(before.map((p: any) => p.found_name)).toEqual(['Lumo, Hamburg', 'Lumo, Berlin', 'Lumo, Berlin 2', 'Lumo']);
+      await change({ place: { found_name: 'Lumo, Berlin', name: 'Lumo', city: 'Berlin', apple_place_id: 'IFAKE1' } });
+      expect((await shown())[0].places.map((p: any) => p.apple_place_id)).toEqual([undefined, 'IFAKE1', undefined, undefined]);
+      await change({ place: { found_name: 'Lumo, Berlin' } });
+      expect((await shown())[0].places).toEqual(before);
     });
 
     it('is only in their own save', async () => {

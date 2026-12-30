@@ -1,0 +1,2 @@
+ALTER TABLE "users" ADD COLUMN "maps_app" text DEFAULT 'apple' NOT NULL;--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_maps_app_check" CHECK ("users"."maps_app" in ('apple', 'google'));

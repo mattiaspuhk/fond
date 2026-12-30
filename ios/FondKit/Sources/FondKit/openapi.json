@@ -53,10 +53,14 @@
           },
           "save_count": {
             "type": "integer"
+          },
+          "maps_app": {
+            "$ref": "#/components/schemas/MapsApp"
           }
         },
         "required": [
-          "save_count"
+          "save_count",
+          "maps_app"
         ]
       },
       "InstagramAccount": {
@@ -66,6 +70,13 @@
             "type": "string"
           }
         }
+      },
+      "MapsApp": {
+        "type": "string",
+        "enum": [
+          "apple",
+          "google"
+        ]
       },
       "ApiError": {
         "type": "object",
@@ -108,6 +119,17 @@
           "identity_token",
           "authorization_code",
           "nonce"
+        ]
+      },
+      "MeChange": {
+        "type": "object",
+        "properties": {
+          "maps_app": {
+            "$ref": "#/components/schemas/MapsApp"
+          }
+        },
+        "required": [
+          "maps_app"
         ]
       },
       "SavesPage": {
@@ -571,6 +593,56 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "changeMe",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a request the app makes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
