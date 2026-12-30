@@ -10,6 +10,8 @@ public final class Session {
     public private(set) var isSignedIn: Bool
     /// nil until the server has answered for the first time.
     public private(set) var me: Me?
+    /// The file with old saves they gave last, for as long as the app is open.
+    public private(set) var lastImport: Import?
 
     let server: URL
     private let client: Client
@@ -74,9 +76,33 @@ public final class Session {
         me = try await signedIn { try await client.claimLink(body: .json(.init(code: code.value))).ok.body.json }
     }
 
-    public func saves(after: String? = nil) async throws -> (saves: [Save], next: String?) {
-        let page = try await signedIn { try await client.listSaves(query: .init(after: after)).ok.body.json }
-        return (page.saves, page.next)
+    func saves(after: String? = nil, onlyLinks: Bool = false) async throws -> SavesPage {
+        try await signedIn { try await client.listSaves(query: .init(after: after, only: onlyLinks ? .links : nil)).ok.body.json }
+    }
+
+    func save(_ id: Save.ID) async throws -> Save {
+        try await signedIn { try await client.getSave(path: .init(id: id)).ok.body.json }
+    }
+
+    /// Saves the web page that these words link to. `isNew` is false when they had it already.
+    func saveLink(in words: String) async throws -> (save: Save, isNew: Bool) {
+        let saved = try await signedIn { try await client.saveLink(body: .json(.init(link: words))).ok.body.json }
+        return (saved.save, saved.isNew)
+    }
+
+    /// Hands over Instagram's list of saved posts and returns once all of it is in. `lastImport` says how far it is.
+    public func importSaves(from file: Data, askingEvery pause: Duration = .seconds(1)) async throws {
+        var now = try await signedIn { try await client.startImport(body: .binary(HTTPBody(file))).accepted.body.json }
+        lastImport = now
+        defer { if lastImport?.status == .saving { lastImport = nil } }
+        while now.status == .saving {
+            try await Task.sleep(for: pause)
+            do {
+                now = try await signedIn { try await client.getImport(path: .init(id: now.id)).ok.body.json }
+                lastImport = now
+            } catch FondError.notReached {} // Fond goes on without us, so ask again
+        }
+        try? await refresh() // their first saves may be among them
     }
 
     public func agentTokens() async throws -> [AgentToken] {
@@ -103,10 +129,9 @@ public final class Session {
         } catch FondError.refused(.notFound) {}
     }
 
-    func search(_ search: Search, after: String? = nil) async throws -> (saves: [Save], next: String?) {
+    func search(_ search: Search, after: String? = nil) async throws -> SavesPage {
         let sent = Components.Schemas.Search(words: search.words.isEmpty ? nil : search.words, category: search.category, city: search.city, after: after)
-        let page = try await signedIn { try await client.searchSaves(body: .json(sent)).ok.body.json }
-        return (page.saves, page.next)
+        return try await signedIn { try await client.searchSaves(body: .json(sent)).ok.body.json }
     }
 
     func overview() async throws -> Overview {
@@ -130,7 +155,7 @@ public final class Session {
 
     private func forget() {
         try? tokens.write(nil)
-        (me, isSignedIn) = (nil, false)
+        (me, isSignedIn, lastImport) = (nil, false, nil)
     }
 }
 

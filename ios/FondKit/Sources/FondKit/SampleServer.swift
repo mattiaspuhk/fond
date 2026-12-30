@@ -13,6 +13,7 @@ public final class SampleServer: ClientTransport {
     private let isLinked = Mutex(false)
     private let mapsApp = Mutex(MapsApp.apple)
     private let saves = Mutex(SampleServer.made)
+    private let imports = Mutex<[Import]>([])
     private let agents = Mutex([AgentToken(id: "sample-agent", name: "Claude Code", createdAt: .now.addingTimeInterval(-9 * 86_400), lastUsedAt: .now.addingTimeInterval(-3 * 3600))])
 
     private let connections = Mutex([AgentConnection(id: "sample-connection", name: "Sample agent", site: "agent.example", createdAt: .now.addingTimeInterval(-2 * 86_400), lastUsedAt: .now.addingTimeInterval(-20 * 60))])
@@ -33,7 +34,46 @@ public final class SampleServer: ClientTransport {
         case "claimLink":
             isLinked.withLock { $0 = true }
             answer = linked
-        case "listSaves": answer = String(decoding: try JSONEncoder.fond.encode(Components.Schemas.SavesPage(saves: saves.withLock(\.self))), as: UTF8.self)
+        case "listSaves":
+            let all = saves.withLock(\.self), links = all.filter(\.isOnlyALink)
+            let page = request.path?.contains("only=links") == true ? SavesPage(saves: links) : SavesPage(saves: all.filter { !$0.isOnlyALink }, linkCount: links.count)
+            answer = String(decoding: try JSONEncoder.fond.encode(page), as: UTF8.self)
+        case "saveLink":
+            guard let body else { return (HTTPResponse(status: .badRequest), nil) }
+            let words = try JSONDecoder().decode(Components.Schemas.NewLink.self, from: try await Data(collecting: body, upTo: 10_000)).link
+            guard let url = URL(string: words.contains("://") ? words : "https://\(words)"), let site = url.host(), site.contains(".") else { return Self.refused(.notALink) }
+            if site.hasSuffix("instagram.com") { return Self.refused(.fromInstagram) }
+            if site.hasSuffix("tiktok.com") { return Self.refused(.fromTiktok) }
+            let had = saves.withLock { saves in saves.first { $0.url == url.absoluteString } }
+            let save = had ?? Save(id: "sample-link-\(UUID())", savedAt: .now, category: .other, places: [], state: .reading, url: url.absoluteString, website: .init(site: site), done: false)
+            if had == nil { saves.withLock { $0.insert(save, at: 0) } }
+            answer = String(decoding: try JSONEncoder.fond.encode(Components.Schemas.SavedLink(save: save, isNew: had == nil)), as: UTF8.self)
+        case "getSave":
+            // By the time the app asks, the page has been read.
+            let id = request.path?.split(separator: "/").last.map(String.init)
+            let found: Save? = saves.withLock { saves in
+                guard let place = saves.firstIndex(where: { $0.id == id }) else { return nil }
+                if saves[place].state == .reading, let site = saves[place].website?.site { (saves[place].state, saves[place].title) = (.read, .init(value: "A page on \(site)", source: .website)) }
+                return saves[place]
+            }
+            guard let found else { return Self.refused(.notFound) }
+            answer = String(decoding: try JSONEncoder.fond.encode(found), as: UTF8.self)
+        case "startImport":
+            let isFirst = imports.withLock(\.isEmpty), old = isFirst ? Self.old : []
+            saves.withLock { $0 += old }
+            let new = Import(id: "sample-import-\(UUID())", status: .saving, total: Self.old.count, done: 0, added: 0, known: 0, skipped: 0)
+            imports.withLock { $0.append(new) }
+            return (HTTPResponse(status: .accepted, headerFields: [.contentType: "application/json"]), HTTPBody(String(decoding: try JSONEncoder.fond.encode(new), as: UTF8.self)))
+        case "getImport":
+            let now: Import? = imports.withLock { imports in
+                guard var now = imports.popLast() else { return nil }
+                now.done = min(now.total, now.done + 100)
+                now.added = imports.isEmpty ? now.done : 0
+                now.status = now.done == now.total ? .done : .saving
+                imports.append(now)
+                return now
+            }
+            answer = String(decoding: try JSONEncoder.fond.encode(now), as: UTF8.self)
         case "searchSaves":
             guard let body else { return (HTTPResponse(status: .badRequest), nil) }
             let search = try JSONDecoder().decode(Components.Schemas.Search.self, from: try await Data(collecting: body, upTo: 10_000))
@@ -84,13 +124,17 @@ public final class SampleServer: ClientTransport {
         return (HTTPResponse(status: .ok, headerFields: [.contentType: "application/json"]), HTTPBody(answer))
     }
 
+    private static func refused(_ why: Refusal) -> (HTTPResponse, HTTPBody?) {
+        (HTTPResponse(status: why == .notFound ? .notFound : .unprocessableContent, headerFields: [.contentType: "application/json"]), HTTPBody(#"{"error":"\#(why.rawValue)"}"#))
+    }
+
     /// With only what it goes by, a place goes back to what was found.
     private static func change(_ place: PlaceChange, to id: Save.ID?) -> SaveChange {
         let found = made.first { $0.id == id }?.places.first { $0.foundAs == place.foundName }
         return place.name == nil && place.city == nil ? found.map(SaveChange.putBack) ?? .place(place) : .place(place)
     }
 
-    private var read: [Save] { saves.withLock(\.self).filter { $0.state != .reading } }
+    private var read: [Save] { saves.withLock(\.self).filter { $0.state != .reading && !$0.isOnlyALink } }
 
     /// One of each way a save can read, newest first, and then enough others to fill the board. The saves are made up.
     /// Those in Lisbon, Florence, Munich, New York and Copenhagen name real, well-known places, because the map can only show what Apple has.
@@ -127,9 +171,33 @@ public final class SampleServer: ClientTransport {
             save(290, "outfit", title: "The only white shirt you need"),
             save(300, "travel_spot", title: "A lake that stays warm until October"),
             save(310, "home_tech", title: "Hide the cables under your desk"),
+            save(320, "food_place", title: "Bakery Example", places: [#"{"name":"Bakery Example","source":"website","area":{"value":"1 Made-up Street","source":"website"},"city":{"value":"Leeds","source":"website"}}"#], more: page("bakery.example", picture: true), titleSource: "website"),
+            save(330, "recipe", title: "Overnight oats with plums", more: page("oats.example", picture: true) + fromPage, titleSource: "website"),
+            save(340, "other", title: "How to repair a wool jumper", more: page("mending.example"), titleSource: "website"),
             save(400, "other", state: "unreadable"),
+            save(410, "other", state: "unreadable", more: page("closed.example")),
         ]
     }
+
+    /// What a file from Instagram brings in: links and nothing else.
+    private static let old: [Save] = (0..<240).map { number in
+        let author = ["sample.kitchen", "sample_trips", "sample.rooms", nil][number % 4]
+        return save(3000 + Double(number * 37), "other", state: "link_only", more: #","url":"https://www.instagram.com/p/SAMPLE\#(number)/""# + (author.map { #","author":"\#($0)""# } ?? ""))
+    }
+
+    private static func page(_ site: String, picture: Bool = false) -> String {
+        #","url":"https://\#(site)/page","website":{"site":"\#(site)"\#(picture ? #","image":"\#(self.picture)""# : "")}"#
+    }
+    /// A made-up picture: one colour that turns into another.
+    private static let picture = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAACqUlEQVR42g3Moc6uIACA4XNhf7FYLBaLxWKxUCivQYJjc2NuzICFQpEgwZksJK7sfM8FPP/+BJWgFjSCVtAJesEgGAWTQAikAMEiWAWbYBccglPgBUFwCW7BI/j3J6kktaSRtJJO0ksGySiZJEIiJUgWySrZJLvkkJwSLwmSS3JLHvmLZqqZeqaZaWe6mX5mmBlnphkxI2eYWWbWmW1mnzlmzhk/E2aumXvmmX+RolLUikbRKjpFrxgUo2JSCIVUoFgUq2JT7IpDcSq8Iiguxa141C/SVJpa02haTafpNYNm1EwaoZEaNItm1WyaXXNoTo3XBM2luTWP/kWGylAbGkNr6Ay9YTCMhskgDNKAYTGshs2wGw7DafCGYLgMt+Exv8hSWWpLY2ktnaW3DJbRMlmERVqwLJbVsll2y2E5Ld4SLJfltjz2FzkqR+1oHK2jc/SOwTE6JodwSAeOxbE6NsfuOBynwzuC43Lcjsf9Ik/lqT2Np/V0nt4zeEbP5BEe6cGzeFbP5tk9h+f0eE/wXJ7b8/hfFKgCdaAJtIEu0AeGwBiYAiIgAwSWwBrYAnvgCJwBHwiBK3AHnvCLIlWkjjSRNtJF+sgQGSNTRERkhMgSWSNbZI8ckTPiIyFyRe7IE39RokrUiSbRJrpEnxgSY2JKiIRMkFgSa2JL7IkjcSZ8IiSuxJ140i96qV7ql+alfele+pfhZXyZXsSLfOFleVlftpf95Xg5X/xLeLle7pfn/UUf1Uf90Xy0H91H/zF8jB/Th/iQH3wsH+vH9rF/HB/nh/8IH9fH/fF8vyhTZepMk2kzXabPDJkxM2VERmbILJk1s2X2zJE5Mz4TMlfmzjz5FxWqQl1oCm2hK/SFoTAWpoIoyAKFpbAWtsJeOApnwRdC4SrchafwH/zkR/+nR2z9AAAAAElFTkSuQmCC"
+    /// Everything from the page.
+    private static let fromPage = #"""
+        ,"recipe":{"servings":{"value":2,"source":"website"},"ingredients":[
+        {"name":"oats","source":"website","amount":{"value":"100 g","source":"website"},"optional":false},
+        {"name":"milk","source":"website","amount":{"value":"250 ml","source":"website"},"optional":false},
+        {"name":"plums","source":"website","amount":{"value":"4","source":"website"},"optional":false}],
+        "steps":[{"value":"Mix the oats and milk and leave them overnight.","source":"website"},{"value":"Top with sliced plums.","source":"website"}]}
+        """#
 
     /// Every amount from the creator.
     private static let complete = #"""
@@ -160,9 +228,9 @@ public final class SampleServer: ClientTransport {
         "steps":[{"value":"Roast the tomatoes slowly with the garlic and oil until they burst.","source":"creator"},{"value":"Stir in the beans and warm them through.","source":"creator"}]}
         """#
 
-    private static func save(_ hoursAgo: Double, _ category: String, title: String? = nil, places: [String] = [], state: String = "read", more: String = "") -> Save {
+    private static func save(_ hoursAgo: Double, _ category: String, title: String? = nil, places: [String] = [], state: String = "read", more: String = "", titleSource: String = "estimated") -> Save {
         let savedAt = Date.now.addingTimeInterval(-hoursAgo * 3600).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
-        let title = title.map { #""title":{"value":"\#($0)","source":"estimated"},"# } ?? ""
+        let title = title.map { #""title":{"value":"\#($0)","source":"\#(titleSource)"},"# } ?? ""
         let json = #"{"id":"sample-\#(hoursAgo)","saved_at":"\#(savedAt)","category":"\#(category)",\#(title)"places":[\#(places.joined(separator: ","))],"state":"\#(state)","done":false\#(more)}"#
         return try! JSONDecoder.fond.decode(Save.self, from: Data(json.utf8)) // our own words, just above
     }
@@ -171,7 +239,7 @@ public final class SampleServer: ClientTransport {
 private extension Save {
     /// Roughly as the server does it, which also puts matching names first.
     func isFound(by search: Components.Schemas.Search) -> Bool {
-        let said: [String?] = [title?.value, note, category.name] + (recipe?.ingredients.map(\.name) ?? []) + places.flatMap { place -> [String?] in [place.name, place.area?.value, place.city?.value, place.country?.value] }
+        let said: [String?] = [title?.value, note, category.name, author, website?.site] + (recipe?.ingredients.map(\.name) ?? []) + places.flatMap { place -> [String?] in [place.name, place.area?.value, place.city?.value, place.country?.value] }
         let words = Self.words(said.compactMap(\.self).joined(separator: " "))
         return (search.category == nil || search.category == category)
             && (search.city == nil || places.contains { $0.city?.value == search.city })

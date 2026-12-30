@@ -8,10 +8,13 @@ struct NameFit: Hashable {
         /// Whatever doesn't fit in these is cut off.
         var mostLines = 6
         static let card = Sizes(ideal: 40, smallest: 21, largest: 56)
+        static let cardWithPicture = Sizes(ideal: 24, smallest: 17, largest: 34)
         /// One column, for the accessibility text sizes.
         static let wideCard = Sizes(ideal: 64, smallest: 48, largest: 84)
         /// The save page, where the whole name has to be readable. A long one is smaller, so the buttons below stay in view.
         static func poster(for name: String) -> Sizes { Sizes(ideal: min(104, max(48, 3200 / CGFloat(max(name.count, 1)))), smallest: 40, largest: 128, mostLines: 14) }
+        /// The same, under a picture.
+        static let posterWithPicture = Sizes(ideal: 48, smallest: 30, largest: 74, mostLines: 14)
     }
 
     struct Line: Hashable {

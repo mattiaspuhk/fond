@@ -10,6 +10,9 @@ public struct FondRoot: View {
     @State private var local: Session?
     @State private var linkCode: LinkCode?
     @State private var problem: String?
+    @State private var isInSettings = false
+    /// They want to look around before connecting Instagram.
+    @State private var isConnectingLater = false
     private let instagram: URL?
 
     private var session: Session { [sample, local].compactMap(\.self).first(where: \.isSignedIn) ?? real }
@@ -35,13 +38,16 @@ public struct FondRoot: View {
                     .safeAreaInset(edge: .bottom) { WithoutApple(useLocal: { local = $0 }, useSample: { sample = .sample() }) }
                 #endif
             } else if let me = session.me {
-                if me.instagram == nil { ConnectView(instagram: instagramLink) } else { HomeView(session: session).id(ObjectIdentifier(session)) }
+                if me.instagram == nil, me.saveCount == 0, !isConnectingLater { ConnectView(instagram: instagramLink) { isConnectingLater = true } } else { HomeView(session: session).id(ObjectIdentifier(session)) }
             } else if let problem {
                 ContentUnavailableView { Label("Fond isn't answering", systemImage: "wifi.slash") } description: { Text(problem) } actions: { Button("Try again") { Task { await load() } } }
             } else {
                 ProgressView()
             }
         }
+        .environment(\.isInSettings, $isInSettings)
+        // Here and not on the button, because bringing in the first saves changes the screen below it.
+        .sheet(isPresented: Binding { isInSettings && session.isSignedIn } set: { isInSettings = $0 }) { SettingsView(instagram: instagramLink) }
         .environment(session)
         .task(id: session.isSignedIn ? ObjectIdentifier(session) : nil) { await load() }
         .onOpenURL { linkCode = LinkCode($0) ?? linkCode }
@@ -66,10 +72,15 @@ public struct FondRoot: View {
     }
 
     private func load() async {
-        guard session.isSignedIn else { return }
+        guard session.isSignedIn else { return (isInSettings, isConnectingLater) = (false, false) }
         problem = nil
         problem = await problemWith { try await session.refresh() }
     }
+}
+
+extension EnvironmentValues {
+    /// Whether Settings is open, from any screen.
+    @Entry var isInSettings: Binding<Bool> = .constant(false)
 }
 
 /// Runs something and gives back what to tell the person, or nil when there's nothing to say.

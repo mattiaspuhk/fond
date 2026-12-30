@@ -6,14 +6,20 @@ struct BoardView: View {
     let list: SavesList
     @Binding var problem: String?
     @State private var width: CGFloat = 0
+    @State private var path = NavigationPath()
+    @State private var isAdding = false
+    @Environment(Session.self) private var session
     @Namespace private var cards
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             board.withoutBar().opensSaves(of: list, growingIn: cards, problem: $problem)
+                .navigationDestination(for: OlderSavesPage.Link.self) { _ in OlderSavesPage(list: list, problem: $problem) }
         }
         // On the stack and not the board, so that coming back from a save doesn't load everything again and lose the place.
-        .task { await refresh() }
+        // Again once old saves have come in, or those of their Instagram.
+        .task(id: [session.lastImport?.status == .saving, session.me?.instagram == nil]) { await refresh() }
+        .sheet(isPresented: $isAdding) { AddLinkSheet(list: list) { path.append(OpenSave(save: $0, from: nil)) } }
     }
 
     private var board: some View {
@@ -23,14 +29,19 @@ struct BoardView: View {
                     HStack {
                         Heading("Fond", size: 34, relativeTo: .largeTitle)
                         Spacer()
-                        SettingsButton().labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+                        Group {
+                            Button("Add a link", systemImage: "plus") { isAdding = true }
+                            SettingsButton()
+                        }
+                        .labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
                     }
                     let looking = list.reading.filter { !$0.isPaused() }
                     if !looking.isEmpty { ReadingBar(saves: looking) }
                     if let pause = list.reading.pause() { PausedBar(why: pause) }
                 }
-                if list.hasLoaded, list.saves.isEmpty { FirstSave(width: width) }
+                if list.hasLoaded, list.saves.isEmpty { FirstSave(width: width) { isAdding = true } }
                 if width > 0 { ForEach(list.sections, id: \.category) { section($0.category, $0.saves) } }
+                if list.linkCount > 0 { OlderSavesPage.Bar(count: list.linkCount) }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .boardMargins()
@@ -184,15 +195,24 @@ struct ReadingBar: View {
     let saves: [Save]
 
     var body: some View {
+        QuietBar(title: saves.count == 1 ? saves[0].headline : "Looking at \(saves.count) new saves") { Text(saves[0].savedAt, format: .relative(presentation: .named)) }
+    }
+}
+
+/// Something about the board that isn't a card.
+struct QuietBar<Detail: View>: View {
+    let title: String
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack { title; Spacer(); when }
-            VStack(alignment: .leading) { title; when }
+            HStack { words; Spacer(); detail.font(.subheadline) }
+            VStack(alignment: .leading) { words; detail.font(.subheadline) }
         }
         .quietBar()
     }
 
-    private var title: some View { Text(verbatim: saves.count == 1 ? saves[0].headline : "Looking at \(saves.count) new saves").font(.headline) }
-    private var when: some View { Text(saves[0].savedAt, format: .relative(presentation: .named)).font(.subheadline) }
+    private var words: some View { Text(verbatim: title).font(.headline) }
 }
 
 /// Instead of looking stuck: today's limit is reached, and the saves are safe.
@@ -222,9 +242,12 @@ private extension View {
 /// The board before anything is on it.
 struct FirstSave: View {
     let width: CGFloat
+    let addLink: () -> Void
+    @Environment(Session.self) private var session
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        let isConnected = session.me?.instagram != nil
         VStack(alignment: .leading, spacing: 20) {
             if width > 0 {
                 FittedName(fit: NameFitCache.fit("Your first save lands here", isGuess: false, width: width - 36, sizes: .init(ideal: 72, smallest: 30, largest: 110)))
@@ -235,9 +258,14 @@ struct FirstSave: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Your first save lands here")
             }
-            Text("On Instagram, save a reel to the collection you share with Fond. It shows up here, sorted, about a minute later.")
-            Button { openURL(URL(string: "https://www.instagram.com/")!) } label: { Text("Open Instagram").frame(maxWidth: .infinity) }
-                .mainButton()
+            if isConnected {
+                Text("On Instagram, save a reel to the collection you share with Fond. It shows up here, sorted, about a minute later.")
+                Button { openURL(URL(string: "https://www.instagram.com/")!) } label: { Text("Open Instagram").frame(maxWidth: .infinity) }
+                    .mainButton()
+            } else {
+                Text("Add a link to a recipe, a restaurant or anything else on the web. For what you save on Instagram, connect your account in Settings.")
+                Button(action: addLink) { Text("Add a link").frame(maxWidth: .infinity) }.mainButton()
+            }
         }
     }
 }

@@ -26,10 +26,14 @@ struct SavePage: View {
                 Group {
                     if !save.places.isEmpty || save.category == .recipe { actions }
                     if let onlyPlace, onlyPlace.isGuess { isThisThePlace(onlyPlace) }
+                    if let missing = save.whatIsMissing {
+                        Text(missing)
+                        original
+                    }
                     facts
                     RecipeSection(save: save)
                     filing
-                    if let post { Link(destination: post) { Text(isOnInstagram ? "View on Instagram" : "Open the post").frame(maxWidth: .infinity) }.secondButton() }
+                    if save.whatIsMissing == nil { original }
                     Text(verbatim: save.origin()).font(.subheadline).foregroundStyle(QuietText())
                 }
                 .padding(.horizontal, 16)
@@ -76,7 +80,7 @@ struct SavePage: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Is this the place?").font(.headline)
-                Text("Fond worked it out. Nobody says it in the post.").font(.subheadline).foregroundStyle(QuietText())
+                Text(save.website == nil ? "Fond worked it out. Nobody says it in the post." : "Fond worked it out. The page doesn't say it.").font(.subheadline).foregroundStyle(QuietText())
             }
             yesOrAnother(place)
         }
@@ -141,8 +145,12 @@ struct SavePage: View {
         }
     }
 
-    private var post: URL? { save.url.flatMap(URL.init).flatMap { $0.scheme == "https" ? $0 : nil } }
-    private var isOnInstagram: Bool { post?.host().map { $0 == "instagram.com" || $0.hasSuffix(".instagram.com") } ?? false }
+    @ViewBuilder private var original: some View {
+        if let link = save.link {
+            let isOnInstagram = link.host().map { $0 == "instagram.com" || $0.hasSuffix(".instagram.com") } ?? false
+            Link(destination: link) { Text(save.website != nil ? "Open page" : isOnInstagram ? "View on Instagram" : "Open the post").frame(maxWidth: .infinity) }.secondButton()
+        }
+    }
 
     /// The board shows what went wrong, because this page may be closed by then.
     private func run(_ work: @escaping () async throws -> Void) {
@@ -166,7 +174,10 @@ private struct Poster: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if width > 0 { FittedName(fit: NameFitCache.fit(save.name, isGuess: save.isGuess, width: width, sizes: .poster(for: save.name))) }
+            if width > 0 {
+                if let picture = save.picture { SavePicture(url: picture, width: width, height: 200).clipShape(SaveCard.shape) }
+                FittedName(fit: NameFitCache.fit(save.name, isGuess: save.isGuess, width: width, sizes: save.picture == nil ? .poster(for: save.name) : .posterWithPicture))
+            }
             if let detail = save.detail { Text(verbatim: detail).font(.title3.weight(.semibold)) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

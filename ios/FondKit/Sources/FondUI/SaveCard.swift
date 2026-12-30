@@ -11,16 +11,20 @@ struct SaveCard: View {
     static let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            FittedName(fit: NameFitCache.fit(save.name, isGuess: save.isGuess, width: width - 2 * Self.padding, sizes: typeSize.isAccessibilitySize ? .wideCard : .card))
-            // Words from strangers' posts, so never read as formatting or links.
-            // At its own height, because the card's is rounded to whole pixels, and a hair too little would cut off the second line.
-            if let detail = save.detail { Text(verbatim: detail).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true) }
+        VStack(alignment: .leading, spacing: 0) {
+            if let picture = save.picture { SavePicture(url: picture, width: width, height: 130) }
+            VStack(alignment: .leading, spacing: 13) {
+                FittedName(fit: NameFitCache.fit(save.name, isGuess: save.isGuess, width: width - 2 * Self.padding, sizes: typeSize.isAccessibilitySize ? .wideCard : save.picture == nil ? .card : .cardWithPicture))
+                // Words from strangers' posts, so never read as formatting or links.
+                // At its own height, because the card's is rounded to whole pixels, and a hair too little would cut off the second line.
+                if let detail = save.detail { Text(verbatim: detail).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true) }
+            }
+            .padding(Self.padding)
         }
-        .padding(Self.padding)
         .frame(width: width, alignment: .leading)
         .foregroundStyle(save.category.style(.text))
         .background(save.category.style(save.isGuess ? .guessedCard : .card), in: Self.shape)
+        .clipShape(Self.shape)
         .overlay { if save.isGuess { Self.shape.strokeBorder(save.category.style(.guessedEdge), style: StrokeStyle(lineWidth: 2, dash: [5, 4])) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [save.headline, save.detail, save.category.name].compactMap(\.self).joined(separator: ", ")))

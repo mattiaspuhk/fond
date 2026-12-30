@@ -15,14 +15,14 @@ struct RecipeSection: View {
             }
             if !recipe.ingredients.isEmpty { ingredients(recipe) }
             if !recipe.steps.isEmpty { steps(recipe) }
-            if let page = recipe.website {
+            if save.website == nil, let page = recipe.website {
                 RowGroup {
                     Button { openURL(page) } label: { Row("Recipe page", value: page.host(), symbol: "arrow.up.right") }.accessibilityHint("Opens the website")
                 }
             }
         } else if save.category == .recipe, save.state == .read {
             // A save someone moved here, or one from before Fond read recipes, wasn't searched for one.
-            Text(save.recipe == nil ? "Fond hasn't looked for a recipe in this post." : "Fond found no ingredients or steps in this post.")
+            Text(verbatim: save.recipe == nil ? "Fond hasn't looked for a recipe in this \(save.kind)." : "Fond found no ingredients or steps in this \(save.kind).")
                 .font(.subheadline).foregroundStyle(QuietText())
         }
     }

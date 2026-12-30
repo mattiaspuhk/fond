@@ -14,15 +14,19 @@ extension Save {
         if let title { return title.value }
         if !places.isEmpty { return "\(places.count) places" }
         return switch state {
-        case .reading: "Looking at this one"
+        case .reading: website.map { "Looking at \($0.site)" } ?? "Looking at this one"
         case .read: "Saved post"
-        case .unreadable: "Couldn't read this post"
+        case .unreadable: website?.site ?? "Couldn't read this post"
+        case .linkOnly: author.map { "Post by @\($0)" } ?? "Saved post"
         }
     }
 
     public var detail: String? {
         if places.count == 1 { return places[0].whereItIs }
-        if places.isEmpty { return category == .recipe ? recipe?.shortDetail : nil }
+        if places.isEmpty {
+            if state == .unreadable, website != nil { return "Couldn't read this page" }
+            return (category == .recipe ? recipe?.shortDetail : nil) ?? (title == nil ? nil : website?.site)
+        }
         return title == nil ? nil : "\(places.count) places"
     }
 }
@@ -54,11 +58,36 @@ extension Save {
         }
     }
 
+    /// Why there's nothing more to show, when that needs saying.
+    public var whatIsMissing: String? {
+        switch state {
+        case .linkOnly: "Fond has the link to this post and nothing else, because it doesn't open links to Instagram. To have it read, open it and save it again, to the collection you share with Fond."
+        case .unreadable where website != nil: "The site didn't let Fond read this page, or the page isn't there. The link is still yours. Add it again to have Fond try once more."
+        case .reading, .read, .unreadable: nil
+        }
+    }
+
+    /// "post" or "page".
+    public var kind: String { website == nil ? "post" : "page" }
+
+    /// The post or the page itself.
+    public var link: URL? { url.flatMap(URL.init).flatMap { $0.scheme == "https" || (website != nil && $0.scheme == "http") ? $0 : nil } }
+
+    /// The page's own picture. The phone gets it from the site: Fond doesn't keep a copy.
+    public var picture: URL? {
+        #if DEBUG
+        if let image = website?.image, image.hasPrefix("data:") { return URL(string: image) } // sample data
+        #endif
+        return website?.image.flatMap(URL.init).flatMap { $0.scheme == "https" ? $0 : nil }
+    }
+
     /// Where it came from. A shared collection only passes on the video.
     public func origin(now: Date = .now) -> String {
+        if state == .linkOnly { return "Saved on Instagram on \(savedAt.formatted(date: .long, time: .omitted)), says the file you brought in." }
         let when = RelativeDateTimeFormatter()
         when.dateTimeStyle = .named
         let saved = when.localizedString(for: min(savedAt, now), relativeTo: now)
+        if let website { return "Saved \(saved) from \(website.site)." }
         return url == nil
             ? "Saved from your shared collection \(saved). Instagram doesn't pass on the link or who posted it, so there's nothing to play here."
             : "Saved \(saved)."
@@ -169,6 +198,12 @@ extension FondError {
         case .refused(.signedOut): "You've been signed out. Sign in again."
         case .refused(.notFound): "This save isn't there any more."
         case .notReached: "Fond can't be reached. Check your connection and try again."
+        case .refused(.notALink): "That isn't a link to a web page. Copy the page's address and try again."
+        case .refused(.fromInstagram): "Posts from Instagram come in another way. Save this one to the collection you share with Fond and it shows up here, sorted."
+        case .refused(.fromTiktok): "Fond can't save from TikTok yet. Web pages work here, and Instagram posts come in through the collection you share with Fond."
+        case .refused(.tooBig): "This file is larger than 20 MB. Pick saved_posts.json, which is a lot smaller."
+        case .refused(.unknownFile): "Fond doesn't recognise this file. Pick saved_posts.json, from an export in the JSON format."
+        case .refused(.collectionsFile): "This file lists your collections. Pick saved_posts.json, from the same folder."
         case .refused(.badRequest), .broken: "Something went wrong at Fond. Try again in a bit."
         }
     }
