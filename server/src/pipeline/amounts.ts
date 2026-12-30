@@ -110,6 +110,18 @@ function standsAt(outer: Token[], inner: Token[], at: number, isSame = (a: Token
   return fits ? span : null;
 }
 
+/** "2 garlic cloves" as "2 cloves garlic", so that a unit always comes before the name of what it measures. */
+function unitFirst(text: Token[], names: Token[][]): Token[] {
+  const out = [...text];
+  out.forEach((t, i) => {
+    if (!isNumber(t)) return;
+    const from = i + 1 + out.slice(i + 1).findIndex((next) => !SIZES.has(next));
+    const name = names.find((n) => UNITS.has(out[from + n.length] ?? '') && standsAt(out, n, from, isSameWord));
+    if (name) out.splice(from, name.length + 1, out[from + name.length]!, ...out.slice(from, from + name.length));
+  });
+  return out;
+}
+
 /** Everywhere the text has this whole name, whatever its endings. */
 const spansOf = (text: Token[], name: Token[]): Span[] => text.flatMap((_, at) => standsAt(text, name, at, isSameWord) ?? []);
 /** Where inner starts in outer, or -1. */
@@ -199,10 +211,15 @@ export interface GivenAmount { text: string; quantity: number | null; quantity_m
  */
 export function backsAmount(text: string, quote: string | null, amount: GivenAmount, name: string, others: string[] = []): boolean {
   if (quote === null || !isIn(text, quote)) return false;
-  const [said, wanted] = [read(quote), read(amount.text)];
+  const [own, theirs] = [read(name), others.map(read)];
+  const asWritten = [read(text), read(quote), read(amount.text)] as const;
+  const [all, said, wanted] = asWritten.map((words) => unitFirst(words, [own, ...theirs])) as [Token[], Token[], Token[]];
+  return gives(...asWritten, amount, own, theirs) || gives(all, said, wanted, amount, own, theirs);
+}
+
+function gives(all: Token[], said: Token[], wanted: Token[], amount: GivenAmount, own: Token[], theirs: Token[][]): boolean {
   const at = find(said, wanted);
   if (at === -1) return false;
-  const [all, own, theirs] = [read(text), read(name), others.map(read)];
   const longest = Math.max(own.length, ...theirs.map((other) => other.length));
   const isIts = all.some((_, start) => standsAt(all, said, start)
     && isFor({ before: all.slice(Math.max(0, start - longest), start), said, after: all.slice(start + said.length, start + said.length + longest) }, wanted, own, theirs.filter((other) => other.join(' ') !== own.join(' '))));
