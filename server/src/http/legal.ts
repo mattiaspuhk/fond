@@ -45,14 +45,14 @@ export const privacy = (contact: string): string => `<h1>Fond privacy notice</h1
 </ul>
 
 <h2>Messages from Fond</h2>
-<p>Fond is a bot. It may write to you on Instagram to say what it found in a post. Send it "stop" and it won't write again. It still keeps what you save.</p>
+<p>Fond is a bot. It may write to you on Instagram to say what it found in a post. Send it "stop" and it confirms that, and then doesn't write again unless you send "start". It still keeps what you save.</p>
 
 <h2>Take your data with you</h2>
 <p>In the app, under Settings, "Export my data" makes a file with your saves, notes and connected agents.</p>
 
 <h2>Delete everything</h2>
 <p>In the app, under Settings, "Delete my account" deletes everything about you at once: your account, saves, notes, messages, agents and sign-ins, and the posts that only you had saved. It also disconnects Fond from your Apple Account. Posts that others saved too stay, without any sign of you.</p>
-<p>For about ${KEEP_SENDER_HASH_DAYS} days we keep a scrambled form of your Instagram number, so that a message that was still on its way isn't saved. After that, only the date of the deletion is left.</p>
+<p>For about ${KEEP_SENDER_HASH_DAYS} days we keep a scrambled form of your Instagram number, so that a message that was still on its way isn't saved. After that, only the date of the deletion is left. Error reports and server logs from before can still hold the number of a message, but not what it said or who sent it.</p>
 <p>If you save to the shared collection again later, Fond starts a new account for you. To stop that, remove Fond from the collection on Instagram.</p>
 <p>If you don't have the app, or have a question, write to ${contact}.</p>`;
 
