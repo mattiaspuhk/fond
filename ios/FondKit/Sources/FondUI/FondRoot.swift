@@ -112,10 +112,15 @@ struct ScrollingPage<Content: View, Action: View>: View {
     }
 }
 
+/// White on black, and black on white in dark mode. The system's `.background` turns grey on a low sheet.
+private struct MainButtonText: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color.Resolved { (environment.colorScheme == .dark ? Color.black : .white).resolve(in: environment) }
+}
+
 extension View {
     /// The one button that matters most on a screen: black, or white in dark mode, so it never competes with a category's colour.
     func mainButton() -> some View {
-        buttonStyle(.borderedProminent).controlSize(.large).fontWeight(.semibold).tint(.primary).foregroundStyle(.background)
+        buttonStyle(.borderedProminent).controlSize(.large).fontWeight(.semibold).tint(.primary).foregroundStyle(MainButtonText())
     }
 
     /// Everything else a screen offers: grey.
@@ -123,7 +128,7 @@ extension View {
         buttonStyle(.bordered).controlSize(.large).fontWeight(.semibold).tint(.secondary).foregroundStyle(.primary)
     }
 
-    /// A low sheet lets the cards behind it shine through, which greys out the words on a main button.
+    /// A low sheet lets the cards behind it shine through, which makes its text hard to read.
     func overCards() -> some View { presentationBackground { Rectangle().fill(.background) } }
 
     /// A sheet's title, small and in the middle.
