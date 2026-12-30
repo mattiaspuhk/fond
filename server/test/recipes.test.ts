@@ -217,6 +217,12 @@ describe("the creator's own page", () => {
     expect(completeness(data!.recipe!).complete).toBe(true);
   });
 
+  it('never costs an amount that the first reading had', async () => {
+    const worse = { ...withFeta, ingredients: withFeta.ingredients.map((i) => ({ ...i, amount: null })) };
+    const { data } = await extract(LINKED, fakeClaude(filed, orzo, isIt, worse), { pages: web({ [url]: HTML() }).pages });
+    expect(data!.recipe).toMatchObject({ website_url: null, ingredients: [{ amount: { source: 'creator' } }, { amount: null }] });
+  });
+
   it('is not looked for when the creator gave every amount', async () => {
     const { asked, pages } = web({ [url]: HTML() });
     await extract(LINKED, fakeClaude(filed, { ...orzo, ingredients: [orzo.ingredients[0]!] }), { pages });

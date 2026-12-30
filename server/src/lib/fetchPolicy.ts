@@ -74,8 +74,9 @@ export function checkFetch(rawUrl: string, method: string, purpose: FetchPurpose
   if (purpose.kind === 'web-page') {
     if (method.toUpperCase() !== 'GET') return { allowed: false, reason: 'a web page may only be read with GET' };
     if (url.port || url.username || url.password) return { allowed: false, reason: 'a public page has no port or login' };
-    if (isBlockedHost(host)) return { allowed: false, reason: 'blocked domain' };
-    if (isIP(host.replace(/^\[|\]$/g, '')) || !host.includes('.') || PRIVATE_NAMES.test(host)) return { allowed: false, reason: 'not a public address' };
+    const name = host.replace(/\.+$/, ''); // "localhost." is localhost
+    if (isBlockedHost(name)) return { allowed: false, reason: 'blocked domain' };
+    if (isIP(name.replace(/^\[|\]$/g, '')) || !name.includes('.') || PRIVATE_NAMES.test(name)) return { allowed: false, reason: 'not a public address' };
     return { allowed: true };
   }
 
@@ -85,7 +86,7 @@ export function checkFetch(rawUrl: string, method: string, purpose: FetchPurpose
 }
 
 /** Names that only mean something inside a network. */
-const PRIVATE_NAMES = /\.(?:local|localhost|internal|intranet|lan|home|corp|private|home\.arpa|test|invalid|example|onion)\.?$/;
+const PRIVATE_NAMES = /\.(?:local|localhost|internal|intranet|lan|home|corp|private|home\.arpa|test|invalid|example|onion)$/;
 
 /** Everything in IPv4 that isn't the public internet, by IANA's list of special addresses. */
 const notPublic = new BlockList();

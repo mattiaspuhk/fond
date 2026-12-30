@@ -109,8 +109,8 @@ export function postExtractor({ ask, askAboutVideo, pages, readVideo, videoSende
         if (pages && lacksAmounts(recipe)) {
           await job.keep({ ...withRecipe(recipe), video });
           const page = await attempt(findRecipePage(pages, ask, material, result.title, job));
-          const fuller = page && (await read({ ...material, page: page.text }));
-          if (fuller) recipe = { ...fuller, website_url: usesPage(fuller) ? page.url : null };
+          const withPage = page && (await read({ ...material, page: page.text }));
+          if (withPage) recipe = fuller({ ...withPage, website_url: usesPage(withPage) ? page.url : null }, recipe)!;
         }
         return done(withRecipe(recipe));
       }

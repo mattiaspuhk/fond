@@ -42,7 +42,7 @@ describe('fetch policy', () => {
     it.each([
       'http://www.fakekitchen.com/', 'https://www.instagram.com/p/X/', 'https://vm.tiktok.com/X', 'https://graph.facebook.com/me', 'https://threads.net/x', 'https://lookaside.fbsbx.com/?asset_id=1',
       'https://127.0.0.1/', 'https://2130706433/', 'https://0x7f.1/', 'https://[::1]/', 'https://[::ffff:10.0.0.1]/', 'https://169.254.169.254/latest/meta-data/', 'https://8.8.8.8/',
-      'https://localhost/', 'https://postgres.railway.internal/', 'https://printer.local/', 'https://router/', 'https://db.internal./', 'https://fakekitchen.com:8443/', 'https://a:b@fakekitchen.com/', 'file:///etc/passwd', 'javascript:alert(1)', 'x',
+      'https://localhost/', 'https://localhost./', 'https://www.tiktok.com../', 'https://postgres.railway.internal/', 'https://printer.local/', 'https://router/', 'https://db.internal./', 'https://fakekitchen.com:8443/', 'https://a:b@fakekitchen.com/', 'file:///etc/passwd', 'javascript:alert(1)', 'x',
     ])('never %s', (url) => expect(may(url)).toBe(false));
 
     it('knows which addresses are on the public internet', () => {
