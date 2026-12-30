@@ -10,7 +10,7 @@ public final class SampleServer: ClientTransport {
     /// What Fond would send on Instagram after "connect".
     public static let link = URL(string: "https://fond.example/l/SAMPLE")!
 
-    private let isLinked = Mutex(false)
+    private let isLinked: Mutex<Bool>
     private let mapsApp = Mutex(MapsApp.apple)
     private let saves = Mutex(SampleServer.made)
     private let imports = Mutex<[Import]>([])
@@ -18,24 +18,26 @@ public final class SampleServer: ClientTransport {
 
     private let connections = Mutex([AgentConnection(id: "sample-connection", name: "Sample agent", site: "agent.example", createdAt: .now.addingTimeInterval(-2 * 86_400), lastUsedAt: .now.addingTimeInterval(-20 * 60))])
 
+    init(isLinked: Bool = false) { self.isLinked = Mutex(isLinked) }
+
     public func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
-        let count = saves.withLock(\.count)
-        let maps = mapsApp.withLock(\.rawValue)
-        let linked = #"{"instagram":{"username":"sample_account"},"save_count":\#(count),"maps_app":"\#(maps)"}"#
+        let count = saves.withLock(\.count), here = theirs.count
+        let instagram = #""instagram":{"username":"sample_account"},"#
+        func me(_ maps: MapsApp) -> String { isLinked.withLock(\.self) ? #"{\#(instagram)"save_count":\#(count),"maps_app":"\#(maps.rawValue)"}"# : #"{"save_count":\#(here),"maps_app":"\#(maps.rawValue)"}"# }
         let answer: String
         switch operationID {
-        case "getMe": answer = isLinked.withLock(\.self) ? linked : #"{"save_count":0,"maps_app":"\#(maps)"}"#
+        case "getMe": answer = me(mapsApp.withLock(\.self))
         case "changeMe":
             guard let body else { return (HTTPResponse(status: .badRequest), nil) }
             let wanted = try JSONDecoder().decode(Components.Schemas.MeChange.self, from: try await Data(collecting: body, upTo: 10_000)).mapsApp
             mapsApp.withLock { $0 = wanted }
-            answer = linked.replacing(#""maps_app":"\#(maps)""#, with: #""maps_app":"\#(wanted.rawValue)""#)
+            answer = me(wanted)
         case "previewLink": answer = #"{"username":"sample_account","save_count":\#(count)}"#
         case "claimLink":
             isLinked.withLock { $0 = true }
-            answer = linked
+            answer = me(mapsApp.withLock(\.self))
         case "listSaves":
-            let all = saves.withLock(\.self), links = all.filter(\.isOnlyALink)
+            let all = theirs, links = all.filter(\.isOnlyALink)
             let page = request.path?.contains("only=links") == true ? SavesPage(saves: links) : SavesPage(saves: all.filter { !$0.isOnlyALink }, linkCount: links.count)
             answer = String(decoding: try JSONEncoder.fond.encode(page), as: UTF8.self)
         case "saveLink":
@@ -111,7 +113,7 @@ public final class SampleServer: ClientTransport {
             connections.withLock { $0.removeAll { $0.id == id } }
             return (HTTPResponse(status: .noContent), nil)
         case "exportMe":
-            let export = AccountExport(exportedAt: .now, accountMadeAt: .now.addingTimeInterval(-30 * 86_400), instagram: isLinked.withLock(\.self) ? .init(username: "sample_account") : nil, mapsApp: mapsApp.withLock(\.self), saves: saves.withLock(\.self), agents: agents.withLock(\.self), agentConnections: connections.withLock(\.self))
+            let export = AccountExport(exportedAt: .now, accountMadeAt: .now.addingTimeInterval(-30 * 86_400), instagram: isLinked.withLock(\.self) ? .init(username: "sample_account") : nil, mapsApp: mapsApp.withLock(\.self), saves: theirs, agents: agents.withLock(\.self), agentConnections: connections.withLock(\.self))
             answer = String(decoding: try JSONEncoder.fond.encode(export), as: UTF8.self)
         case "deleteMe":
             saves.withLock { $0 = [] }
@@ -134,7 +136,13 @@ public final class SampleServer: ClientTransport {
         return place.name == nil && place.city == nil ? found.map(SaveChange.putBack) ?? .place(place) : .place(place)
     }
 
-    private var read: [Save] { saves.withLock(\.self).filter { $0.state != .reading && !$0.isOnlyALink } }
+    /// Until Instagram is connected, only what was added in the app.
+    private var theirs: [Save] {
+        let isLinked = isLinked.withLock(\.self)
+        return saves.withLock(\.self).filter { isLinked || $0.state == .linkOnly || $0.id.hasPrefix("sample-link") }
+    }
+
+    private var read: [Save] { theirs.filter { $0.state != .reading && !$0.isOnlyALink } }
 
     /// One of each way a save can read, newest first, and then enough others to fill the board. The saves are made up.
     /// Those in Lisbon, Florence, Munich, New York and Copenhagen name real, well-known places, because the map can only show what Apple has.
@@ -271,9 +279,9 @@ private extension JSONDecoder {
 }
 
 extension Session {
-    /// Signed in to the made-up server, with no Instagram connected yet. Nothing is kept on the phone.
-    public static func sample() -> Session {
-        Session(server: URL(string: "https://fond.example")!, tokens: MemoryTokenStore("SAMPLE"), transport: SampleServer())
+    /// Signed in to the made-up server. Nothing is kept on the phone.
+    public static func sample(isLinked: Bool = false) -> Session {
+        Session(server: URL(string: "https://fond.example")!, tokens: MemoryTokenStore("SAMPLE"), transport: SampleServer(isLinked: isLinked))
     }
 }
 #endif

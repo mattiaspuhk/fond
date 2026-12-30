@@ -38,7 +38,7 @@ import Testing
     }
 
     @Test func theSampleServerDoesBoth() async throws {
-        let session = Session.sample()
+        let session = Session.sample(isLinked: true)
         #expect(try await !session.export().saves.isEmpty)
         #expect(try await session.deleteAccount() == false)
         #expect(!session.isSignedIn)

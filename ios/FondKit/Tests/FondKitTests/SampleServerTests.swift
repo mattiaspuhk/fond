@@ -32,7 +32,7 @@ import Testing
     }
 
     @Test func remembersWhatWasDoneToASave() async throws {
-        let list = SavesList(session: Session.sample())
+        let list = SavesList(session: Session.sample(isLinked: true))
         try await list.refresh()
         let count = list.saves.count
         try await list.move(list.saves[1], to: .recipe)
@@ -43,7 +43,7 @@ import Testing
     }
 
     @Test func remembersAPlaceThatWasPutRight() async throws {
-        let list = SavesList(session: Session.sample())
+        let list = SavesList(session: Session.sample(isLinked: true))
         try await list.refresh()
         let guess = try #require(list.saves.first { $0.name == "Casa Lume" })
         try await list.correctPlace(guess, guess.places[0], name: "Bao", city: "Leeds", applePlaceID: "IFAKE1")
@@ -64,7 +64,7 @@ import Testing
     }
 
     @Test func hasACompleteRecipeAPartialOneAndOneWithoutAmounts() async throws {
-        let list = SavesList(session: Session.sample())
+        let list = SavesList(session: Session.sample(isLinked: true))
         try await list.refresh()
         let sources = list.saves.compactMap(\.recipe).map { Set($0.ingredients.map(\.amount?.source)) }
         #expect(sources == [[.creator], [.creator, .website, .estimated, nil], [nil], [.website]])
@@ -72,7 +72,7 @@ import Testing
     }
 
     @Test func takesALinkAndAFile() async throws {
-        let session = Session.sample(), list = SavesList(session: session)
+        let session = Session.sample(isLinked: true), list = SavesList(session: session)
         try await list.refresh()
         let added = try await list.add(linkIn: "example.com/orzo")
         await list.follow(added.save, askingEvery: .zero)
@@ -86,6 +86,19 @@ import Testing
         #expect(list.saves.count == count && list.linkCount == 240 && session.lastImport?.added == 240)
         try await session.importSaves(from: Data(), askingEvery: .zero)
         #expect(session.lastImport?.added == 0)
+    }
+
+    @Test func withoutInstagramThereIsOnlyWhatWasAddedHere() async throws {
+        let session = Session.sample(), list = SavesList(session: session)
+        try await list.refresh()
+        #expect(list.saves.isEmpty)
+        _ = try await list.add(linkIn: "example.com/orzo")
+        try await session.importSaves(from: Data(), askingEvery: .zero)
+        try await list.refresh()
+        #expect(list.saves.count == 1 && list.linkCount == 240 && session.me?.instagram == nil && session.me?.saveCount == 241)
+        try await session.claim(#require(LinkCode(SampleServer.link)))
+        try await list.refresh()
+        #expect(list.saves.count > 10 && list.linkCount == 240)
     }
 
     @Test func startsOverEveryTime() async throws {
