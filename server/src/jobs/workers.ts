@@ -3,13 +3,13 @@ import type { PgBoss, WorkOptions } from 'pg-boss';
 import type { Db } from '../db/client.ts';
 import { posts } from '../db/schema.ts';
 import { describeError, reportError } from '../lib/errors.ts';
-import { cleanUp } from './cleanUp.ts';
+import { cleanUp, tryFailedAgain } from './cleanUp.ts';
 import { extractPost, recordFailedExtraction, type Extractor } from './extractPost.ts';
 import { markWebhookFailed, processWebhook } from './processWebhook.ts';
 import { CLEAN_UP, EXTRACT_POST, GAVE_UP, jobQueue, PROCESS_WEBHOOK, READ_LATER, RUN_IMPORT, SEND_REPLY, SWEEP_WEBHOOKS, type ExtractPostJob, type JobQueue, type ProcessWebhookJob, type RunImportJob, type SendReplyJob } from './queue.ts';
 import { markImportFailed, runImport } from './runImport.ts';
 import { noReplies, queueReplies, sendReply, type Replies } from './sendReply.ts';
-import { NO_LIMITS, OverLimit, stopWaiting, tomorrow, type Limits } from './spending.ts';
+import { goOn, NO_LIMITS, OverLimit, tomorrow, waitingPosts, type Limits } from './spending.ts';
 import { sweepWebhooks } from './sweepWebhooks.ts';
 
 export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor, replies: Replies = noReplies, limits: Limits = NO_LIMITS): Promise<void> {
@@ -51,15 +51,19 @@ export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor, r
       return waitForTomorrow(d.postId, err);
     }
   });
-  await work<ExtractPostJob>(READ_LATER, 1, (d) => queue.extractPost(d.postId, db));
+  await work<ExtractPostJob>(READ_LATER, 1, (d) => goOn(db, queue, d.postId));
   // One at a time, so the first message, which says Fond is a bot, always comes before the others.
   await work<SendReplyJob>(SEND_REPLY, 1, (d) => sendReply(db, replies, d.mid, extractor));
   await work<RunImportJob>(RUN_IMPORT, 1, (d, signal) => runImport(db, queue, d.importId, extractor, signal));
   await work(SWEEP_WEBHOOKS, 1, () => sweepWebhooks(db, queue));
   await boss.schedule(SWEEP_WEBHOOKS, '* * * * *');
-  await work(CLEAN_UP, 1, () => cleanUp(db));
+  await work(CLEAN_UP, 1, async () => {
+    await cleanUp(db);
+    await tryFailedAgain(db, queue);
+  });
   await boss.schedule(CLEAN_UP, '30 3 * * *');
-  for (const postId of await stopWaiting(db)) await queue.extractPost(postId, db);
+  // The limit may be higher now.
+  for (const postId of await waitingPosts(db)) await goOn(db, queue, postId);
 }
 
 /** Puts a post off until there is money again. Reports it once a day when that's because of everyone together. */
@@ -67,8 +71,8 @@ function waiter(db: Db, queue: Pick<JobQueue, 'readLater'>) {
   let reported = 0;
   return async (postId: string, { whose, message }: OverLimit): Promise<void> => {
     const next = tomorrow();
+    await db.update(posts).set({ waitsUntil: next }).where(eq(posts.id, postId)); // first, because the job only goes on when it's set
     await queue.readLater(postId, next);
-    await db.update(posts).set({ waitsUntil: next }).where(eq(posts.id, postId)); // so the app can say so
     console.info(`[limit] post ${postId} waits until ${next.toISOString()} (${whose})`);
     if (whose !== 'everyone' || reported === next.getTime()) return;
     reported = next.getTime();

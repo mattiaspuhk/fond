@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claimLink, newLinkCode } from '../src/accounts/accounts.ts';
 import { saveLink } from '../src/accounts/addSaves.ts';
 import { listSaves } from '../src/accounts/savesList.ts';
-import { costsByWeek, extractions, posts, saves, usageEvents, users } from '../src/db/schema.ts';
+import { costsByWeek, extractions, posts, saves, usageEvents, users, webhookEvents } from '../src/db/schema.ts';
 import type { ExtractionJob } from '../src/jobs/extractPost.ts';
+import { processWebhook } from '../src/jobs/processWebhook.ts';
 import { createBoss, EXTRACT_POST, READ_LATER } from '../src/jobs/queue.ts';
 import { tomorrow, type Limits } from '../src/jobs/spending.ts';
 import { noReplies } from '../src/jobs/sendReply.ts';
@@ -166,6 +167,23 @@ describe('the limit halfway through a web page', () => {
 });
 
 describe('the limit for each person', () => {
+  it('a post that was read meanwhile is not read again the next day, nor when the worker starts again', async () => {
+    const claude = await server({ everyone: 1, person: CALL }, foodPlace, { places: [placeClaim()] }, foodPlace, { places: [placeClaim()] });
+    const { run } = t.extractor;
+    // A video link that has expired: worth another look at the next save, and only then.
+    t.setExtractor(async (...given) => ({ ...(await run(...given)), tryAgain: true }));
+    for (const who of ['FAKE_A', 'FAKE_B']) { await t.deliver(share(who)); await t.drain(); }
+    expect(claude.requests).toHaveLength(2);
+    expect(await waiting()).toHaveLength(1);
+    expect(await t.db.select().from(posts)).toMatchObject([{ waitsUntil: null }]);
+    await nextDay();
+    expect(claude.requests).toHaveLength(2);
+
+    await t.deliver(share('FAKE_C'));
+    await t.drain();
+    expect(claude.requests).toHaveLength(4);
+  });
+
   it('stops one person and nobody else, and is not reported', async () => {
     const claude = await server({ everyone: 1, person: 2 * CALL }, foodPlace, { places: [] }, foodPlace, { places: [] });
     for (const reel of [1, 2]) { await t.deliver(share('FAKE_A', reel)); await t.drain(); }
@@ -191,6 +209,62 @@ describe('the limit for each person', () => {
     await nextDay();
     expect(claude.requests).toHaveLength(2); // nothing left to do for the one that waited
   });
+});
+
+describe('a post that nobody has saved any more', () => {
+  const remove = () => t.db.update(saves).set({ deletedAt: new Date() });
+
+  it('is not read, and is when someone saves it again', async () => {
+    const claude = await server({ everyone: 1, person: 1 }, foodPlace, { places: [placeClaim()] });
+    t.setEnqueue(async () => {});
+    await t.deliver(share('FAKE_A'));
+    const [event] = await t.db.select().from(webhookEvents);
+    await processWebhook(t.asDb, t.queue, event!.id, t.extractor);
+    await remove();
+    await t.drain();
+    expect(claude.requests).toHaveLength(0);
+    expect(await t.db.select().from(extractions)).toEqual([]); // nothing failed
+    expect(errors).not.toHaveBeenCalled();
+
+    t.setEnqueue(t.queue.processWebhook);
+    await t.deliver(share('FAKE_A'));
+    await t.drain();
+    expect(await current()).toMatchObject([{ status: 'done', category: 'food_place' }]);
+  });
+
+  it('is not read further the next day when it was waiting, also when the limit is still reached', async () => {
+    const claude = await server({ everyone: CALL, person: 1 }, foodPlace);
+    await t.deliver(share('FAKE_A'));
+    await t.drain();
+    await remove();
+    await t.queue.extractPost((await t.db.select().from(posts))[0]!.id, t.asDb);
+    await t.drain();
+    await nextDay();
+    expect(claude.requests).toHaveLength(1);
+    expect(await waiting()).toEqual([expect.objectContaining({ state: 'completed' })]);
+  });
+});
+
+it('a post can wait again while its last wait is just ending', async () => {
+  await server({ everyone: 0, person: 1 });
+  await t.queue.readLater('FAKE_POST', new Date());
+  const [ending] = await t.boss.fetch(READ_LATER);
+  expect(ending!.data).toEqual({ postId: 'FAKE_POST' });
+  await t.queue.readLater('FAKE_POST', tomorrow());
+  await t.queue.readLater('FAKE_POST', tomorrow());
+  expect((await waiting()).map((job) => job.state).sort()).toEqual(['active', 'created']);
+});
+
+it('a post that waited too long, because the worker was off or its job got lost, is read when the worker starts', async () => {
+  const claude = await server({ everyone: 1, person: 1 }, foodPlace, { places: [placeClaim()] });
+  t.setEnqueue(async () => {});
+  await t.deliver(share('FAKE_A'));
+  await processWebhook(t.asDb, { ...t.queue, extractPost: async () => {} }, (await t.db.select().from(webhookEvents))[0]!.id, t.extractor);
+  await t.db.update(posts).set({ waitsUntil: new Date(Date.now() - 1000) });
+  await startWorkers(t.boss, t.asDb, t.extractor);
+  await t.drain();
+  expect(claude.requests).toHaveLength(2);
+  expect(await t.db.select().from(posts)).toMatchObject([{ waitsUntil: null }]);
 });
 
 it('nothing is sent to Claude when paying is refused', async () => {

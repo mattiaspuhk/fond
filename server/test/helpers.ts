@@ -72,6 +72,7 @@ export async function testServer(limits?: Limits) {
     ...t,
     boss,
     queue,
+    extractor,
     asDb: t.db as unknown as Db,
     setEnqueue: (fn: (id: string) => Promise<void>) => { enqueue = fn; },
     setExtractor: (run: Extractor['run'], version = extractor.version, videoSenders: readonly string[] = []) => { Object.assign(extractor, { run, version, videoSenders }); },

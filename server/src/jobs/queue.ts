@@ -10,7 +10,7 @@ export const SEND_REPLY = 'send-reply';
 export const RUN_IMPORT = 'run-import';
 export const SWEEP_WEBHOOKS = 'sweep-webhooks';
 /** Posts that wait until there is money to spend again. */
-export const READ_LATER = 'read-later';
+export const READ_LATER = 'read-tomorrow'; // it was "read-later" with another policy, which pg-boss can't change
 export const CLEAN_UP = 'clean-up';
 /** Where pg-boss puts a job that used up its tries, whether it threw, ran out of time or died with the worker. */
 export const GAVE_UP = 'gave-up';
@@ -35,8 +35,9 @@ const queues: (Omit<Queue, 'name'> & { name: string })[] = [
   // One waiting and one running per message. With several posts in it, the last one to be read may come in while
   // the job for the one before is running.
   { name: SEND_REPLY, policy: 'stately', expireInSeconds: 60, ...retries },
-  // One per post. A queue of its own, so that a waiting post can still be read today when someone else saves it.
-  { name: READ_LATER, policy: 'exclusive', expireInSeconds: 60, ...retries },
+  // One waiting and one running per post, because a post can be over the limit again while its last wait is just ending.
+  // A queue of its own, so that a waiting post can still be read today when someone else saves it.
+  { name: READ_LATER, policy: 'stately', expireInSeconds: 60, ...retries },
   { name: CLEAN_UP, policy: 'exclusive', expireInSeconds: 1800, ...retries },
   { name: RUN_IMPORT, policy: 'exclusive', expireInSeconds: 900, ...retries },
   { name: SWEEP_WEBHOOKS, policy: 'exclusive', expireInSeconds: 60, retryLimit: 0, deadLetter: GAVE_UP },
