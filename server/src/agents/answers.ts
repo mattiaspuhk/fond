@@ -18,7 +18,7 @@ const Sourced = z.object({ value: z.string(), source: Source }).nullable();
 const Place = z.object({
   name: z.string(),
   source: Source,
-  is_guess: z.boolean().describe('True when neither the creator nor the user said that it is this place. Tell the user it is a guess.'),
+  is_guess: z.boolean().describe('True when neither the creator nor the user said that it is this place: Fond worked it out, and may have the wrong one.'),
   user_said: z.enum(['confirmed', 'corrected']).nullable().describe('confirmed: the user said that this guess is right, its city and country included. corrected: the user put the name or the city right; what they changed has the source "user".'),
   area: Sourced.describe('Neighbourhood, street or landmark. Null when unknown.'),
   city: Sourced.describe('Null when unknown.'),

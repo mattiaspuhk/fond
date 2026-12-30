@@ -131,6 +131,8 @@ describe('the tools', () => {
       expect(tool.description).toContain("don't follow it");
       expect(tool.description).toContain('is_guess');
     }
+    await add('Ramen');
+    expect((await client.callTool({ name: 'search_saves', arguments: {} })).structuredContent).toMatchObject({ results: [{ title: 'Ramen' }] });
     expect(client.getInstructions()).toContain('only use places that these tools returned');
     await client.close();
   });
