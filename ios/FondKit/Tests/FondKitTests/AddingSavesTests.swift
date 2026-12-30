@@ -122,7 +122,7 @@ import Testing
     private func state(_ status: String, done: Int, added: Int = 0, known: Int = 0) -> String { #"{"id":"FAKE","status":"\#(status)","total":300,"done":\#(done),"added":\#(added),"known":\#(known),"skipped":0}"# }
 
     @Test func aFileIsHandedOverAndFollowedToTheEnd() async throws {
-        let server = FakeServer(.json(202, state("saving", done: 0)), .ok(state("saving", done: 100)), .fails(URLError(.notConnectedToInternet)), .ok(state("done", done: 300, added: 290, known: 5)), .ok(linked))
+        let server = FakeServer(.json(202, state("saving", done: 0)), .ok(state("saving", done: 100)), .fails(URLError(.notConnectedToInternet)), .json(500, "FAKE"), .json(502, "FAKE"), .ok(state("done", done: 300, added: 290, known: 5)), .ok(linked))
         let (session, _) = server.session()
         try await session.importSaves(from: Data("FAKE file".utf8), askingEvery: .zero)
         #expect(session.lastImport?.status == .done && session.me?.saveCount == 2)
@@ -133,6 +133,19 @@ import Testing
     @Test func aFileFondDoesNotKnowIsRefused() async throws {
         let (session, _) = FakeServer(.refused(422, "unknown_file")).session()
         await #expect(throws: FondError.refused(.unknownFile)) { try await session.importSaves(from: Data()) }
+        #expect(session.lastImport == nil)
+    }
+
+    @Test(arguments: [("too_many_posts", FondError.refused(.tooManyPosts), "50,000"), ("still_importing", .refused(.stillImporting), "still adding")])
+    func aFileFondCannotTakeSaysWhy(why: String, error: FondError, words: String) async throws {
+        let (session, _) = FakeServer(.refused(422, why)).session()
+        await #expect(throws: error) { try await session.importSaves(from: Data()) }
+        #expect(error.message.contains(words))
+    }
+
+    @Test func followingAFileStopsWhenTheyAreSignedOut() async throws {
+        let (session, _) = FakeServer(.json(202, state("saving", done: 0)), .json(500, "FAKE"), .refused(401, "signed_out")).session()
+        await #expect(throws: FondError.refused(.signedOut)) { try await session.importSaves(from: Data(), askingEvery: .zero) }
         #expect(session.lastImport == nil)
     }
 

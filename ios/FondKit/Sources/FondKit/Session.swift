@@ -102,12 +102,15 @@ public final class Session {
         var now = try await signedIn { try await client.startImport(body: .binary(HTTPBody(file))).accepted.body.json }
         lastImport = now
         defer { if lastImport?.status == .saving { lastImport = nil } }
+        var missed = 0
         while now.status == .saving {
-            try await Task.sleep(for: pause)
+            try await Task.sleep(for: pause * min(missed + 1, 30))
             do {
                 now = try await signedIn { try await client.getImport(path: .init(id: now.id)).ok.body.json }
-                lastImport = now
-            } catch FondError.notReached {} // Fond goes on without us, so ask again
+                (lastImport, missed) = (now, 0)
+            } catch FondError.notReached, FondError.broken { // Fond goes on without us, so ask again, less and less often
+                missed += 1
+            }
         }
         try? await refresh() // their first saves may be among them
     }
