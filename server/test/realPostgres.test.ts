@@ -12,6 +12,9 @@ import { startImport, type Import } from '../src/accounts/addSaves.ts';
 import { createApiToken } from '../src/accounts/apiTokens.ts';
 import { searchSaves } from '../src/accounts/searchSaves.ts';
 import { deletePerson } from '../src/accounts/deletePerson.ts';
+import { connectCreator, disconnectCreator } from '../src/creators/accounts.ts';
+import type { Instagram } from '../src/creators/instagram.ts';
+import { syncCreator } from '../src/creators/sync.ts';
 import { connect, runMigrations, type Db } from '../src/db/client.ts';
 import { drizzleStore } from '../src/db/store.ts';
 import { extractPost, placeholderExtractor, type Extractor } from '../src/jobs/extractPost.ts';
@@ -294,5 +297,34 @@ describe.skipIf(!server)('on a real Postgres', () => {
       expect(left).not.toMatch(/READING/);
       expect(await sql`select count(*)::int n from usage_events where post_id is null and user_id is null and cost_usd = 0.01`).toEqual([{ n: 1 }]);
     });
+
+    it("a creator who disconnects while their posts are matched and read: nothing of theirs comes back, and nobody's result is lost", async () => {
+      const jobs = { extractPost: async () => {}, syncCreator: async () => {} };
+      for (let round = 0; round < 10; round++) {
+        const reels = Array.from({ length: 6 }, (_, i) => `CREATOR${round}x${i}`);
+        await processWebhook(db, noJobs, await store(...reels.map((reel) => share('FAKE_SAVER', reel, `MID_${reel}`))), placeholderExtractor);
+        const ids = (await sql<{ id: string }[]>`select id from posts where caption like ${`FAKE caption CREATOR${round}x%`}`).map((p) => p.id);
+        const read = (id: string) => extractPost(db, id, placeholderExtractor, new AbortController().signal);
+        await Promise.all(ids.map(read));
+
+        const account = { id: `FAKE_CREATOR_${round}`, username: 'fake.leaving' };
+        const instagram: Instagram = {
+          signInUrl: () => '', signIn: async () => { throw new Error('unused'); }, renew: async () => { throw new Error('unused'); }, accounts: async () => [account], ownComments: async () => ['FAKE_LEAVING_COMMENT'],
+          async *media() { yield reels.map((reel) => ({ id: `9${reel}`, caption: 'FAKE_LEAVING_CAPTION', url: `https://www.instagram.com/reel/${reel}/`, postedAt: new Date() })); },
+        };
+        await connectCreator(db, jobs, { token: 'FAKE', expiresAt: null, metaUserId: null, accounts: [account] }, account, TEST_KEY);
+        const [creator] = await sql<{ id: string }[]>`select id from creator_accounts where ig_account_id = ${account.id}`;
+        const sync = () => syncCreator(db, jobs, { instagram, encryptionKey: TEST_KEY }, creator!.id);
+        if (round % 2) await sync(); // half the time they were all matched before
+
+        const after = async (ms: number, run: () => Promise<unknown>) => { await new Promise((r) => setTimeout(r, ms)); await run(); };
+        const ended = await Promise.allSettled([sync(), ...ids.map((id, i) => after(i * 2, () => read(id))), after(round * 2, () => disconnectCreator(db, jobs, creator!.id))]);
+        // Only this may fail, and only because the creator is gone. The queue then tries again.
+        for (const end of ended) if (end.status === 'rejected') expect(String(end.reason.cause?.message)).toMatch(/creator_(account|post)_id/);
+        await Promise.all([sync(), ...ids.map(read)]);
+        expect(await everything()).not.toMatch(/LEAVING|fake\.leaving|FAKE_CREATOR_/);
+        expect(await sql`select count(*)::int n from extractions where is_current and title like ${`FAKE caption CREATOR${round}x%`}`).toEqual([{ n: 6 }]);
+      }
+    }, 20_000);
   });
 });

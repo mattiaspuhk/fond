@@ -22,7 +22,7 @@ export interface SendReplyJob { mid: string }
 export interface RunImportJob { importId: string }
 
 /** 12 more tries, first after seconds and at the end an hour apart: 3.4 to 4.4 hours in all. Most outages are over by then. */
-const retries = { deadLetter: GAVE_UP, retryLimit: 12, retryDelay: 5, retryBackoff: true, retryDelayMax: 3600 };
+export const retries = { deadLetter: GAVE_UP, retryLimit: 12, retryDelay: 5, retryBackoff: true, retryDelayMax: 3600 };
 const queues: (Omit<Queue, 'name'> & { name: string })[] = [
   { name: GAVE_UP, policy: 'standard', retryLimit: 5, retryBackoff: true }, // first, because the others point at it
   // One waiting or running job per delivery.

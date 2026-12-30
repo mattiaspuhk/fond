@@ -1,7 +1,8 @@
-import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
+import { wordsOf } from '../creators/sync.ts';
 import { joinAddress, worth } from '../db/saves.ts';
-import { extractions, posts, saves, usageEvents, users } from '../db/schema.ts';
+import { creatorAccounts, creatorPosts, extractions, posts, saves, usageEvents, users } from '../db/schema.ts';
 import type { Category } from '../lib/categories.ts';
 import { reportError } from '../lib/errors.ts';
 import { newId } from '../lib/ids.ts';
@@ -110,14 +111,19 @@ export async function extractPost(db: Db, postId: string, extractor: Extractor, 
   if (!(await needsExtraction(db, postId, extractor))) return postId;
   if (!(await isSaved(db, postId))) return postId; // before a web page is opened, which nobody pays for
 
-  const made = { pipelineVersion: extractor.version, contentVersion: post.contentVersion };
+  // After the post: if a creator adds something in between, this result counts as older and the post is read again.
+  const [creator] = await db.select({ ...getTableColumns(creatorPosts), username: creatorAccounts.username }).from(creatorPosts)
+    .innerJoin(creatorAccounts, eq(creatorAccounts.id, creatorPosts.creatorAccountId)).where(eq(creatorPosts.postId, postId));
+  const known = { ...post, caption: wordsOf(post, creator), authorHandle: post.authorHandle ?? creator?.username ?? null };
+
+  const made = { pipelineVersion: extractor.version, contentVersion: post.contentVersion, creatorPostId: creator?.id ?? null };
   const [kept] = await db.select().from(extractions).where(keptFor(postId, made));
   const read = await db.select().from(extractions)
     .where(and(eq(extractions.postId, postId), eq(extractions.video, 'read'), ne(extractions.status, 'pending'))).orderBy(desc(extractions.createdAt));
   const fromVideo = read.filter((e) => e.data).sort((a, b) => worth(b) - worth(a))[0];
 
   let payer: string | null = null;
-  const outcome = await extractor.run(post, {
+  const outcome = await extractor.run(known, {
     signal,
     mayPay: async () => { payer = await whoPays(db, postId, limits); },
     recordUsage: (usage) => recordUsage(db, postId, payer, usage),
@@ -147,7 +153,8 @@ const keptFor = (postId: string, made: { pipelineVersion: string; contentVersion
 
 /**
  * Adds a row in place of any kept steps. Does nothing if the post was merged into another meanwhile.
- * A failed row never takes over from one that found more.
+ * A failed row never takes over from one that found more. Fails when a creator whose words are in it has disconnected
+ * meanwhile. The next try reads the post without them.
  */
 async function store(db: Db, postId: string, row: Omit<typeof extractions.$inferInsert, 'id' | 'postId'>, signal?: AbortSignal): Promise<void> {
   await db.transaction(async (tx) => {
@@ -184,8 +191,9 @@ export async function recordFailedExtraction(db: Db, postId: string, error: stri
   const made = { pipelineVersion: extractor.version, contentVersion: post.contentVersion };
   const [kept] = await db.select().from(extractions).where(keptFor(postId, made));
   const { category, title, summary, tags, data, video } = kept ?? {};
+  const [creator] = await db.select({ id: creatorPosts.id }).from(creatorPosts).where(eq(creatorPosts.postId, postId));
   await store(db, postId, {
-    status: 'failed', ...made, error, completedAt: new Date(),
+    status: 'failed', ...made, creatorPostId: creator?.id ?? null, error, completedAt: new Date(),
     ...(kept && { category, title, summary, tags, data, video, isCurrent: true, contentVersion: 0 }),
   });
 }

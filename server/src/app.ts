@@ -6,6 +6,7 @@ import type { Db } from './db/client.ts';
 import type { EventStore } from './db/store.ts';
 import { appApiRoutes, IMPORTS_PATH, type AppApiDeps } from './http/appApi.ts';
 import { appLinkRoutes } from './http/appLinks.ts';
+import { creatorRoutes, type Creators } from './http/creators.ts';
 import { dataDeletionRoutes } from './http/dataDeletion.ts';
 import { localPrototypeRoutes, type LocalPrototypeDeps } from './http/localPrototype.ts';
 import { mcpRoutes } from './http/mcp.ts';
@@ -13,6 +14,7 @@ import { oauthRoutes } from './http/oauth.ts';
 import { metaWebhookRoutes, type WebhookSecret } from './http/metaWebhook.ts';
 import { pageRoutes } from './http/pages.ts';
 import { shareCaptureRoutes } from './http/shareCapture.ts';
+import type { JobQueue } from './jobs/queue.ts';
 import { reportError } from './lib/errors.ts';
 import type { FindClient } from './oauth/clients.ts';
 
@@ -29,6 +31,10 @@ export interface AppDeps {
   contactEmail?: string | undefined;
   /** Lets people's own agents read their saves at /mcp, and Meta ask for someone's data to be deleted. */
   agents?: { db: Db } | undefined;
+  /** To have posts read again without a creator who asked to be deleted. */
+  queue?: Pick<JobQueue, 'extractPost'> | undefined;
+  /** The pages where creators connect their Instagram. Off when left out. */
+  creators?: Creators | undefined;
   /** The server's public address, without a slash at the end. With it, people can sign in to let their agents in. */
   publicUrl?: string | undefined;
   /** The iPhone app's API and links. Left out until there is an app to sign in with. */
@@ -80,7 +86,7 @@ export function createApp(deps: AppDeps) {
   const secrets: WebhookSecret[] = [{ name: 'meta_app_secret', value: deps.metaAppSecret }];
   if (deps.instagramAppSecret) secrets.push({ name: 'instagram_app_secret', value: deps.instagramAppSecret });
   app.route('/', metaWebhookRoutes({ store: deps.store, enqueue: deps.enqueueWebhook, secrets, verifyToken: deps.metaVerifyToken }));
-  app.route('/', pageRoutes(deps.contactEmail));
+  app.route('/', pageRoutes(deps.contactEmail, Boolean(deps.creators)));
   app.route('/', shareCaptureRoutes({ store: deps.store, token: deps.shareCaptureToken }));
 
   const { publicUrl, localPrototype } = deps;
@@ -89,7 +95,8 @@ export function createApp(deps: AppDeps) {
     app.route('/', mcpRoutes({ ...deps.agents, publicUrl }));
     if (publicUrl) app.route('/', oauthRoutes({ ...deps.agents, publicUrl, apple: appleWeb, localPrototype, findClient: deps.findClient }));
     const apple = deps.iphoneApp ? { disconnect: deps.iphoneApp.disconnectApple, encryptionKey: deps.iphoneApp.encryptionKey } : null;
-    app.route('/', dataDeletionRoutes({ db: deps.agents.db, secrets: secrets.map((s) => s.value), apple, publicUrl, contactEmail: deps.contactEmail }));
+    app.route('/', dataDeletionRoutes({ db: deps.agents.db, secrets: secrets.map((s) => s.value), apple, publicUrl, contactEmail: deps.contactEmail, queue: deps.queue }));
+    if (deps.creators) app.route('/', creatorRoutes({ ...deps.creators, db: deps.agents.db, secrets: secrets.map((s) => s.value), publicUrl }));
   }
   if (deps.iphoneApp) {
     app.route('/', appApiRoutes({ ...deps.iphoneApp, agentsCanSignIn: Boolean(publicUrl && (appleWeb || localPrototype)) }));
