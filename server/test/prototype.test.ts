@@ -8,7 +8,7 @@ import { cleanUp } from '../src/jobs/cleanUp.ts';
 import { recipesNotRead, videosNowAllowed } from '../src/jobs/extractPost.ts';
 import { newId } from '../src/lib/ids.ts';
 import { addDemoPerson, demoDelivery, demoSaves, missingDemoSaves } from '../src/prototype/demoSaves.ts';
-import { countSenders, pullDeliveries } from '../src/prototype/pullDeliveries.ts';
+import { countSenders, onceAwake, pullDeliveries } from '../src/prototype/pullDeliveries.ts';
 import { command } from '../src/prototype/setup.ts';
 import { testApp, testServer } from './helpers.ts';
 
@@ -82,6 +82,28 @@ describe('the demo saves', () => {
     expect(await fill()).toBe(demoSaves.length);
     expect(await t.db.select().from(saves)).toHaveLength(demoSaves.length);
     expect(await letBackIn(t.asDb, DEMO_SENDER)).toBe(false);
+  });
+});
+
+describe('a database that sleeps', () => {
+  const failing = (times: number, error: object) => vi.fn(async () => { if (times-- > 0) throw Object.assign(new Error('FAKE'), error); return 'awake'; });
+
+  it('is asked again until it is awake, and that is said once', async () => {
+    const isWaking = vi.fn();
+    for (const error of [{ code: 'ECONNRESET' }, { cause: { code: 'CONNECT_TIMEOUT' } }, { cause: { code: '57P03' } }]) {
+      const ask = failing(3, error);
+      await expect(onceAwake(ask, isWaking, { everyMs: 1 })).resolves.toBe('awake');
+      expect(ask).toHaveBeenCalledTimes(4);
+    }
+    expect(isWaking).toHaveBeenCalledTimes(3);
+  });
+  it('is given up on after a while, and a wrong password at once', async () => {
+    const never = failing(99, { code: 'ECONNRESET' });
+    await expect(onceAwake(never, () => {}, { tries: 3, everyMs: 1 })).rejects.toMatchObject({ code: 'ECONNRESET' });
+    expect(never).toHaveBeenCalledTimes(3);
+    const refused = failing(99, { cause: { code: '28P01' } });
+    await expect(onceAwake(refused, () => {}, { everyMs: 1 })).rejects.toThrow('FAKE');
+    expect(refused).toHaveBeenCalledTimes(1);
   });
 });
 

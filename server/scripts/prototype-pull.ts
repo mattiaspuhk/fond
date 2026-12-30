@@ -15,7 +15,7 @@ import { parse } from 'dotenv';
 import { deletedAt, letBackIn } from '../src/accounts/deletePerson.ts';
 import { connect, type Db } from '../src/db/client.ts';
 import { createBoss, ensureQueues, jobQueue, type JobQueue } from '../src/jobs/queue.ts';
-import { connectReadOnly, countSenders, pullDeliveries } from '../src/prototype/pullDeliveries.ts';
+import { connectReadOnly, countSenders, errorCode, onceAwake, pullDeliveries, type Pulled } from '../src/prototype/pullDeliveries.ts';
 import { address, answers, command, exists, keepYourSender, prototypeDatabase, run, serverFolder, Stop, yourSender } from '../src/prototype/setup.ts';
 
 const EVERY_MS = 5000;
@@ -47,14 +47,13 @@ function sourceUrl(): string {
 }
 
 /** Only the kind of error. The rest could quote the address, which holds the password, or a message. */
-function reason(err: unknown): string {
-  const { code, cause } = err as { code?: string; cause?: { code?: string } };
-  return code ?? cause?.code ?? 'no reason given';
-}
+const reason = (err: unknown): string => errorCode(err) ?? 'no reason given';
+
+const isWaking = (): void => console.log('The database on Railway was asleep. Waiting until it is awake, up to a minute...');
 
 async function pickSender(source: Db): Promise<string> {
   console.log('Looking who has saved something...');
-  const senders = await countSenders(source).catch((err: unknown) => { throw new Stop(`Railway's database can't be read (${reason(err)}). Check DATABASE_PUBLIC_URL in server/.env.railway, and that the database is running.`); });
+  const senders = await onceAwake(() => countSenders(source), isWaking).catch((err: unknown) => { throw new Stop(`Railway's database can't be read (${reason(err)}). Check DATABASE_PUBLIC_URL in server/.env.railway, and that the database is running.`); });
   if (!senders.length) throw new Stop('Nobody has saved anything yet. Save a reel to the collection you share with Fond on Instagram, and run this again.');
   console.log(`\nWhich of these are you? Instagram only gives numbers.\n\n${senders.map(({ sender, saves }, i) => `  ${i + 1}.  ${sender}  ${saves === 1 ? '1 save' : `${saves} saves`}`).join('\n')}
 \nNot sure? Press Enter to stop, save one more reel, and run this again: the count that went up is yours.
@@ -79,7 +78,7 @@ async function copy(source: Db, target: Db, queue: JobQueue, sender: string): Pr
     if (!first) await wait(EVERY_MS);
     try {
       if (!isDeleted && (isDeleted = (await deletedAt(target, sender)) !== null)) console.log('You deleted your account on this Mac. From now on only new saves are copied. To bring the others back, stop this and run it again.');
-      const pulled = await pullDeliveries(source, target, sender, upTo);
+      const pulled: Pulled = await (first ? onceAwake(() => pullDeliveries(source, target, sender, upTo), isWaking) : pullDeliveries(source, target, sender, upTo));
       upTo = pulled.upTo;
       for (const id of pulled.eventIds) await queue.processWebhook(id);
       if (pulled.eventIds.length) console.log(`${new Date().toLocaleTimeString()}  ${pulled.saves} new ${pulled.saves === 1 ? 'save' : 'saves'} copied, from ${pulled.eventIds.length} ${pulled.eventIds.length === 1 ? 'message' : 'messages'}. They show up in the app by themselves.`);

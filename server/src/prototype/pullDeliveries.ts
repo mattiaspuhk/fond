@@ -3,6 +3,7 @@
  * prototype:pull). They are private messages: only what the worker reads is asked for, and nothing in them is ever
  * printed. The source is only read, in a read-only transaction.
  */
+import { setTimeout as wait } from 'node:timers/promises';
 import { and, eq, gt, notInArray, sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -20,6 +21,27 @@ export function connectReadOnly(url: string): { db: Db; close(): Promise<void> }
     connection: { application_name: 'fond-prototype-pull', default_transaction_read_only: true },
   });
   return { db: drizzle(client, { schema }) as unknown as Db, close: () => client.end({ timeout: 5 }) };
+}
+
+/** What a connection answers while the database behind it is starting. 57P03 is Postgres itself, almost ready. */
+const STARTING = new Set(['ECONNRESET', 'ECONNREFUSED', 'CONNECTION_CLOSED', 'CONNECT_TIMEOUT', '57P03']);
+
+export const errorCode = (err: unknown): string | undefined => {
+  const { code, cause } = err as { code?: string; cause?: { code?: string } };
+  return code ?? cause?.code;
+};
+
+/** On Railway the database sleeps when nobody uses it. The first connection wakes it up and is refused, so ask again for a while. */
+export async function onceAwake<T>(ask: () => Promise<T>, isWaking: () => void, { tries = 15, everyMs = 3000 } = {}): Promise<T> {
+  for (let left = tries; ; left -= 1) {
+    try {
+      return await ask();
+    } catch (err) {
+      if (left <= 1 || !STARTING.has(errorCode(err) ?? '')) throw err;
+      if (left === tries) isWaking();
+      await wait(everyMs);
+    }
+  }
 }
 
 const reading = <T>(source: Db, work: (tx: Db) => Promise<T>): Promise<T> =>
