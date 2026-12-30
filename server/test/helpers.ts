@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
-import { migrate } from 'drizzle-orm/pglite/migrator';
+import { migrate as runMigrations } from 'drizzle-orm/pglite/migrator';
 import { fromPglite } from 'pg-boss';
 import * as schema from '../src/db/schema.ts';
 import { migrationsFolder, type Db } from '../src/db/client.ts';
@@ -19,11 +19,20 @@ export const TEST_VERIFY = 'test-verify-token';
 export const TEST_SHARE_TOKEN = 'test-share-token';
 export const TEST_KEY = Buffer.alloc(32, 7);
 
+/** A database with the real migrations applied, made once per test file. A copy starts six times as fast as a new one. */
+let migrated: Promise<Blob> | undefined;
+async function migrate(): Promise<Blob> {
+  const client = new PGlite();
+  await runMigrations(drizzle(client), { migrationsFolder });
+  const copy = await client.dumpDataDir('none');
+  await client.close();
+  return copy;
+}
+
 /** An in-memory Postgres (PGlite) with the real migrations applied, and the app wired to it. */
 export async function testApp(options: { enqueueWebhook?: (id: string) => Promise<void>; checkSignIn?: CheckSignIn } = {}) {
-  const client = new PGlite();
+  const client = new PGlite({ loadDataDir: await (migrated ??= migrate()) });
   const db = drizzle(client, { schema });
-  await migrate(db, { migrationsFolder });
   const app = createApp({
     store: drizzleStore(db as unknown as Db),
     enqueueWebhook: options.enqueueWebhook,
