@@ -5,7 +5,7 @@ import MapKit
     /// nil when Apple says there's no such place. It says the same after about 50 of these in a minute.
     func spot(_ placeID: String) async throws -> Spot?
     func search(_ words: String) async throws -> [Spot]
-    /// The middle of a city.
+    /// The middle of a city or a neighbourhood.
     func city(_ name: String) async throws -> Spot?
 }
 
@@ -26,7 +26,12 @@ struct RealAppleMap: AppleMap {
     }
 
     func city(_ name: String) async throws -> Spot? {
-        try await orNil { try await MKGeocodingRequest(addressString: name)?.mapItems.first.map { Spot($0, id: name) } } ?? nil
+        try await orNil { try await MKGeocodingRequest(addressString: name)?.mapItems.first.map { item in
+            var spot = Spot(item, id: name)
+            // Deprecated, but the only thing that says how big it is.
+            if let region = item.placemark.region as? CLCircularRegion { spot.radius = region.radius }
+            return spot
+        } } ?? nil
     }
 
     private func orNil<T>(_ ask: () async throws -> T) async throws -> T? {

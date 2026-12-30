@@ -15,6 +15,8 @@ public struct Spot: Identifiable {
     /// Something to see, or Apple doesn't say what it is. Never a restaurant, hotel or shop.
     let isSight: Bool
     let location: CLLocation
+    /// Of a city or a neighbourhood, in meters.
+    var radius: CLLocationDistance = 0
     /// For Apple's own card and nothing else. nil only in tests.
     public let item: MKMapItem?
 
@@ -40,32 +42,61 @@ struct Wanted: Hashable {
         isFood = category == .foodPlace
     }
 
-    var searchWords: String { [name, area, city ?? country].compactMap(\.self).joined(separator: ", ") }
+    var searchWords: String { Self.joined(name, area, city ?? country) }
+    private static func joined(_ parts: String?...) -> String { parts.compactMap(\.self).joined(separator: ", ") }
+
+    // MARK: Looking for it
+
+    /// Where it is on Apple's map, or nil when that isn't sure. Apple often finds nothing, or something else, with a neighbourhood
+    /// in the search, so then it's asked again without.
+    /// - Parameter middle: of a city or a neighbourhood. Only asked for when a name fits.
+    @MainActor func find(search: (String) async throws -> [Spot], middle: (String) async throws -> Spot?) async throws -> Spot? {
+        let first = try await search(searchWords)
+        if let found = try await match(in: first, middle: middle) { return found }
+        guard area != nil, let city else { return nil }
+        let second = try await search(Self.joined(name, city))
+        guard let found = try await match(in: second, middle: middle) else { return nil }
+        if try await neighbourhood(middle) != nil { return found }
+        // Nothing says that this one is in the right neighbourhood, so there mustn't be another that could be meant.
+        let name = Set(Self.words(name))
+        return (first + second).contains { name.isSubset(of: Self.words($0.name)) && $0.location.distance(from: found.location) >= Self.samePlace } ? nil : found
+    }
 
     // MARK: Is it the same place?
 
     /// How far a place may be from the middle of a city that Apple calls something else, such as København K for Copenhagen.
     static let nearby: CLLocationDistance = 5000
+    /// The same place is sometimes on the map twice.
+    static let samePlace: CLLocationDistance = 150
 
-    /// The one result that has both this name and this city. nil when there's none, and also when there are several,
-    /// because then only the person knows which branch it is. Apple's own order says nothing: its first result was
+    /// The one result that has this name and is in this city and neighbourhood. nil when there's none, and also when there are
+    /// several, because then only the person knows which branch it is. Apple's own order says nothing: its first result was
     /// wrong in half of our first tests.
-    /// - Parameter middle: of the city. Only asked for when a name fits and its city is called something else.
-    @MainActor func match(in spots: [Spot], middle: () async throws -> Spot?) async throws -> Spot? {
-        var inTown: [(spot: Spot, fit: NameFit)] = []
-        var elsewhere: [(spot: Spot, fit: NameFit)] = []
-        for spot in spots {
-            guard let fit = nameFit(spot), !isInAnotherCountry(spot) else { continue }
-            if isInTown(spot, fit) { inTown.append((spot, fit)) } else if city != nil { elsewhere.append((spot, fit)) }
+    @MainActor func match(in spots: [Spot], middle: (String) async throws -> Spot?) async throws -> Spot? {
+        let named = spots.compactMap { spot in isInAnotherCountry(spot) ? nil : nameFit(spot).map { (spot: spot, fit: $0) } }
+        guard !named.isEmpty else { return nil }
+        var there: [(spot: Spot, fit: NameFit)]
+        if let around = try await neighbourhood(middle) {
+            there = named.filter { $0.spot.location.distance(from: around.location) <= max(around.radius, 1000) }
+        } else {
+            there = named.filter { isInTown($0.spot, $0.fit) }
+            if there.isEmpty, city != nil, let middle = try await middle(town) {
+                there = named.filter { $0.spot.country == middle.country && $0.spot.location.distance(from: middle.location) <= Self.nearby }
+            }
         }
-        if inTown.isEmpty, !elsewhere.isEmpty, let middle = try await middle() {
-            inTown = elsewhere.filter { $0.spot.country == middle.country && $0.spot.location.distance(from: middle.location) <= Self.nearby }
-        }
-        let exact = inTown.filter { $0.fit == .exact }
-        let best = (exact.isEmpty ? inTown : exact).map(\.spot)
-        // The same place is sometimes on the map twice.
-        guard let first = best.first, best.allSatisfy({ $0.location.distance(from: first.location) < 150 }) else { return nil }
+        let exact = there.filter { $0.fit == .exact }
+        let best = (exact.isEmpty ? there : exact).map(\.spot)
+        guard let first = best.first, best.allSatisfy({ $0.location.distance(from: first.location) < Self.samePlace }) else { return nil }
         return first
+    }
+
+    private var town: String { Self.joined(city, country) }
+
+    /// nil when Apple doesn't know it. It then gives something else, such as the city, a street that sounds like it, or the same name far away.
+    @MainActor private func neighbourhood(_ middle: (String) async throws -> Spot?) async throws -> Spot? {
+        guard let area, city != nil, let around = try await middle(Self.joined(area, town)), Self.words(around.name) == Self.words(area),
+              let center = try await middle(town), around.location.distance(from: center.location) < 20_000 else { return nil }
+        return around
     }
 
     enum NameFit { case exact, close }

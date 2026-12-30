@@ -152,20 +152,20 @@ struct SavedMapView: View {
     // MARK: Names
 
     /// Pins with room for their name. The others only show their symbol until someone zooms in.
+    /// From south to north, because the map draws the southern ones on top, where they would cover a name.
     private func named(_ pins: [SavedMap.Pin]) -> Set<SavedMap.Pin.ID> {
         guard let region, size.width > 0 else { return [] }
-        let points = pins.map { pin in
-            CGPoint(x: (pin.spot.coordinate.longitude - region.center.longitude) / region.span.longitudeDelta * size.width,
-                    y: (pin.spot.coordinate.latitude - region.center.latitude) / region.span.latitudeDelta * size.height)
+        var onTop: [CGRect] = [], named: Set<SavedMap.Pin.ID> = []
+        for pin in pins.sorted(by: { $0.spot.coordinate.latitude < $1.spot.coordinate.latitude }) {
+            let x = (pin.spot.coordinate.longitude - region.center.longitude) / region.span.longitudeDelta * size.width
+            let y = (pin.spot.coordinate.latitude - region.center.latitude) / region.span.latitudeDelta * size.height
+            func frame(_ size: CGSize) -> CGRect { CGRect(x: x - size.width / 2, y: y - size.height / 2, width: size.width, height: size.height) }
+            let whole = frame(PinView.size(of: pin, typeSize))
+            let fits = !onTop.contains(where: whole.intersects)
+            if fits { named.insert(pin.id) }
+            onTop.append(fits ? whole : frame(CGSize(width: whole.height, height: whole.height)))
         }
-        var taken: [CGRect] = []
-        return Set(zip(pins, points).filter { pin, point in
-            let size = PinView.size(of: pin, typeSize)
-            let frame = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
-            guard !taken.contains(where: frame.intersects) else { return false }
-            taken.append(frame)
-            return true
-        }.map(\.0.id))
+        return named
     }
 }
 

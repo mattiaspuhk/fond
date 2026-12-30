@@ -128,7 +128,6 @@ public final class SavedMap {
         defer { isWaiting = false }
         while let next = nextUp(filter) {
             if let since = doubted[next] { try await wait(aMinuteAfter: since) }
-            try await waitForRoom()
             do {
                 if let answer = try await ask(next) { answers[next] = answer }
             } catch AppleMapError.tooMany {
@@ -145,10 +144,14 @@ public final class SavedMap {
 
     private func ask(_ wanted: Wanted) async throws -> Answer? {
         guard let id = wanted.placeID else {
-            let found = try await wanted.match(in: try await apple.search(wanted.searchWords)) { try await middle(of: wanted) }
+            let found = try await wanted.find {
+                try await waitForRoom()
+                return try await apple.search($0)
+            } middle: { try await middle(of: $0) }
             if let found { spots[found.id] = found }
             return found.map(Answer.at) ?? .nowhere
         }
+        try await waitForRoom()
         if let spot = try await apple.spot(id) {
             spots[id] = spot
             return .at(spot)
@@ -158,8 +161,8 @@ public final class SavedMap {
         return nil
     }
 
-    private func middle(of wanted: Wanted) async throws -> Spot? {
-        let name = [wanted.city, wanted.country].compactMap(\.self).joined(separator: ", ")
+    /// Of a city or a neighbourhood.
+    private func middle(of name: String) async throws -> Spot? {
         if let known = middles[name] { return known }
         let found = try await apple.city(name)
         middles[name] = .some(found)
