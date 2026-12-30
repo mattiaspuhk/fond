@@ -1,5 +1,6 @@
 import { connect } from './db/client.ts';
-import { createBoss, ensureQueues } from './jobs/queue.ts';
+import { videosNowAllowed } from './jobs/extractPost.ts';
+import { createBoss, ensureQueues, jobQueue } from './jobs/queue.ts';
 import { startWorkers } from './jobs/workers.ts';
 import { repliesTo } from './jobs/sendReply.ts';
 import { isLocalPrototype, loadClaudeConfig, loadErrorConfig, loadReplyConfig, loadVideoConfig, required } from './lib/config.ts';
@@ -26,6 +27,7 @@ const boss = createBoss({ connectionString: url, max: 4, instanceName: 'worker' 
 await boss.start({ attempts: 5 });
 await ensureQueues(boss);
 await startWorkers(boss, db, extractor, replyConfig ? repliesTo(replyConfig) : undefined);
+if (isLocal) for (const postId of await videosNowAllowed(db, extractor)) await jobQueue(boss).extractPost(postId, db);
 console.log('Fond worker running');
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

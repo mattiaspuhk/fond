@@ -17,6 +17,9 @@
     "token:create": "tsx scripts/create-token.ts",
     "models": "tsx scripts/get-models.ts",
     "replay:fake": "tsx scripts/replay-fake.ts",
+    "prototype": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/prototype.ts",
+    "prototype:app": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/prototype-app.ts",
+    "prototype:pull": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/prototype-pull.ts",
     "meta:subscribe": "tsx scripts/meta-subscribe.ts"
   },
   "devEngines": {
