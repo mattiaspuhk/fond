@@ -3,6 +3,7 @@ import HTTPTypes
 import OpenAPIRuntime
 
 public typealias Me = Components.Schemas.Me
+public typealias MapsApp = Components.Schemas.MapsApp
 public typealias Save = Components.Schemas.Save
 extension Save: Identifiable {}
 public typealias Place = Components.Schemas.Place

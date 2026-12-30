@@ -33,7 +33,7 @@ extension Save {
         guard places.count == 1, let place = places.first else { return [] }
         return [place.area, place.city, place.country].compactMap(\.self).map { detail in
             if place.confirmed == true, detail.source == .estimated { return (detail.value, "You said so", false) }
-            return (detail.source == .estimated ? "Probably \(detail.value)" : detail.value, detail.source.label, detail == place.city && detail.source == .estimated && !place.isGuess)
+            return (detail.source == .estimated ? "Probably \(detail.value)" : detail.value, detail.source.label, detail == place.city && place.canFixCity)
         }
     }
 
@@ -66,16 +66,17 @@ extension Place {
     /// The name, with "Probably" in front of it when it's a guess.
     public var headline: String { isGuess ? "Probably \(name)" : name }
 
-    /// Apple Maps: the place itself when someone picked it on the map, otherwise a search for it.
-    public var mapsLink: URL {
-        if let applePlaceId {
-            var link = URLComponents(string: "https://maps.apple.com/place")!
-            link.queryItems = [URLQueryItem(name: "place-id", value: applePlaceId)]
-            return link.url!
-        }
-        var link = URLComponents(string: "https://maps.apple.com/")!
-        link.queryItems = [URLQueryItem(name: "q", value: ([name] + [area?.source == .estimated ? nil : area, city ?? country].compactMap { $0?.value }).joined(separator: ", "))]
-        return link.url!
+    /// Only the city is a guess. When the place is one too, "Find another" covers both.
+    public var canFixCity: Bool { !isGuess && confirmed != true && city?.source == .estimated }
+
+    /// Apple Maps: the place itself when someone picked it on the map, otherwise a search for it. Google Maps is always
+    /// a search by name and city, because we have no Google place IDs. mapsLink.ts on the server builds the same ones,
+    /// but a place that was just put right has to open correctly before the server has answered.
+    public func mapsLink(in app: MapsApp) -> URL {
+        func escaped(_ words: String) -> String { words.addingPercentEncoding(withAllowedCharacters: .plainInLinks)! }
+        if app == .apple, let applePlaceId { return URL(string: "https://maps.apple.com/place?place-id=\(escaped(applePlaceId))")! }
+        let words = escaped(([name] + [area?.source == .estimated ? nil : area, city ?? country].compactMap { $0?.value }).joined(separator: ", "))
+        return URL(string: app == .apple ? "https://maps.apple.com/?q=\(words)" : "https://www.google.com/maps/search/?api=1&query=\(words)")!
     }
 
     /// "Soho, probably London". When the place itself is a guess, the headline says so already.
@@ -87,6 +88,11 @@ extension Place {
         guard let first = parts.first else { return nil }
         return ([first.prefix(1).uppercased() + first.dropFirst()] + parts.dropFirst()).joined(separator: ", ")
     }
+}
+
+private extension CharacterSet {
+    /// What encodeURIComponent leaves as it is.
+    static let plainInLinks = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
 }
 
 extension CityCount {

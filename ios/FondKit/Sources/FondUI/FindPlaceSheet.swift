@@ -6,6 +6,7 @@ import SwiftUI
 /// Apple's names and addresses are only ever shown next to its map and never kept. Its terms ask for both.
 struct FindPlaceSheet: View {
     let place: Place
+    let title: LocalizedStringKey
     let choose: (_ name: String, _ city: String, _ applePlaceID: String?) -> Void
     @State private var typed: String
     @State private var isTyping = false
@@ -18,8 +19,8 @@ struct FindPlaceSheet: View {
     @State private var path: [Choice] = []
     @Environment(\.dismiss) private var dismiss
 
-    init(place: Place, choose: @escaping (String, String, String?) -> Void) {
-        (self.place, self.choose) = (place, choose)
+    init(place: Place, title: LocalizedStringKey = "Find another", choose: @escaping (String, String, String?) -> Void) {
+        (self.place, self.title, self.choose) = (place, title, choose)
         _typed = State(initialValue: place.searchWords)
     }
 
@@ -35,7 +36,7 @@ struct FindPlaceSheet: View {
             .animation(.smooth(duration: 0.25), value: isTyping)
             .searchable(text: $typed, isPresented: $isTyping, prompt: "Name and city")
             .autocorrectionDisabled() // names of places aren't in the dictionary
-            .navigationTitle("Find another")
+            .navigationTitle(title)
             .smallTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
             .navigationDestination(for: Choice.self) { choice in

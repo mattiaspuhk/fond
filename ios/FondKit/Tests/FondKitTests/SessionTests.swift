@@ -5,7 +5,7 @@ import Testing
 
 @MainActor struct SessionTests {
     @Test func signingInKeepsTheTokenAndUsesIt() async throws {
-        let server = FakeServer(.ok(#"{"session_token":"FAKE_NEW","me":{"save_count":0}}"#), .ok(linked))
+        let server = FakeServer(.ok(#"{"session_token":"FAKE_NEW","me":{"save_count":0,"maps_app":"apple"}}"#), .ok(linked))
         let (session, tokens) = server.session(token: nil)
         #expect(!session.isSignedIn)
 
@@ -42,6 +42,17 @@ import Testing
         let (session, tokens) = FakeServer(answer).session()
         await #expect(throws: expected) { try await session.refresh() }
         #expect(session.isSignedIn && tokens.read() == "FAKE_TOKEN")
+    }
+
+    @Test func theMapsAppShowsAtOnceAndGoesBackWhenRefused() async throws {
+        let server = FakeServer(.ok(linked), .ok(linked.replacing("apple", with: "google")), .fails(URLError(.notConnectedToInternet)))
+        let (session, _) = server.session()
+        try await session.refresh()
+        try await session.setMapsApp(.google)
+        try await session.setMapsApp(.google) // nothing new
+        await #expect(throws: FondError.notReached) { try await session.setMapsApp(.apple) }
+        #expect(session.me?.mapsApp == .google && server.seen.count == 3)
+        #expect(server.seen[1].method == "PATCH" && server.seen[1].path == "/v1/me" && server.seen[1].body.contains("google"))
     }
 
     @Test func cancellingIsNotAnError() async {

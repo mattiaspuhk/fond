@@ -40,6 +40,18 @@ public final class Session {
         me = try await signedIn { try await client.getMe().ok.body.json }
     }
 
+    /// Shows at once, and goes back when the server doesn't take it.
+    public func setMapsApp(_ app: MapsApp) async throws {
+        guard let before = me?.mapsApp, before != app else { return }
+        me?.mapsApp = app
+        do {
+            me = try await signedIn { try await client.changeMe(body: .json(.init(mapsApp: app))).ok.body.json }
+        } catch {
+            me?.mapsApp = before
+            throw error
+        }
+    }
+
     /// Whose Instagram a link is for. Changes nothing.
     public func preview(_ code: LinkCode) async throws -> LinkPreview {
         try await signedIn { try await client.previewLink(body: .json(.init(code: code.value))).ok.body.json }

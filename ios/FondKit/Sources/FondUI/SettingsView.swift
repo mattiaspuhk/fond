@@ -13,12 +13,25 @@ struct SettingsView: View {
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
     @State private var isAsking = false
+    @State private var isChanging = false
+    @State private var problem: String?
 
     var body: some View {
         NavigationStack {
             Form {
                 LabeledContent("Instagram") { Text(verbatim: session.me?.instagram.map { $0.username.map { "@\($0)" } ?? "Connected" } ?? "Not connected") }
                 NavigationLink("Connect your agent") { AgentsView() }
+                if let app = session.me?.mapsApp {
+                    Section {
+                        Picker("Open places in", selection: Binding { app } set: { change(to: $0) }) {
+                            Text("Apple Maps").tag(MapsApp.apple)
+                            Text("Google Maps").tag(MapsApp.google)
+                        }
+                        .disabled(isChanging)
+                    } footer: {
+                        Text("Google Maps gets the name and city, because a place you pick in Fond is one on Apple's map.")
+                    }
+                }
                 #if DEBUG
                 OnThisMacSection()
                 #endif
@@ -31,6 +44,15 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .alert(for: $problem)
+        }
+    }
+
+    private func change(to app: MapsApp) {
+        isChanging = true
+        Task {
+            problem = await problemWith { try await session.setMapsApp(app) }
+            isChanging = false
         }
     }
 }

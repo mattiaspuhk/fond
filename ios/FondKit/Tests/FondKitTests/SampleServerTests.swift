@@ -46,13 +46,21 @@ import Testing
         let list = SavesList(session: Session.sample())
         try await list.refresh()
         let guess = try #require(list.saves.first { $0.name == "Casa Lume" })
-        try await list.correctPlace(guess, name: "Bao", city: "Leeds", applePlaceID: "IFAKE1")
+        try await list.correctPlace(guess, guess.places[0], name: "Bao", city: "Leeds", applePlaceID: "IFAKE1")
         try await list.refresh()
         #expect(list.latest(guess.id)?.headline == "Bao")
         #expect(try await list.overview().cities.first { $0.name == "Leeds" }?.probably == 0)
         try await list.takeBack()
         try await list.refresh()
         #expect(list.latest(guess.id) == guess)
+    }
+
+    @Test func remembersWhichMapsApp() async throws {
+        let session = Session.sample()
+        try await session.refresh()
+        try await session.setMapsApp(.google)
+        try await session.claim(#require(LinkCode(SampleServer.link)))
+        #expect(session.me?.mapsApp == .google)
     }
 
     @Test func startsOverEveryTime() async throws {
