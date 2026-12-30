@@ -87,7 +87,7 @@ public final class SampleServer: ClientTransport {
             ]),
             save(3, "travel_spot", title: "Five views in Lisbon worth the climb", places: (1...5).map { #"{"name":"Viewpoint \#($0)","source":"creator"}"# }),
             save(26, "travel_spot", places: [#"{"name":"Cadini di Misurina","source":"estimated","country":{"value":"Italy","source":"estimated"}}"#]),
-            save(50, "recipe", title: "One-pan orzo with lemon and feta"),
+            save(50, "recipe", title: "One-pan orzo with lemon and feta", more: complete),
             save(75, "outfit", title: "Three ways to wear a linen jacket"),
             save(200, "home_tech", title: "A lamp that clips onto a shelf"),
             save(220, "food_place", places: [#"{"name":"Casa Lume","source":"estimated","city":{"value":"Porto","source":"estimated"}}"#]),
@@ -105,8 +105,8 @@ public final class SampleServer: ClientTransport {
             save(236, "food_place", places: [#"{"name":"Noma","source":"creator","city":{"value":"Copenhagen","source":"creator"}}"#]),
             save(240, "food_place", title: "Where to eat in Margate", places: (1...4).map { #"{"name":"Table \#($0)","source":"creator"}"# }),
             save(250, "food_place", title: "The tiny bakery behind the station that sells out of cardamom buns before nine every single morning"),
-            save(260, "recipe", title: "Crispy chilli eggs"),
-            save(270, "recipe", title: "Slow tomato butter beans"),
+            save(260, "recipe", title: "Crispy chilli eggs", more: partial),
+            save(270, "recipe", title: "Slow tomato butter beans", more: withoutAmounts),
             save(280, "recipe", title: "No-knead focaccia"),
             save(290, "outfit", title: "The only white shirt you need"),
             save(300, "travel_spot", title: "A lake that stays warm until October"),
@@ -114,6 +114,35 @@ public final class SampleServer: ClientTransport {
             save(400, "other", state: "unreadable"),
         ]
     }
+
+    /// Every amount from the creator.
+    private static let complete = #"""
+        ,"recipe":{"servings":{"value":2,"source":"creator"},"minutes":{"value":25,"source":"creator"},"ingredients":[
+        {"name":"orzo","source":"creator","amount":{"value":"200 g","source":"creator"},"optional":false},
+        {"name":"garlic","source":"creator","amount":{"value":"2 cloves","source":"creator"},"preparation":"finely sliced","optional":false},
+        {"name":"vegetable stock","source":"creator","amount":{"value":"600 ml","source":"creator"},"optional":false},
+        {"name":"lemon","source":"creator","amount":{"value":"1","source":"creator"},"preparation":"zest and juice","optional":false},
+        {"name":"feta","source":"creator","amount":{"value":"100 g","source":"creator"},"optional":false},
+        {"name":"chilli flakes","source":"creator","amount":{"value":"a pinch","source":"creator"},"optional":true}],
+        "steps":[{"value":"Fry the garlic for 1 minute.","source":"creator"},{"value":"Add the orzo and stock and simmer for 12 minutes, stirring now and then.","source":"creator"},{"value":"Stir in the lemon and most of the feta, and crumble the rest on top.","source":"creator"}]}
+        """#
+    /// Amounts from everywhere, in two components.
+    private static let partial = #"""
+        ,"recipe":{"servings":{"value":2,"source":"estimated"},"minutes":{"value":15,"source":"website"},"ingredients":[
+        {"name":"eggs","source":"creator","part":"eggs","amount":{"value":"4","source":"creator"},"optional":false},
+        {"name":"oil","source":"creator","part":"eggs","amount":{"value":"3 tbsp","source":"website"},"optional":false},
+        {"name":"soy sauce","source":"creator","part":"sauce","amount":{"value":"2 tbsp","source":"creator"},"optional":false},
+        {"name":"rice vinegar","source":"creator","part":"sauce","amount":{"value":"1 tbsp","source":"estimated"},"optional":false},
+        {"name":"honey","source":"creator","part":"sauce","optional":false},
+        {"name":"spring onions","source":"estimated","part":"sauce","optional":false}],
+        "steps":[{"value":"Fry the eggs in hot oil until the edges are crisp.","source":"creator"},{"value":"Warm the sauce for 2 minutes.","source":"website"},{"value":"Scatter over the spring onions.","source":"estimated"}],
+        "website_url":"https://fond.example/crispy-chilli-eggs"}
+        """#
+    private static let withoutAmounts = #"""
+        ,"recipe":{"ingredients":[
+        {"name":"butter beans","source":"creator","optional":false},{"name":"cherry tomatoes","source":"creator","optional":false},{"name":"garlic","source":"creator","optional":false},{"name":"olive oil","source":"creator","optional":false}],
+        "steps":[{"value":"Roast the tomatoes slowly with the garlic and oil until they burst.","source":"creator"},{"value":"Stir in the beans and warm them through.","source":"creator"}]}
+        """#
 
     private static func save(_ hoursAgo: Double, _ category: String, title: String? = nil, places: [String] = [], state: String = "read", more: String = "") -> Save {
         let savedAt = Date.now.addingTimeInterval(-hoursAgo * 3600).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
@@ -126,7 +155,7 @@ public final class SampleServer: ClientTransport {
 private extension Save {
     /// Roughly as the server does it, which also puts matching names first.
     func isFound(by search: Components.Schemas.Search) -> Bool {
-        let said: [String?] = [title?.value, note, category.name] + places.flatMap { place -> [String?] in [place.name, place.area?.value, place.city?.value, place.country?.value] }
+        let said: [String?] = [title?.value, note, category.name] + (recipe?.ingredients.map(\.name) ?? []) + places.flatMap { place -> [String?] in [place.name, place.area?.value, place.city?.value, place.country?.value] }
         let words = Self.words(said.compactMap(\.self).joined(separator: " "))
         return (search.category == nil || search.category == category)
             && (search.city == nil || places.contains { $0.city?.value == search.city })

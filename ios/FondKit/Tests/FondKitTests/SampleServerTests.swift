@@ -63,6 +63,14 @@ import Testing
         #expect(session.me?.mapsApp == .google)
     }
 
+    @Test func hasACompleteRecipeAPartialOneAndOneWithoutAmounts() async throws {
+        let list = SavesList(session: Session.sample())
+        try await list.refresh()
+        let sources = list.saves.compactMap(\.recipe).map { Set($0.ingredients.map(\.amount?.source)) }
+        #expect(sources == [[.creator], [.creator, .website, .estimated, nil], [nil]])
+        #expect(list.saves.contains { $0.category == .recipe && $0.recipe == nil })
+    }
+
     @Test func startsOverEveryTime() async throws {
         try await Session.sample().claim(#require(LinkCode(SampleServer.link)))
         let again = Session.sample()

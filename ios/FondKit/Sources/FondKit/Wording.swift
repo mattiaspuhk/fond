@@ -22,7 +22,8 @@ extension Save {
 
     public var detail: String? {
         if places.count == 1 { return places[0].whereItIs }
-        return places.isEmpty || title == nil ? nil : "\(places.count) places"
+        if places.isEmpty { return category == .recipe ? recipe?.shortDetail : nil }
+        return title == nil ? nil : "\(places.count) places"
     }
 }
 
@@ -48,7 +49,7 @@ extension Save {
     }
 }
 
-private extension Components.Schemas.Source {
+extension Components.Schemas.Source {
     var label: String {
         switch self {
         case .creator: "The creator said so"

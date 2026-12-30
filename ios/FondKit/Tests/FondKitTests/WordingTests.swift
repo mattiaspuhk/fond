@@ -44,6 +44,60 @@ struct WordingTests {
     }
 }
 
+struct RecipeWordingTests {
+    private func made(_ recipe: String, category: String = "recipe") throws -> Save {
+        try decoded(save("a", #""title":{"value":"Orzo","source":"estimated"},"places":[],"state":"read","recipe":{"steps":[],\#(recipe)}"#, category: category))
+    }
+    private func ingredient(_ more: String, source: String = "creator") throws -> Ingredient {
+        try #require(try made(#""ingredients":[{"name":"miso","source":"\#(source)","optional":false\#(more)}]"#).recipe?.ingredients.first)
+    }
+
+    @Test func everyAmountSaysWhoGaveIt() throws {
+        func read(_ source: String) throws -> [String?] {
+            let made = try ingredient(#","amount":{"value":"2 tbsp","source":"\#(source)"}"#)
+            return [made.headline, made.howMuch, made.origin]
+        }
+        #expect(try read("creator") == ["Miso", "2 tbsp", "The creator said so"])
+        #expect(try read("website") == ["Miso", "2 tbsp", "From the website"])
+        #expect(try read("estimated") == ["Miso", "Probably 2 tbsp", "Fond's guess"])
+        let none = try ingredient("")
+        #expect([none.howMuch, none.origin] == [nil, "Amount not given"])
+    }
+
+    @Test func anIngredientNobodyNamedIsAGuessAsAWhole() throws {
+        let guess = try ingredient(#","amount":{"value":"2 tbsp","source":"creator"}"#, source: "estimated")
+        #expect([guess.headline, guess.howMuch, guess.origin] == ["Probably miso", "2 tbsp", "Fond's guess"])
+        #expect(try ingredient("", source: "estimated").origin == "Fond's guess, amount not given")
+    }
+
+    @Test func voiceOverReadsUnitsAsWords() throws {
+        #expect(try ingredient(#","amount":{"value":"2 tbsp","source":"creator"}"#).spoken == "2 tablespoons miso, The creator said so")
+        #expect(try ingredient(#","amount":{"value":"250g","source":"estimated"},"preparation":"chopped""#).spoken == "Probably 250 grams miso, chopped, Fond's guess")
+        #expect(try ingredient(#","amount":{"value":"1 tbsp","source":"estimated"}"#).spoken == "Probably 1 tablespoon miso, Fond's guess")
+        #expect(try ingredient(#","amount":{"value":"a splash","source":"creator"}"#).spoken == "a splash miso, The creator said so")
+    }
+
+    @Test func servingsAndTime() throws {
+        func facts(_ more: String) throws -> [String]? { try made(#""ingredients":[],\#(more)"#).recipe?.facts.map { "\($0.text): \($0.source)" } }
+        #expect(try facts(#""servings":{"value":4,"up_to":6,"source":"creator"},"minutes":{"value":75,"source":"estimated"}"#) == ["Serves 4–6: The creator said so", "Probably 1 hour 15 minutes: Fond's guess"])
+        #expect(try facts(#""servings":{"value":12,"makes":"cookies","source":"website"}"#) == ["Makes 12 cookies: From the website"])
+        #expect(try facts(#""servings":{"value":2,"source":"estimated"}"#) == ["Probably serves 2: Fond's guess"])
+    }
+
+    @Test func aCardShowsTheTimeOnlyWhenSomebodySaidIt() throws {
+        #expect(try made(#""ingredients":[],"minutes":{"value":25,"source":"creator"}"#).detail == "25 minutes")
+        #expect(try made(#""ingredients":[],"minutes":{"value":25,"source":"estimated"}"#).detail == nil)
+        #expect(try made(#""ingredients":[],"minutes":{"value":25,"source":"creator"}"#, category: "other").detail == nil)
+    }
+
+    @Test func componentsKeepTheirOrderAndThePageHasToBeSafe() throws {
+        let one = #"{"name":"a","source":"creator","optional":false"#
+        let recipe = try #require(try made(#""ingredients":[\#(one)},\#(one),"part":"sauce"},\#(one),"part":"sauce"},\#(one)}],"website_url":"javascript:alert(1)""#).recipe)
+        #expect(recipe.parts.map { "\($0.name ?? "-") \($0.ingredients.count)" } == ["- 1", "sauce 2", "- 1"])
+        #expect(recipe.website == nil)
+    }
+}
+
 struct SavePageWordingTests {
     private func made(_ place: String, _ more: String = "") throws -> Save { try decoded(save("a", #""places":[\#(place)],"state":"read"\#(more)"#)) }
 
