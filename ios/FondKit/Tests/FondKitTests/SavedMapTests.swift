@@ -229,6 +229,20 @@ private func spot(_ id: String, _ name: String, city: String? = nil, within: [St
         #expect(map.pins(.init()).first?.isPicked == false && apple.asked == ["Bao, Leeds"])
     }
 
+    /// Whether it's this spot is another question than whether it's this place.
+    @Test func onlyAGuessedNameSaysProbably() async throws {
+        let apple = FakeAppleMap()
+        for name in ["Bao", "Lume", "Casa"] { apple.results["\(name), Leeds"] = [spot(name, name, city: "Leeds")] }
+        let guess = place("Lume").replacing(#""source":"creator","city""#, with: #""source":"estimated","city""#)
+        let (map, list) = try await made(apple, [save("a", holding(place("Bao"))), save("b", holding(guess)), save("c", holding(guess.replacing("Lume", with: "Casa"))), save("d", holding(place("Casa")))], more: [.json(204, "")])
+        try await map.lookUp(first: .init())
+        #expect(map.pins(.init()).map(\.entry.place.headline) == ["Bao", "Probably Lume", "Casa"]) // someone was sure about Casa
+        let lume = try #require(list.latest("b"))
+        try await list.confirmPlace(lume, lume.places[0]) // on the save page
+        #expect(map.pins(.init()).map(\.entry.place.headline) == ["Bao", "Lume", "Casa"])
+        #expect(map.pins(.init()).allSatisfy { !$0.isPicked }) // the spot may still be asked about
+    }
+
     @Test func pickingOneFromTheListPutsItOnTheMap() async throws {
         let apple = FakeAppleMap()
         apple.spots["I2"] = spot("I2", "Bao House")

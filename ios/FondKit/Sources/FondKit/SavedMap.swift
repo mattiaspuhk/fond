@@ -10,7 +10,7 @@ public final class SavedMap {
         public let save: Save
         public let place: Place
         public var id: String { "\(save.id) \(place.foundAs)" }
-        /// False while only the name and city say it's there.
+        /// False while only the name and city say it's there. The name can be sure all the same: that's `place.isGuess`.
         public var isPicked: Bool { place.applePlaceId != nil }
         var wanted: Wanted { Wanted(place, in: save.category) }
     }
@@ -22,7 +22,7 @@ public final class SavedMap {
         public var id: Spot.ID { spot.id }
         public var isPicked: Bool { entries.contains(where: \.isPicked) }
         /// What to call it: the words of someone who was sure, when there are any.
-        public var entry: Entry { entries.first(where: \.isPicked) ?? entries[0] }
+        public var entry: Entry { entries.first(where: \.isPicked) ?? entries.first { !$0.place.isGuess } ?? entries[0] }
     }
 
     public struct Filter: Hashable, Sendable {

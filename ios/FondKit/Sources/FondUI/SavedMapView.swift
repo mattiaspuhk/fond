@@ -171,14 +171,15 @@ struct SavedMapView: View {
 
 private extension SavedMap.Pin {
     /// For VoiceOver.
-    var label: String { [(isPicked ? "" : "Probably ") + entry.place.name, entry.place.whereItIs, entry.save.category.name].compactMap(\.self).joined(separator: ", ") }
+    var label: String { [entry.place.headline, entry.place.whereItIs, entry.save.category.name].compactMap(\.self).joined(separator: ", ") }
 }
 
 private extension MKMapRect {
     init(around points: [MKMapPoint]) { self = points.reduce(.null) { $0.union(MKMapRect(origin: $1, size: .init())) } }
 }
 
-/// The category's symbol and the name from the post, never Apple's. Pale and dashed until someone said it's the right one.
+/// The category's symbol and the name from the post, never Apple's. Pale and dashed until someone said it's the right spot.
+/// "Probably" is about the name, as everywhere else: it goes before a guess.
 private struct PinView: View {
     let pin: SavedMap.Pin
     let hasName: Bool
@@ -193,7 +194,7 @@ private struct PinView: View {
     static func size(of pin: SavedMap.Pin, _ typeSize: DynamicTypeSize) -> CGSize {
         let text = textSize(typeSize)
         let name = MonaSans.measure(pin.entry.place.name, size: text, weight: 800, width: 88)
-        let guess = pin.isPicked ? 0 : MonaSans.measure("Probably ", size: text, weight: 400, width: 88)
+        let guess = pin.entry.place.isGuess ? MonaSans.measure("Probably ", size: text, weight: 400, width: 88) : 0
         return CGSize(width: min(widest, name + guess + 28 + text) + 4, height: text + 26)
     }
     private static let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -223,7 +224,7 @@ private struct PinView: View {
 
     private var name: Text {
         let name = Text(verbatim: pin.entry.place.name).font(Font(MonaSans.font(size: size, weight: 800, width: 88)))
-        if pin.isPicked { return name }
+        if !pin.entry.place.isGuess { return name }
         let guess = Text(verbatim: "Probably ").font(Font(MonaSans.font(size: size, weight: 400, width: 88)))
         return Text("\(guess)\(name)")
     }
@@ -315,7 +316,7 @@ private struct PinSheet: View {
         return VStack(alignment: .leading, spacing: 12) {
             name(entry)
             if !entry.isPicked {
-                Text("Apple Maps has one place with this name here. Is it the one?").font(.subheadline).foregroundStyle(category.style(.text))
+                Text("Apple Maps has one place with this name here. Is it the right spot?").font(.subheadline).foregroundStyle(category.style(.text))
                 SideBySide {
                     Button { confirm(entry) } label: { Text("Yes, it is").frame(maxWidth: .infinity) }.secondButton()
                     Button { findAnother(entry) } label: { Text("Find another").frame(maxWidth: .infinity) }.secondButton()
@@ -331,7 +332,7 @@ private struct PinSheet: View {
 
     private func name(_ entry: SavedMap.Entry) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: entry.isPicked ? entry.place.name : "Probably \(entry.place.name)").font(Font(MonaSans.font(size: nameSize, weight: 850, width: 88)))
+            Text(verbatim: entry.place.headline).font(Font(MonaSans.font(size: nameSize, weight: 850, width: 88)))
             if let place = entry.place.whereItIs { Text(verbatim: place).font(.subheadline.weight(.semibold)) }
         }
         .foregroundStyle(entry.save.category.style(.text))
