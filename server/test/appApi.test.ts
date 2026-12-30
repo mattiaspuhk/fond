@@ -363,6 +363,20 @@ describe('finding saves again', () => {
     });
   });
 
+  it('finds a city by its other names and by its parts, and shows the name it was given', async () => {
+    const inside = (city: string, country: string) => place('Bao', city, { country: { value: country, source: 'estimated' } });
+    await add('The City', { places: [inside('City of London', 'United Kingdom')] });
+    await add('Westminster', { places: [inside('City of Westminster', 'England'), inside('London', 'UK')] });
+    await add('Greater', { places: [inside('Greater London', 'United Kingdom')] });
+    await add('Baixa', { places: [inside('Lisboa', 'Portugal')] });
+    await add('Florida', { places: [inside('Naples', 'United States')] });
+    const london = ['The City', 'Westminster', 'Greater'];
+    expect([await found({ city: 'London' }), await found({ words: 'london' }), await found({ city: 'City of London' })]).toEqual([london, expect.arrayContaining(london), ['The City']]);
+    expect([await found({ city: 'Lisbon' }), await found({ words: 'lisbon' }), await found({ city: 'Napoli' })]).toEqual([['Baixa'], ['Baixa'], []]);
+    expect((await search({ city: 'London' })).saves.map((s) => s.places.map((p: any) => [p.city.value, p.usual_city]))).toEqual([[['City of London', 'London']], [['City of Westminster', 'London'], ['London', undefined]], [['Greater London', 'London']]]);
+    expect((await call('GET', '/v1/overview', { token })).body.cities.map((c: any) => [c.name, c.count])).toEqual([['London', 3], ['Lisboa', 1], ['Naples', 1]]);
+  });
+
   it.each([{}, { words: ' ' }, { words: 'x'.repeat(201) }, { category: 'nonsense' }, { words: 'x', after: 'x' }])('refuses %j', async (body) => {
     expect(await call('POST', '/v1/search', { token, body })).toMatchObject({ status: 400, body: { error: 'bad_request' } });
   });

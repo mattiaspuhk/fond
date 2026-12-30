@@ -7,6 +7,7 @@ import { and, eq, not } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { saves } from '../db/schema.ts';
 import { CATEGORIES, CATEGORY_LABELS, type Category } from '../lib/categories.ts';
+import { cityNames, isInCity, usualCity } from '../lib/cities.ts';
 import { NO_EDGES, normalise } from '../pipeline/evidence.ts';
 import { isLoose, isLooseLink, listed, pageOf, saveRows, type ListedSave, type SaveRow, type SavesPage } from './savesList.ts';
 
@@ -48,7 +49,7 @@ export async function findSaves(db: Db, userId: string, { words = '', category, 
   return ranked.slice(start).filter(({ row, save, name, inName }) => isThere(row, save)
     && (links ? save.state === 'link_only' : !isLooseLink(save) || (wanted.length > 0 && !category))
     && (!category || save.category === category)
-    && (!city || save.places.some((p) => p.city && normalise(p.city.value) === normalise(city)))
+    && (!city || save.places.some((p) => isInCity(p, city)))
     && (!tag || row.found?.tags.some((t) => normalise(t) === normalise(tag)))
     && (done === undefined || save.done === done)
     && (inName || holds([...name, ...otherWords(row, save)], wanted)));
@@ -63,23 +64,29 @@ export interface Overview {
 /** How many saves there are in each category and city that has any, cities with the most first. */
 export async function overview(db: Db, userId: string): Promise<Overview> {
   const all = (await saveRows(db, and(eq(saves.userId, userId), not(isLoose)))).map((row) => ({ row, save: listed(row) })).filter(({ row, save }) => isThere(row, save)).map(({ save }) => save);
-  const cities = new Map<string, Overview['cities'][number]>();
+  const cities = new Map<string, { usual: string; said: Map<string, string>; count: number; probably: number }>();
   for (const save of all) {
-    const here = new Map<string, { name: string; isGuess: boolean }>();
-    for (const { city, confirmed } of save.places) {
-      if (!city) continue;
-      const key = normalise(city.value);
-      const isGuess = city.source === 'estimated' && !confirmed && (here.get(key)?.isGuess ?? true);
-      here.set(key, { name: here.get(key)?.name ?? city.value, isGuess });
+    const here = new Map<string, boolean>();
+    for (const place of save.places) {
+      const usual = usualCity(place);
+      if (!place.city || !usual) continue;
+      const key = normalise(usual);
+      const city = cities.get(key) ?? { usual, said: new Map(), count: 0, probably: 0 };
+      const said = normalise(place.city.value);
+      if (!city.said.has(said)) city.said.set(said, place.city.value);
+      cities.set(key, city);
+      here.set(key, place.city.source === 'estimated' && !place.confirmed && (here.get(key) ?? true));
     }
-    for (const [key, { name, isGuess }] of here) {
-      const city = cities.get(key) ?? { name, count: 0, probably: 0 };
-      cities.set(key, { ...city, count: city.count + 1, probably: city.probably + (isGuess ? 1 : 0) });
+    for (const [key, isGuess] of here) {
+      const city = cities.get(key)!;
+      city.count += 1;
+      if (isGuess) city.probably += 1;
     }
   }
   return {
     categories: CATEGORIES.map((category) => ({ category, count: all.filter((s) => s.category === category).length })).filter((c) => c.count),
-    cities: [...cities.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+    // By the name it has in the saves, and by its usual one when they say different ones.
+    cities: [...cities.values()].map(({ usual, said, count, probably }) => ({ name: said.size === 1 ? [...said.values()][0]! : usual, count, probably })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
   };
 }
 
@@ -87,7 +94,7 @@ const isThere = (row: SaveRow, save: ListedSave): boolean => !row.save.deletedAt
 
 /** Never data.possible: those places aren't sure enough to show, so finding a save by one would make no sense. */
 const otherWords = (row: SaveRow, save: ListedSave): string[] => wordsIn([
-  isLooseLink(save) ? undefined : CATEGORY_LABELS[save.category].name, save.author, save.website?.site, ...save.places.flatMap((p) => [p.address?.value, p.area?.value, p.city?.value, p.country?.value]),
+  isLooseLink(save) ? undefined : CATEGORY_LABELS[save.category].name, save.author, save.website?.site, ...save.places.flatMap((p) => [p.address?.value, p.area?.value, p.city?.value, ...cityNames(p), p.country?.value]),
   ...(save.recipe?.ingredients.map((i) => i.name) ?? []), save.note, row.found?.summary, ...(row.found?.tags ?? []),
 ].join(' '));
 

@@ -83,7 +83,7 @@ public final class SampleServer: ClientTransport {
             answer = String(decoding: try JSONEncoder.fond.encode(Components.Schemas.SavesPage(saves: found)), as: UTF8.self)
         case "getOverview":
             let categories = Category.allCases.map { category in Components.Schemas.CategoryCount(category: category, count: read.count { $0.category == category }) }
-            let cities = Dictionary(grouping: read.filter { $0.places.contains { $0.city != nil } }) { $0.places.lazy.compactMap(\.city).first!.value }.map { name, saves in
+            let cities = Dictionary(grouping: read.filter { $0.places.contains { $0.city != nil } }) { $0.places.lazy.compactMap(\.listedCity).first! }.map { name, saves in
                 CityCount(name: name, count: saves.count, probably: saves.count { $0.places.allSatisfy { ($0.city?.source ?? .estimated) == .estimated && $0.confirmed != true } })
             }
             answer = String(decoding: try JSONEncoder.fond.encode(Overview(categories: categories.filter { $0.count > 0 }, cities: cities.sorted { ($1.count, $0.name) < ($0.count, $1.name) })), as: UTF8.self)
@@ -252,7 +252,7 @@ private extension Save {
         let said: [String?] = [title?.value, note, category.name, author, website?.site] + (recipe?.ingredients.map(\.name) ?? []) + places.flatMap { place -> [String?] in [place.name, place.address?.value, place.area?.value, place.city?.value, place.country?.value] }
         let words = Self.words(said.compactMap(\.self).joined(separator: " "))
         return (search.category == nil || search.category == category)
-            && (search.city == nil || places.contains { $0.city?.value == search.city })
+            && (search.city == nil || places.contains { $0.isIn(search.city!) })
             && Self.words(search.words ?? "").allSatisfy { wanted in words.contains { $0.hasPrefix(wanted) } }
     }
 

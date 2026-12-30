@@ -9,13 +9,14 @@ import { exportAccount } from '../accounts/exportAccount.ts';
 import { createApiToken, listApiTokens, revokeApiToken, type ApiToken } from '../accounts/apiTokens.ts';
 import { importOf, oneSave, saveLink, startImport, type Import, type LinkRefused } from '../accounts/addSaves.ts';
 import { changeSave, deleteSave } from '../accounts/changeSave.ts';
-import { listSaves, type ListedSave, type SavesPage as Page } from '../accounts/savesList.ts';
+import { listSaves, type ListedPlace, type ListedSave, type SavesPage as Page } from '../accounts/savesList.ts';
 import { overview, searchSaves } from '../accounts/searchSaves.ts';
 import type { Db } from '../db/client.ts';
 import type { users } from '../db/schema.ts';
 import type { NotAnExport } from '../imports/instagram.ts';
 import type { JobQueue } from '../jobs/queue.ts';
 import { CATEGORIES } from '../lib/categories.ts';
+import { usualCity } from '../lib/cities.ts';
 import { encrypt } from '../lib/encrypt.ts';
 import { limiter } from '../lib/limiter.ts';
 import { MAPS_APPS } from '../lib/mapsLink.ts';
@@ -70,6 +71,8 @@ const Place = z.object({
   /** What a change goes by. Left out when that's just the name. */
   found_name: z.string().optional(),
   apple_place_id: z.string().optional(),
+  /** The name to list its city under, when that's another one: London for the City of London. The city itself stays as it was said. */
+  usual_city: z.string().optional(),
 }).openapi('Place');
 const Recipe = z.object({
   /** up_to: the upper end of a range. makes: what is counted when it isn't people, such as "cookies". */
@@ -305,7 +308,11 @@ export function appApiRoutes({ db, queue, checkSignIn, disconnectApple, encrypti
   });
   app.openapi(routes.me, async (c) => c.json(await meOf(c.get('user')), 200));
   app.openapi(routes.changeMe, async (c) => c.json(await meOf(await setMapsApp(db, c.get('user').id, c.req.valid('json').maps_app)), 200));
-  const shown = ({ savedAt, pausedUntil, ...save }: ListedSave) => ({ ...save, saved_at: savedAt.toISOString(), paused_until: pausedUntil?.toISOString() });
+  const withUsualCity = (place: ListedPlace) => {
+    const usual = usualCity(place);
+    return usual === place.city?.value ? place : { ...place, usual_city: usual };
+  };
+  const shown = ({ savedAt, pausedUntil, ...save }: ListedSave) => ({ ...save, places: save.places.map(withUsualCity), saved_at: savedAt.toISOString(), paused_until: pausedUntil?.toISOString() });
   const page = ({ saves, ...rest }: Page) => ({ saves: saves.map(shown), ...rest });
   app.openapi(routes.saves, async (c) => c.json(page(await listSaves(db, c.get('user').id, c.req.valid('query'))), 200));
   app.openapi(routes.saveLink, async (c) => {

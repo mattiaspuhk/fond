@@ -82,7 +82,7 @@ public final class SavedMap {
     }
 
     public func entries(_ filter: Filter) -> [Entry] {
-        entries.filter { (filter.category == nil || $0.save.category == filter.category) && (filter.city == nil || $0.place.city?.value.isSameWord(as: filter.city!) == true) }
+        entries.filter { (filter.category == nil || $0.save.category == filter.category) && (filter.city == nil || $0.place.isIn(filter.city!)) }
     }
 
     /// Newest first.
@@ -111,11 +111,15 @@ public final class SavedMap {
 
     /// Those with the most places first.
     public var cities: [String] {
-        var counts: [(name: String, count: Int)] = []
-        for city in entries.compactMap({ $0.place.city?.value }) {
-            if let i = counts.firstIndex(where: { $0.name.isSameWord(as: city) }) { counts[i].count += 1 } else { counts.append((city, 1)) }
+        var found: [(usual: String, name: String, count: Int)] = []
+        for place in entries.map(\.place) {
+            guard let said = place.city?.value, let usual = place.listedCity else { continue }
+            if let i = found.firstIndex(where: { $0.usual.isSameWord(as: usual) }) {
+                found[i].count += 1
+                if !found[i].name.isSameWord(as: said) { found[i].name = found[i].usual }
+            } else { found.append((usual, said, 1)) }
         }
-        return counts.sorted { ($1.count, $0.name) < ($0.count, $1.name) }.map(\.name)
+        return found.sorted { ($1.count, $0.name) < ($0.count, $1.name) }.map(\.name)
     }
 
     // MARK: Looking places up

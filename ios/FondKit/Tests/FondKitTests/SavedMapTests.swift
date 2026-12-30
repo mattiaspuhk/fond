@@ -204,6 +204,19 @@ private func spot(_ id: String, _ name: String, city: String? = nil, within: [St
         #expect(map.pins(.init()).allSatisfy { !$0.isPicked })
     }
 
+    /// The server says which city it's usually called.
+    @Test func citiesThatBelongTogetherAreOneInTheFilter() async throws {
+        func inCity(_ name: String, _ city: String, _ usual: String? = nil) -> String { String(place(name, city: city).dropLast()) + (usual.map { #","usual_city":"\#($0)"}"# } ?? "}") }
+        let (map, list) = try await made(FakeAppleMap(), [save("a", holding(inCity("Bao", "City of London", "London"))), save("b", holding(inCity("Lume", "London"), inCity("Casa", "Lisboa", "Lisbon")))], more: [.json(204, "")])
+        #expect(map.cities == ["London", "Lisboa"]) // the name they gave it, as long as it's only one
+        #expect(map.entries(.init(city: "London")).map(\.place.name) == ["Bao", "Lume"])
+        #expect(map.entries(.init(city: "Lisboa")).map(\.place.name) == ["Casa"] && map.entries(.init(city: "Lisbon")).count == 1)
+        #expect(map.entries[0].place.city?.value == "City of London")
+        let bao = map.entries[0]
+        try await list.correctCity(bao.save, bao.place, "Leeds")
+        #expect(map.cities == ["Leeds", "Lisboa", "London"])
+    }
+
     @Test func sayingItIsThisOneNeedsNoOtherLookAndCanBeTakenBack() async throws {
         let apple = FakeAppleMap()
         apple.results["Bao, Leeds"] = [spot("I1", "Bao", city: "Leeds")]

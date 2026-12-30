@@ -332,6 +332,13 @@ describe('list_places', () => {
     expect(Object.keys(places[0])).not.toEqual(expect.arrayContaining(['lat', 'lng']));
   });
 
+  it('finds a city by its other names and by its parts, and answers with the name in the save', async () => {
+    await add('A', { places: [place('A', 'City of Westminster'), place('B', 'Londonderry'), place('C', 'London'), place('D', 'København')] });
+    expect((await ask('list_places')).places.map((p: any) => p.city.value)).toEqual(['København', 'City of Westminster', 'London', 'Londonderry']);
+    expect([await placeNames({ city: 'London' }), await placeNames({ city: 'copenhagen' }), await placeNames({ city: 'City of Westminster' })]).toEqual([['A', 'C'], ['D'], ['A']]);
+    expect([await titles({ city: 'Copenhagen' }), await titles({ city: 'Greater London' }), await titles({ city: 'Oslo' })]).toEqual([['A'], ['A'], []]);
+  });
+
   it('names a place once when two saves are clearly about the same one', async () => {
     const soho = { area_hint: stated('Soho') };
     await add('First', { places: [place('Bao', 'London', soho), place('bao', 'london', soho)] });
