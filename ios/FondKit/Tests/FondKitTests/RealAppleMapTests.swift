@@ -117,6 +117,7 @@ import Testing
         default: (Self.there, Self.notThere)
         }
         let map = RealAppleMap()
+        var middles: [String: Spot?] = [:] // SavedMap remembers them too, because Apple limits these as well
         var (right, missed, wrong, firstWrong) = (0, 0, 0, 0)
         for item in there + notThere {
             let wanted = Wanted(try place(item), in: item.category)
@@ -126,7 +127,12 @@ import Testing
                 if searches == 0 { spots = found }
                 searches += 1
                 return found
-            } middle: { try await map.city($0) }
+            } middle: {
+                if let known = middles[$0] { return known }
+                let found = try await map.city($0)
+                middles[$0] = .some(found)
+                return found
+            }
             let isRight = item.expected == nil ? match == nil : match?.country == item.expected && Wanted.words(match!.name) == Wanted.words(item.called ?? item.name) && item.at.map { $0.distance(from: match!.location) < 500 } != false
             if isRight { right += 1 } else if match == nil { missed += 1 } else { wrong += 1 }
             if let first = spots.first, item.expected == nil || first.country != item.expected { firstWrong += 1 }
