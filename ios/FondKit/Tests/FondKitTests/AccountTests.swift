@@ -5,7 +5,7 @@ import Testing
 @MainActor struct AccountTests {
     @Test func theExportBecomesAFileWithEverythingInIt() async throws {
         let agent = #"{"id":"a","name":"Claude Code","created_at":"2026-12-17T12:00:00.123Z"}"#
-        let sent = #"{"exported_at":"2026-12-30T09:00:00.000Z","account_made_at":"2026-12-01T12:00:00.000Z","instagram":{"username":"fake_ann"},"saves":[\#(save("s1", #""note":"FAKE / note","places":[],"state":"read""#))],"agents":[\#(agent)]}"#
+        let sent = #"{"exported_at":"2026-12-30T09:00:00.000Z","account_made_at":"2026-12-01T12:00:00.000Z","instagram":{"username":"fake_ann"},"maps_app":"google","saves":[\#(save("s1", #""note":"FAKE / note","places":[],"state":"read""#))],"agents":[\#(agent)]}"#
         let server = FakeServer(.ok(sent))
         let file = try await server.session().0.export().write()
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }

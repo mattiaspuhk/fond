@@ -505,6 +505,9 @@
           "instagram": {
             "$ref": "#/components/schemas/InstagramAccount"
           },
+          "maps_app": {
+            "$ref": "#/components/schemas/MapsApp"
+          },
           "saves": {
             "type": "array",
             "items": {
@@ -521,6 +524,7 @@
         "required": [
           "exported_at",
           "account_made_at",
+          "maps_app",
           "saves",
           "agents"
         ]

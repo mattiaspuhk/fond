@@ -1,8 +1,8 @@
 /** The demo saves of pnpm prototype, as Instagram would deliver them. They go through the real webhook and worker. */
 import { readFileSync } from 'node:fs';
-import { eq, sql } from 'drizzle-orm';
+import { inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { users, webhookEvents } from '../db/schema.ts';
+import { inboundMessages, users } from '../db/schema.ts';
 import { DEMO_SENDER } from '../http/localPrototype.ts';
 import { newId } from '../lib/ids.ts';
 
@@ -30,12 +30,12 @@ export function demoDelivery(save: DemoSave, now = Date.now()): object {
 }
 
 /**
- * Those that were never delivered. Asking by message ID and not by save means that one the user deleted stays deleted,
- * and that a first run which was cut short goes on where it stopped.
+ * Those that never arrived. Asking for the message and not for the save means that one the user deleted stays deleted,
+ * and that a first run which was cut short goes on where it stopped. The records of messages stay when the deliveries
+ * are emptied after 30 days, and go when the whole demo account is deleted.
  */
 export async function missingDemoSaves(db: Db): Promise<DemoSave[]> {
-  const mid = sql<string | null>`${webhookEvents.payload} #>> '{entry,0,messaging,0,message,mid}'`;
-  const have = new Set((await db.select({ mid }).from(webhookEvents).where(eq(webhookEvents.signatureValid, true))).map((row) => row.mid));
+  const have = new Set((await db.select({ mid: inboundMessages.mid }).from(inboundMessages).where(inArray(inboundMessages.mid, demoSaves.map(midOf)))).map((row) => row.mid));
   return demoSaves.filter((save) => !have.has(midOf(save)));
 }
 

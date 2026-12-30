@@ -101,7 +101,7 @@ const AgentName = z.object({ name: z.string().max(100) }).refine(({ name }) => n
 
 /** Their Instagram account, saves and agents, as the app shows them. */
 const Export = z.object({
-  exported_at: z.iso.datetime(), account_made_at: z.iso.datetime(), instagram: Me.shape.instagram,
+  exported_at: z.iso.datetime(), account_made_at: z.iso.datetime(), instagram: Me.shape.instagram, maps_app: MapsApp,
   saves: z.array(Save), agents: z.array(AgentToken),
 }).openapi('Export');
 /** left_at_apple: Apple couldn't be asked to disconnect Fond, so only the person can still do it. */
@@ -231,8 +231,8 @@ export function appApiRoutes({ db, checkSignIn, disconnectApple, encryptionKey }
   app.openapi(routes.export, async (c) => {
     const user = c.get('user');
     const { saves, agents } = await exportAccount(db, user.id);
-    const { instagram } = await meOf(user);
-    return c.json({ exported_at: new Date().toISOString(), account_made_at: user.createdAt.toISOString(), instagram, saves: saves.map(shown), agents: agents.map(agentToken) }, 200);
+    const { instagram, maps_app } = await meOf(user);
+    return c.json({ exported_at: new Date().toISOString(), account_made_at: user.createdAt.toISOString(), instagram, maps_app, saves: saves.map(shown), agents: agents.map(agentToken) }, 200);
   });
   app.openapi(routes.deleteMe, async (c) => {
     const { leftAtApple } = await deletePerson(db, { userId: c.get('user').id }, { disconnect: disconnectApple, encryptionKey });

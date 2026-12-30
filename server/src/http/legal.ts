@@ -42,7 +42,8 @@ export const privacy = (contact: string): string => `<h1>Fond privacy notice</h1
 <ul>
 <li><strong>Railway</strong>, an American company, runs our server and database, so everything on this page is stored there.</li>
 <li><strong>Meta</strong> runs Instagram. Your messages to Fond, and Fond's to you, go through it.</li>
-<li><strong>Apple</strong> handles signing in. When you look for a place in the app, your iPhone sends what you type to Apple Maps. When you open the Map tab, it sends the names and cities of your saved places, to find them on the map.</li>
+<li><strong>Apple</strong> handles signing in. When you look for a place in the app, your iPhone sends what you type to Apple Maps. When you open the Map tab, it sends the names, neighbourhoods and cities of your saved places, to find them on the map.</li>
+<li><strong>Google</strong> gets the name, neighbourhood and city of a place when you open it in Google Maps. That only happens if you chose Google Maps in Settings.</li>
 <li><strong>Sentry</strong>, an American company, may get a report when something breaks. It can hold the number of a message or a post, never what a message or a post says.</li>
 <li><strong>Your own AI agent</strong>, if you connect one in the app's Settings. It can read all your saves and notes, and can't change anything. What it does with them is up to you and whoever makes it. You can take its access away at any time.</li>
 </ul>
@@ -51,7 +52,7 @@ export const privacy = (contact: string): string => `<h1>Fond privacy notice</h1
 <p>Fond is a bot. It may write to you on Instagram to say what it found in a post. Send it "stop" and it confirms that, and then doesn't write again unless you send "start". It still keeps what you save.</p>
 
 <h2>Take your data with you</h2>
-<p>In the app, under Settings, "Export my data" makes a file with your saves, notes and connected agents.</p>
+<p>In the app, under Settings, "Export my data" makes a file with your saves, notes, connected agents and choice of maps app.</p>
 
 <h2>Delete everything</h2>
 <p>In the app, under Settings, "Delete my account" deletes everything about you at once: your account, saves, notes, messages, agents and sign-ins, and the posts that only you had saved. It also disconnects Fond from your Apple Account. Posts that others saved too stay, without any sign of you.</p>

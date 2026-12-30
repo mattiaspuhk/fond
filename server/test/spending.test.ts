@@ -1,10 +1,13 @@
 import { eq } from 'drizzle-orm';
+import { fromPglite } from 'pg-boss';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listSaves } from '../src/accounts/savesList.ts';
 import { costsByWeek, extractions, posts, saves, usageEvents, users } from '../src/db/schema.ts';
 import type { ExtractionJob } from '../src/jobs/extractPost.ts';
-import { EXTRACT_POST, READ_LATER } from '../src/jobs/queue.ts';
+import { createBoss, EXTRACT_POST, READ_LATER } from '../src/jobs/queue.ts';
 import { tomorrow, type Limits } from '../src/jobs/spending.ts';
+import { noReplies } from '../src/jobs/sendReply.ts';
+import { startWorkers } from '../src/jobs/workers.ts';
 import { loadLimits } from '../src/lib/config.ts';
 import { newId } from '../src/lib/ids.ts';
 import { askClaude } from '../src/pipeline/claude.ts';
@@ -70,6 +73,27 @@ describe('the limit for everyone together', () => {
     await nextDay();
     expect(claude.requests).toHaveLength(2);
     expect(await current()).toMatchObject([{ status: 'done', category: 'recipe', data: { recipe: { ingredients: [{ name: 'bao' }] } } }]);
+  });
+
+  it('a worker that starts with a higher limit goes on at once, and one with the same limit waits on', async () => {
+    const claude = await server({ everyone: CALL, person: 1 }, foodPlace, { places: [placeClaim()] });
+    await t.deliver(share('FAKE_A'));
+    await t.drain();
+    await t.boss.stop({ graceful: false });
+    const ask = askClaude({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch: claude.fetch });
+    const startAgain = async (everyone: number) => {
+      const boss = createBoss({ db: fromPglite(t.client), backend: 'pglite', supervise: false, schedule: false, registerInstance: false });
+      await boss.start();
+      await startWorkers(boss, t.asDb, { ...postExtractor({ ask, askAboutVideo: ask }), version: 'FAKE-1' }, noReplies, { everyone, person: 1 });
+      await boss.drain({ timeoutSeconds: 10 });
+      await boss.stop({ graceful: false });
+    };
+    await startAgain(CALL);
+    expect(claude.requests).toHaveLength(1);
+    expect(await shown()).toMatchObject([{ state: 'reading', pausedUntil: tomorrow() }]);
+    await startAgain(1);
+    expect(claude.requests).toHaveLength(2);
+    expect(await shown()).toMatchObject([{ state: 'read', pausedUntil: undefined }]);
   });
 
   it('is reported once a day, however many posts wait', async () => {

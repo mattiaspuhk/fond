@@ -8,7 +8,7 @@ import { extractPost, recordFailedExtraction, type Extractor } from './extractPo
 import { markWebhookFailed, processWebhook } from './processWebhook.ts';
 import { CLEAN_UP, EXTRACT_POST, GAVE_UP, jobQueue, PROCESS_WEBHOOK, READ_LATER, SEND_REPLY, SWEEP_WEBHOOKS, type ExtractPostJob, type JobQueue, type ProcessWebhookJob, type SendReplyJob } from './queue.ts';
 import { noReplies, queueReplies, sendReply, type Replies } from './sendReply.ts';
-import { NO_LIMITS, OverLimit, tomorrow, type Limits } from './spending.ts';
+import { NO_LIMITS, OverLimit, stopWaiting, tomorrow, type Limits } from './spending.ts';
 import { sweepWebhooks } from './sweepWebhooks.ts';
 
 export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor, replies: Replies = noReplies, limits: Limits = NO_LIMITS): Promise<void> {
@@ -57,6 +57,7 @@ export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor, r
   await boss.schedule(SWEEP_WEBHOOKS, '* * * * *');
   await work(CLEAN_UP, 1, () => cleanUp(db));
   await boss.schedule(CLEAN_UP, '30 3 * * *');
+  for (const postId of await stopWaiting(db)) await queue.extractPost(postId, db);
 }
 
 /** Puts a post off until there is money again. Reports it once a day when that's because of everyone together. */

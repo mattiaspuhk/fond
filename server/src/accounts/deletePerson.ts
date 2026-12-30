@@ -2,7 +2,7 @@
  * Deletes someone and everything about them: from the app, from Instagram's settings (Meta's callback) and with pnpm
  * delete:user. What stays is what others saved too, and what reading posts has cost, without a name.
  */
-import { arrayContains, asc, eq, inArray, notExists, sql } from 'drizzle-orm';
+import { arrayContains, asc, desc, eq, inArray, notExists, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { deletions, extractions, inboundMessages, posts, saves, users, webhookEvents } from '../db/schema.ts';
 import { peopleIn, withoutMessages } from '../instagram/people.ts';
@@ -113,6 +113,17 @@ export async function letGoOfPosts(db: Db, postIds: string[]): Promise<void> {
     });
   }
   if (gone.length) await forgetJobs(db, 'postId', gone);
+}
+
+/** When this sender was deleted, if that's less than about two days ago. After that nobody knows. */
+export async function deletedAt(db: Db, senderId: string): Promise<Date | null> {
+  const [last] = await db.select({ at: deletions.deletedAt }).from(deletions).where(eq(deletions.senderHash, hashOf(senderId))).orderBy(desc(deletions.deletedAt)).limit(1);
+  return last?.at ?? null;
+}
+
+/** Lets in again what they sent before they were deleted. Only for the prototype on one Mac, where they ask for it. */
+export async function letBackIn(db: Db, senderId: string): Promise<boolean> {
+  return (await db.update(deletions).set({ senderHash: null }).where(eq(deletions.senderHash, hashOf(senderId))).returning({ code: deletions.code })).length > 0;
 }
 
 /** Posts that a deletion left behind because it was cut short. Every other post has a save. */

@@ -1,7 +1,7 @@
 /** What may be spent in a day, by everyone together and for each person. A day starts at midnight UTC. */
-import { and, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { saves, usageEvents } from '../db/schema.ts';
+import { posts, saves, usageEvents } from '../db/schema.ts';
 
 /** In US dollars a day, for Claude and our own server together. */
 export interface Limits { everyone: number; person: number }
@@ -37,6 +37,11 @@ export async function whoPays(db: Db, postId: string, limits: Limits): Promise<s
   if (payer) return payer.id;
   if ((await db.select({ id: saves.id }).from(saves).where(saved).limit(1)).length) throw new OverLimit('person');
   return null;
+}
+
+/** The posts that wait for tomorrow, which no longer do. For when the worker starts: the limit may be higher now. */
+export async function stopWaiting(db: Db): Promise<string[]> {
+  return (await db.update(posts).set({ waitsUntil: null }).where(gt(posts.waitsUntil, sql`now()`)).returning({ id: posts.id })).map((post) => post.id);
 }
 
 /** A little after midnight, so that a clock that runs behind doesn't count it as today. */

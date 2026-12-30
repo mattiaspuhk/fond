@@ -77,7 +77,7 @@ struct OnThisMacSection: View {
     } catch FondError.notReached {
         return "Fond isn't running on this Mac. Start it with “pnpm prototype” in the server folder."
     } catch FondError.refused(.notFound) {
-        return "Those saves aren't here yet. “pnpm prototype” adds the demo ones, and “pnpm prototype:pull” yours."
+        return "Those saves aren't here. To add the demo ones, stop “pnpm prototype” and start it again. To add yours, run “pnpm prototype:pull”."
     } catch {
         return await problemWith { throw error }
     }

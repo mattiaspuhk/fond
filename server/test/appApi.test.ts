@@ -620,7 +620,7 @@ describe('leaving', () => {
     const [ann, bob] = [await signIn('FAKE_ANN'), await signIn('FAKE_BOB')];
     const everyone = await t.db.select().from(users);
     const [annId, bobId] = ['FAKE_ANN', 'FAKE_BOB'].map((sub) => everyone.find((u) => u.appleSub === sub)!.id);
-    await t.db.update(users).set({ igSenderId: 'FAKE_SENDER_ANN', igUsername: 'fake.ann' }).where(eq(users.id, annId!));
+    await t.db.update(users).set({ igSenderId: 'FAKE_SENDER_ANN', igUsername: 'fake.ann', mapsApp: 'google' }).where(eq(users.id, annId!));
     const shared = await savePost(annId!, { note: 'FAKE_NOTE_ANN' }, { caption: 'FAKE caption' });
     const from = { source: 'creator', from: 'caption' };
     await read(shared, { title: 'Bao', data: { sources: {}, places: null, possible: [], recipe: { servings: null, total_minutes: null, ingredients: [{ name: 'flour', ...from, part: null, preparation: null, optional: false, amount: { text: '500 g', ...from } }], steps: [], website_url: null } } });
@@ -633,7 +633,7 @@ describe('leaving', () => {
     expect(headers.get('cache-control')).toBe('no-store');
     const { body: listed } = await call('GET', '/v1/saves', { token: ann });
     expect(body).toEqual({
-      exported_at: expect.any(String), account_made_at: expect.any(String), instagram: { username: 'fake.ann' },
+      exported_at: expect.any(String), account_made_at: expect.any(String), instagram: { username: 'fake.ann' }, maps_app: 'google',
       saves: listed.saves, agents: [{ id: agent.saved.id, name: 'FAKE agent', created_at: expect.any(String) }],
     });
     expect(body.saves).toMatchObject([{ note: 'FAKE_NOTE_ANN', title: { value: 'Bao' }, recipe: { ingredients: [{ name: 'flour', amount: { value: '500 g', source: 'creator' } }] } }]);

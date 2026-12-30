@@ -6,6 +6,7 @@
 import { and, eq, gt, notInArray, sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { deletedAt } from '../accounts/deletePerson.ts';
 import type { Db } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { webhookEvents } from '../db/schema.ts';
@@ -48,7 +49,8 @@ export interface Pulled {
 
 /**
  * Deliveries keep their ID, so copying them again changes nothing, also when a save was deleted here meanwhile.
- * Two that arrive together may be stored in either order, so `since` looks back a little.
+ * Two that arrive together may be stored in either order, so `since` looks back a little. What they sent before they
+ * deleted their account here stays away, unless letBackIn was asked first.
  */
 export async function pullDeliveries(source: Db, target: Db, sender: string, since: Date | null = null): Promise<Pulled> {
   const from = since && new Date(since.getTime() - 5 * 60_000);
@@ -58,10 +60,11 @@ export async function pullDeliveries(source: Db, target: Db, sender: string, sin
   const rows = await reading(source, (tx) => tx.select({ id: webhookEvents.id, receivedAt: webhookEvents.receivedAt, object: webhookEvents.object, payload: webhookEvents.payload })
     .from(webhookEvents).where(and(eq(webhookEvents.signatureValid, true), sql`${webhookEvents.payload} @> ${theirs}::jsonb`, lately, have.length ? notInArray(webhookEvents.id, have) : undefined))
     .orderBy(webhookEvents.receivedAt));
-  if (!rows.length) return { eventIds: [], saves: 0, upTo: since };
 
   // The headers and the signed text stay behind: this copy is not checked against Meta's signature again.
-  const copies = rows.map((row) => ({ ...row, payload: onlyFrom(sender, row.payload) as object, signatureValid: true, headers: {}, rawBody: '' }));
+  const gone = await deletedAt(target, sender);
+  const copies = rows.map((row) => ({ ...row, payload: onlyFrom(sender, row.payload, gone), senderIds: [sender], signatureValid: true, headers: {}, rawBody: '' })).filter((copy) => copy.payload.entry.length);
+  if (!copies.length) return { eventIds: [], saves: 0, upTo: rows.at(-1)?.receivedAt ?? since };
   const added = await target.insert(webhookEvents).values(copies).onConflictDoNothing().returning({ id: webhookEvents.id });
   const eventIds = added.map((row) => row.id);
   const saves = copies.filter((copy) => eventIds.includes(copy.id)).flatMap(readMessages).reduce((n, message) => n + message.shares.length, 0);
@@ -69,7 +72,8 @@ export async function pullDeliveries(source: Db, target: Db, sender: string, sin
 }
 
 /** One delivery can hold messages from several people. */
-function onlyFrom(sender: string, payload: unknown): unknown {
-  const { entry, ...rest } = payload as { entry: { messaging?: { sender?: { id?: unknown } }[] }[] };
-  return { ...rest, entry: entry.map((e) => ({ ...e, messaging: (e.messaging ?? []).filter((m) => m.sender?.id === sender) })).filter((e) => e.messaging.length) };
+function onlyFrom(sender: string, payload: unknown, after: Date | null) {
+  const { entry, ...rest } = payload as { entry: { messaging?: { sender?: { id?: unknown }; timestamp?: number }[] }[] };
+  const isWanted = (m: { sender?: { id?: unknown }; timestamp?: number }) => m.sender?.id === sender && (!after || (m.timestamp ?? 0) > after.getTime());
+  return { ...rest, entry: entry.map((e) => ({ ...e, messaging: (e.messaging ?? []).filter(isWanted) })).filter((e) => e.messaging.length) };
 }
