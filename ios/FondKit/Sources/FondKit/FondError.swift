@@ -35,6 +35,10 @@ public enum FondError: Error, Equatable {
     case notReached
     /// Something is wrong on our side.
     case broken
+    #if DEBUG
+    /// The server on this Mac isn't running, so there's no connection to check.
+    case notRunning
+    #endif
 }
 
 /// Runs a call and turns everything that can go wrong into a FondError. Cancelling isn't going wrong, so it stays as it is.
@@ -45,7 +49,11 @@ nonisolated(nonsending) func asFondError<T>(_ call: () async throws -> T) async 
         let cause = (error as? ClientError)?.underlyingError ?? error
         if let cause = cause as? FondError { throw cause }
         if cause is CancellationError || (cause as? URLError)?.code == .cancelled { throw CancellationError() }
-        throw cause is URLError ? FondError.notReached : FondError.broken
+        guard let cause = cause as? URLError else { throw FondError.broken }
+        #if DEBUG
+        if cause.code == .cannotConnectToHost, cause.failingURL?.host() == "localhost" { throw FondError.notRunning }
+        #endif
+        throw FondError.notReached
     }
 }
 

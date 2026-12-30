@@ -4,10 +4,10 @@ import SwiftUI
 /// Says what goes and what stays, and then deletes the account for good.
 struct DeleteAccountView: View {
     @Environment(Session.self) private var session
+    @Environment(\.goodbye) private var goodbye
     @ScaledMetric private var iconWidth = 26
     @State private var isAsking = false
     @State private var isDeleting = false
-    @State private var isLeftAtApple = false
     @State private var problem: String?
 
     var body: some View {
@@ -38,16 +38,16 @@ struct DeleteAccountView: View {
         .navigationBarBackButtonHidden(isDeleting)
         .interactiveDismissDisabled(isDeleting)
         .alert(for: $problem)
-        .alert("Your account is deleted", isPresented: $isLeftAtApple) {
-            Button("OK") { Task { await session.signOut() } }
-        } message: {
-            Text("Fond is still in your Apple Account. To remove it, open the Settings app, tap your name, then Sign in with Apple, then Fond.")
-        }
     }
 
     private func delete() async {
         isDeleting = true
         defer { isDeleting = false }
-        problem = await problemWith { isLeftAtApple = try await session.deleteAccount() }
+        problem = await problemWith {
+            let isLeftAtApple = try await session.deleteAccount()
+            let words = "Your account is deleted, with everything Fond had about you." + (isLeftAtApple ? " Fond is still in your Apple Account. To remove it, open the Settings app, tap your name, then Sign in with Apple, then Fond." : "")
+            goodbye.wrappedValue = words
+            AccessibilityNotification.Announcement(words).post()
+        }
     }
 }

@@ -203,7 +203,8 @@ import Testing
         let page = try decoded(save("a", #""places":[],"state":"unreadable",\#(site)"#, category: "other"))
         #expect(page.headline == "example.com" && page.detail == "Couldn't read this page" && page.whatIsMissing != nil)
         #expect(page.link?.absoluteString == "https://example.com/orzo" && page.origin().hasSuffix("from example.com."))
-        #expect(try decoded(save("a", #""places":[],"state":"unreadable""#)).headline == "Couldn't read this post")
+        let post = try decoded(save("a", #""places":[],"state":"unreadable""#))
+        #expect(post.headline == "Couldn't read this post" && post.whatIsMissing?.contains("save it once more") == true)
     }
 
     @Test func onlySafeAddressesAreOpenedOrLoaded() throws {

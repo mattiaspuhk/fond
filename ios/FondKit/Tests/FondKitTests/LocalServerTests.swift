@@ -25,6 +25,12 @@ import Testing
         #expect(server(200, "{}").0.session().agentAddress == "http://localhost:8801/mcp")
     }
 
+    @Test func whenItIsNotRunningTheyAreToldWhatToStart() async {
+        let error = URLError(.cannotConnectToHost, userInfo: [NSURLErrorFailingURLErrorKey: URL(string: "http://localhost:8801/v1/me")!])
+        let thrown = await #expect(throws: FondError.notRunning) { try await FakeServer(.fails(error)).session().0.refresh() }
+        #expect(thrown?.message.contains("pnpm prototype") == true)
+    }
+
     @Test func listsWhoThereIs() async throws {
         let (server, _) = server(200, #"{"people":[{"who":"yours","save_count":3},{"who":"demo","save_count":27}]}"#)
         #expect(try await server.people() == [.init(who: .yours, saveCount: 3), .init(who: .demo, saveCount: 27)])
