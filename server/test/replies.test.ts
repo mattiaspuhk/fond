@@ -78,6 +78,16 @@ describe('the answer to a save', () => {
       expect(about([null, null])[1]).toBe('It names 2 ingredients, but no amounts.');
       expect(about([])[1]).toBe("I couldn't find the ingredients in it.");
     });
+    it('never says that a post names what Fond guessed', () => {
+      const guessed = (amounts: (Source | null)[]) => amounts.map((source) => ({ ...amount(source), source: 'estimated' as const }));
+      const say = (named: (Source | null)[], guesses: (Source | null)[]) => about([], { ingredients: [...named.map(amount), ...guessed(guesses)] })[1];
+      expect(say([], [null, null])).toBe('I think it has 2 ingredients, but nobody names them or gives amounts.');
+      expect(say([], [null])).toBe('I think it has 1 ingredient, but nobody names it or gives an amount.');
+      expect(say([null, null], [null])).toBe('It names 2 ingredients, but no amounts. 1 more is my guess.');
+      expect(say([null], [null, null])).toBe('It names 1 ingredient, but no amounts. 2 more are my guess.');
+      expect(say(['creator', null], [null])).toBe('Of its 3 amounts, 1 is from the creator and 2 are missing. Nobody names 1 of the ingredients, so that is my guess. Serves 2.');
+      expect(say(['creator', 'creator'], ['estimated', 'estimated'])).toBe('Of its 4 amounts, 2 are from the creator and 2 are my guesses. Nobody names 2 of the ingredients, so those are my guess. Serves 2.');
+    });
     it('counts what it makes, and never states guessed servings', () => {
       const servings = { value: 12, value_max: 14, makes: 'cookies', source: 'creator' as const, from: 'caption' as const };
       expect(about(['creator'], { servings })[1]).toBe('The amount is from the creator. Makes 12-14 cookies.');

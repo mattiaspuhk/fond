@@ -50,18 +50,22 @@ export function saveReply(saved: Saved): string {
 function aboutRecipe(recipe: Recipe): string {
   const { ingredients: all, from_creator, from_website, estimated, unknown } = completeness(recipe);
   if (!all) return "I couldn't find the ingredients in it.";
-  if (unknown === all) return `${all === 1 ? 'It names 1 ingredient' : `It names ${all} ingredients`}, but no amounts.`;
+  const guessed = recipe.ingredients.filter((i) => i.source === 'estimated').length;
+  const count = (n: number) => `${n} ingredient${n === 1 ? '' : 's'}`;
+  if (unknown === all && guessed === all) return `I think it has ${count(all)}, but nobody names ${all === 1 ? 'it or gives an amount' : 'them or gives amounts'}.`;
+  if (unknown === all) return `It names ${count(all - guessed)}, but no amounts.${!guessed ? '' : ` ${guessed} more ${guessed === 1 ? 'is' : 'are'} my guess.`}`;
 
   const { servings } = recipe;
-  const count = servings && `${servings.value}${servings.value_max ? `-${servings.value_max}` : ''}`;
-  const serves = !servings || servings.source === 'estimated' ? '' : servings.makes ? ` Makes ${count} ${plain(servings.makes)}.` : ` Serves ${count}.`;
-  if (from_creator === all) return `${all === 1 ? 'The amount is' : `All ${all} amounts are`} from the creator.${serves}`;
+  const amount = servings && `${servings.value}${servings.value_max ? `-${servings.value_max}` : ''}`;
+  const serves = !servings || servings.source === 'estimated' ? '' : servings.makes ? ` Makes ${amount} ${plain(servings.makes)}.` : ` Serves ${amount}.`;
+  const unnamed = !guessed ? '' : ` Nobody names ${guessed} of the ingredients, so ${guessed === 1 ? 'that is' : 'those are'} my guess.`;
+  if (from_creator === all) return `${all === 1 ? 'The amount is' : `All ${all} amounts are`} from the creator.${unnamed}${serves}`;
   const is = (n: number) => (n === 1 ? 'is' : 'are');
   const parts = [
     from_creator && `${from_creator} ${is(from_creator)} from the creator`, from_website && `${from_website} ${is(from_website)} from the website`,
     estimated && `${estimated} ${estimated === 1 ? 'is my guess' : 'are my guesses'}`, unknown && `${unknown} ${is(unknown)} missing`,
   ].filter(Boolean);
-  return `Of its ${all} amounts, ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]}.${serves}`;
+  return `Of its ${all} amounts, ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]}.${unnamed}${serves}`;
 }
 
 /** The place, how many places, or else the title. */
