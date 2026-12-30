@@ -35,7 +35,6 @@ import Testing
     }
 }
 
-
 private final class FakeNetwork: URLProtocol {
     static let answer = Mutex<(status: Int, body: String)>((500, ""))
     static let seen = Mutex("")

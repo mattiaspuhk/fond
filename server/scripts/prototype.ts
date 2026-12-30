@@ -98,9 +98,9 @@ async function startServices(): Promise<void> {
   const start = (name: string, file: string, videoSenders: string) => {
     const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings=ExperimentalWarning', file], { cwd: serverFolder, env: { ...settings, FOND_VIDEO_SENDERS: videoSenders }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const output of [child.stdout, child.stderr]) createInterface({ input: output }).on('line', (line) => console.log(`  ${name} | ${line}`));
-    child.once('exit', (code) => {
+    child.once('exit', (code, signal) => {
       if (!services.includes(child)) return; // we stopped it
-      console.error(`\nThe ${name} stopped by itself (${code}). The lines above say why.\n`);
+      console.error(`\nThe ${name} stopped by itself (${code ?? signal}). The lines above say why.\n`);
       void stop(1);
     });
     return child;
