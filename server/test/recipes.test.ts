@@ -127,12 +127,14 @@ it('tells an agent whose every value is, without the quotes', () => {
   expect(forAgents(recipe)).toEqual({
     servings: { value: 2, value_max: null, makes: null, source: 'creator' }, total_minutes: { value: null, source: null },
     ingredients: [
-      { name: 'orzo', name_source: 'creator', amount: '200-250 g', quantity: 200, quantity_max: 250, unit: 'g', source: 'estimated', optional: false },
-      { name: 'feta', name_source: 'creator', amount: null, quantity: null, quantity_max: null, unit: null, source: null, optional: false },
+      { name: 'orzo', name_source: 'creator', amount_is_guess: true, amount: '200-250 g', quantity: 200, quantity_max: 250, unit: 'g', source: 'estimated', optional: false },
+      { name: 'feta', name_source: 'creator', amount_is_guess: false, amount: null, quantity: null, quantity_max: null, unit: null, source: null, optional: false },
     ],
-    steps: [{ text: 'Boil the orzo.', source: 'creator' }], website_url: null,
-    completeness: { ingredients: 2, from_creator: 0, from_website: 0, estimated: 1, complete: false },
+    guessed_ingredients: [], steps: [{ text: 'Boil the orzo.', source: 'creator' }], website_url: null,
+    completeness: { ingredients: 2, from_creator: 0, from_website: 0, estimated: 1, guessed_ingredients: 0, complete: false },
   });
+  // Seen in the video and named by nobody.
+  expect(forAgents({ ...recipe, ingredients: [{ ...recipe.ingredients[1]!, source: 'estimated', from: null }] })).toMatchObject({ ingredients: [], guessed_ingredients: [{ name: 'feta', amount: null }], completeness: { ingredients: 1, estimated: 0, guessed_ingredients: 1 } });
 });
 
 const filed = { ...foodPlace, category: 'recipe', title: 'Lemon orzo' };

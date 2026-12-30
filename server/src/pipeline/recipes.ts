@@ -189,28 +189,41 @@ export function completeness({ servings, ingredients }: Recipe): Completeness {
   };
 }
 
+interface AgentIngredient {
+  name: string;
+  /** source is the amount's. It and the amount are null when nobody gave one, and quantity_max is null unless it's a range. */
+  amount: string | null; quantity: number | null; quantity_max: number | null; unit: string | null; source: Source | null; amount_is_guess: boolean;
+  optional: boolean;
+}
+
 /** What get_save tells someone's agent about a recipe. The quotes stay here. */
 export interface AgentRecipe {
   /** makes: null for people, otherwise what is counted, such as "cookies". */
   servings: { value: number | null; value_max: number | null; makes: string | null; source: Source | null };
   total_minutes: { value: number | null; source: Source | null };
-  /** source is the amount's, and null when nobody gave one. quantity_max is the upper end of a range, and null otherwise. */
-  ingredients: { name: string; name_source: Source; amount: string | null; quantity: number | null; quantity_max: number | null; unit: string | null; source: Source | null; optional: boolean }[];
+  ingredients: (AgentIngredient & { name_source: Source })[];
+  /** Those that nobody named. Apart, because agents put them on a shopping list as if somebody had, however they were marked. */
+  guessed_ingredients: AgentIngredient[];
   steps: { text: string; source: Source }[];
   website_url: string | null;
-  completeness: Omit<Completeness, 'unknown'>;
+  /** estimated counts amounts only. guessed_ingredients counts those that nobody named, which mostly have none. */
+  completeness: Omit<Completeness, 'unknown'> & { guessed_ingredients: number };
 }
 
 export function forAgents(recipe: Recipe): AgentRecipe {
   const { servings, total_minutes: time, ingredients, steps, website_url } = recipe;
   const { unknown: _, ...known } = completeness(recipe);
+  const told = ({ name, amount, optional }: Ingredient): AgentIngredient => ({
+    name, amount: amount?.text ?? null, quantity: amount?.quantity ?? null, quantity_max: amount?.quantity_max ?? null, unit: amount?.unit ?? null, source: amount?.source ?? null,
+    amount_is_guess: amount?.source === 'estimated', optional,
+  });
+  const guessed = ingredients.filter((i) => i.source === 'estimated');
   return {
     servings: { value: servings?.value ?? null, value_max: servings?.value_max ?? null, makes: servings?.makes ?? null, source: servings?.source ?? null },
     total_minutes: { value: time?.value ?? null, source: time?.source ?? null },
-    ingredients: ingredients.map(({ name, source, amount, optional }) => ({
-      name, name_source: source, amount: amount?.text ?? null, quantity: amount?.quantity ?? null, quantity_max: amount?.quantity_max ?? null, unit: amount?.unit ?? null, source: amount?.source ?? null, optional,
-    })),
+    ingredients: ingredients.filter((i) => i.source !== 'estimated').map((i) => ({ ...told(i), name_source: i.source })),
+    guessed_ingredients: guessed.map(told),
     steps: steps.map(({ text, source }) => ({ text, source })),
-    website_url, completeness: known,
+    website_url, completeness: { ...known, guessed_ingredients: guessed.length },
   };
 }
