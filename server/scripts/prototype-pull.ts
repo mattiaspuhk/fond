@@ -1,0 +1,89 @@
+/**
+ * pnpm prototype:pull [--watch] [--who]
+ *
+ * Copies your own Instagram saves from Railway's database into the prototype on this Mac, where the worker reads them.
+ * Railway's database is only read. Safe to run again: only what's new is copied.
+ *   --watch  keeps looking, every 5 seconds, until Ctrl-C
+ *   --who    asks again which sender you are
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { createInterface } from 'node:readline/promises';
+import { setTimeout as wait } from 'node:timers/promises';
+import { parse } from 'dotenv';
+import { connect, type Db } from '../src/db/client.ts';
+import { createBoss, ensureQueues, jobQueue, type JobQueue } from '../src/jobs/queue.ts';
+import { connectReadOnly, countSenders, pullDeliveries } from '../src/prototype/pullDeliveries.ts';
+import { address, answers, exists, keepYourSender, prototypeDatabase, run, serverFolder, Stop, yourSender } from '../src/prototype/setup.ts';
+
+const EVERY_MS = 5000;
+
+await run(async () => {
+  const database = prototypeDatabase();
+  if (!(await answers(database)) || !(await exists(database))) throw new Stop('Start the prototype first, in another window: pnpm prototype');
+  if (!(await fetch(`${address}/health`).catch(() => null))?.ok) console.log('Fond isn\'t running, so your saves are copied now and read once you start it with: pnpm prototype');
+
+  const source = connectReadOnly(sourceUrl());
+  const target = connect(database.toString());
+  const boss = createBoss({ connectionString: database.toString(), max: 2, supervise: false, schedule: false, instanceName: 'pull' });
+  try {
+    const sender = (!process.argv.includes('--who') && yourSender()) || (await pickSender(source.db));
+    await boss.start({ attempts: 5 });
+    await ensureQueues(boss);
+    await copy(source.db, target.db, jobQueue(boss), sender);
+  } finally {
+    await Promise.allSettled([source.close(), target.close(), boss.stop({ graceful: false })]);
+  }
+});
+
+function sourceUrl(): string {
+  const file = `${serverFolder}.env.railway`;
+  const url = existsSync(file) ? parse(readFileSync(file)).DATABASE_PUBLIC_URL : undefined;
+  if (!url || !URL.canParse(url)) throw new Stop('Put the address of Railway\'s database in server/.env.railway, as DATABASE_PUBLIC_URL=... It\'s in Railway: the project, then Postgres, then Variables.');
+  return url;
+}
+
+/** Only the kind of error. The rest could quote the address, which holds the password, or a message. */
+function reason(err: unknown): string {
+  const { code, cause } = err as { code?: string; cause?: { code?: string } };
+  return code ?? cause?.code ?? 'no reason given';
+}
+
+async function pickSender(source: Db): Promise<string> {
+  console.log('Looking who has saved something...');
+  const senders = await countSenders(source).catch((err: unknown) => { throw new Stop(`Railway's database can't be read (${reason(err)}). Check DATABASE_PUBLIC_URL in server/.env.railway, and that the database is running.`); });
+  if (!senders.length) throw new Stop('Nobody has saved anything yet. Save a reel to the collection you share with Fond on Instagram, and run this again.');
+  console.log(`\nWhich of these are you? Instagram only gives numbers.\n\n${senders.map(({ sender, saves }, i) => `  ${i + 1}.  ${sender}  ${saves === 1 ? '1 save' : `${saves} saves`}`).join('\n')}
+\nNot sure? Press Enter to stop, save one more reel, and run this again: the count that went up is yours.
+Pick only yourself. Fond reads the videos of this person's saves, for about 1 US cent each.\n`);
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  // Without a terminal to answer in, the question would never end.
+  const answer = await Promise.race([terminal.question('Number: '), new Promise<string>((resolve) => terminal.once('close', () => resolve('')))]);
+  terminal.close();
+  const picked = /^\d+$/.test(answer.trim()) ? senders[Number(answer.trim()) - 1] : undefined;
+  if (!picked) throw new Stop('Nobody picked, so nothing was copied.');
+  keepYourSender(picked.sender);
+  return picked.sender;
+}
+
+async function copy(source: Db, target: Db, queue: JobQueue, sender: string): Promise<void> {
+  const isWatching = process.argv.includes('--watch');
+  if (isWatching) console.log('Looking for new saves every 5 seconds. Ctrl-C stops it.');
+  let upTo: Date | null = null;
+  let isLost = false;
+  for (let first = true; first || isWatching; first = false) {
+    if (!first) await wait(EVERY_MS);
+    try {
+      const pulled = await pullDeliveries(source, target, sender, upTo);
+      upTo = pulled.upTo;
+      for (const id of pulled.eventIds) await queue.processWebhook(id);
+      if (pulled.eventIds.length) console.log(`${new Date().toLocaleTimeString()}  ${pulled.saves} new ${pulled.saves === 1 ? 'save' : 'saves'} copied, from ${pulled.eventIds.length} ${pulled.eventIds.length === 1 ? 'message' : 'messages'}. In the app, pull down on the board.`);
+      else if (first) console.log('Nothing new.');
+      if (isLost) console.log('Connected again.');
+      isLost = false;
+    } catch (err) {
+      if (!isWatching) throw new Stop(`The copy didn't work (${reason(err)}). Nothing is lost: run it again.`);
+      if (!isLost) console.log(`Can't look right now (${reason(err)}). Trying again every 5 seconds.`);
+      isLost = true;
+    }
+  }
+}

@@ -72,4 +72,21 @@ export const loadIphoneAppConfig = () => {
   return { bundleId, teamId: required('APPLE_TEAM_ID'), keyId: required('APPLE_SIWA_KEY_ID'), privateKey, encryptionKey };
 };
 
+export const isOnThisMac = (url: string): boolean => URL.canParse(url) && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
+
+/**
+ * Fond on one Mac, for trying it out (pnpm prototype). The app signs in without Apple, so the server lets in anyone who
+ * can reach it: it only listens to this Mac, and refuses to start anywhere that looks like production. No Instagram
+ * message is sent in this mode, whatever else is set.
+ */
+export function isLocalPrototype(): boolean {
+  const mode = optional('FOND_LOCAL_PROTOTYPE');
+  if (!mode) return false;
+  const production = Object.keys(process.env).find((name) => name.startsWith('RAILWAY_')) ?? (process.env.NODE_ENV === 'production' ? 'NODE_ENV=production' : undefined);
+  if (production) throw new Error(`FOND_LOCAL_PROTOTYPE lets anyone in, so it can't be used in production (${production} is set).`);
+  if (!isOnThisMac(required('DATABASE_URL'))) throw new Error("FOND_LOCAL_PROTOTYPE lets anyone in, so it only works with a database on this Mac. DATABASE_URL isn't.");
+  if (mode !== 'on') throw new Error('FOND_LOCAL_PROTOTYPE is either on or left out.');
+  return true;
+}
+
 export const env = { optional, required };

@@ -14,7 +14,8 @@ struct SaveCard: View {
         VStack(alignment: .leading, spacing: 13) {
             FittedName(fit: NameFitCache.fit(save.name, isGuess: save.isGuess, width: width - 2 * Self.padding, sizes: typeSize.isAccessibilitySize ? .wideCard : .card))
             // Words from strangers' posts, so never read as formatting or links.
-            if let detail = save.detail { Text(verbatim: detail).font(.subheadline.weight(.semibold)) }
+            // At its own height, because the card's is rounded to whole pixels, and a hair too little would cut off the second line.
+            if let detail = save.detail { Text(verbatim: detail).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(Self.padding)
         .frame(width: width, alignment: .leading)

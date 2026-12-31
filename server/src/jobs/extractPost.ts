@@ -81,6 +81,14 @@ async function mayReadVideo(db: Db, postId: string, { videoSenders = [] }: Pick<
   return save !== undefined;
 }
 
+/** Posts whose video was left alone, and may be read now that someone is on the list. Normally that waits for the next save. */
+export async function videosNowAllowed(db: Db, extractor: Pick<Extractor, 'version' | 'videoSenders'>): Promise<string[]> {
+  const left = await db.select({ postId: extractions.postId }).from(extractions).where(and(eq(extractions.isCurrent, true), eq(extractions.video, 'not_allowed')));
+  const allowed: string[] = [];
+  for (const { postId } of left) if (await mayReadVideo(db, postId, extractor)) allowed.push(postId);
+  return allowed;
+}
+
 export async function extractPost(db: Db, postId: string, extractor: Extractor, signal: AbortSignal): Promise<void> {
   // The lock waits for any save that is changing this post right now. That save may have skipped adding
   // a job because this one was still queued, so its change has to be seen here.

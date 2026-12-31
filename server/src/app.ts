@@ -5,6 +5,7 @@ import type { Db } from './db/client.ts';
 import type { EventStore } from './db/store.ts';
 import { appApiRoutes, type AppApiDeps } from './http/appApi.ts';
 import { appLinkRoutes } from './http/appLinks.ts';
+import { localPrototypeRoutes, type LocalPrototypeDeps } from './http/localPrototype.ts';
 import { mcpRoutes } from './http/mcp.ts';
 import { metaWebhookRoutes, type WebhookSecret } from './http/metaWebhook.ts';
 import { pageRoutes } from './http/pages.ts';
@@ -26,6 +27,8 @@ export interface AppDeps {
   agents?: { db: Db } | undefined;
   /** The iPhone app's API and links. Left out until there is an app to sign in with. */
   iphoneApp?: (AppApiDeps & { teamId: string; bundleId: string }) | undefined;
+  /** Signing in without Apple. Only ever set by isLocalPrototype(). */
+  localPrototype?: LocalPrototypeDeps | undefined;
 }
 
 const healthRoute = createRoute({
@@ -64,6 +67,7 @@ export function createApp(deps: AppDeps) {
     app.route('/', appApiRoutes(deps.iphoneApp));
     app.route('/', appLinkRoutes(deps.iphoneApp));
   }
+  if (deps.localPrototype) app.route('/', localPrototypeRoutes(deps.localPrototype));
 
   return app;
 }

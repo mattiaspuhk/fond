@@ -15,7 +15,7 @@ import Testing
         #expect(server.seen.map(\.method) == ["POST", "GET", "DELETE"])
         #expect(server.seen.map(\.path) == ["/v1/agent-tokens", "/v1/agent-tokens", "/v1/agent-tokens/a"])
         #expect(try JSONDecoder().decode([String: String].self, from: Data(server.seen[0].body.utf8)) == ["name": "Claude Code"])
-        #expect(session.claudeCodeCommand(for: new) == #"claude mcp add --transport http --scope user fond https://fond.example/mcp --header "Authorization: Bearer fond_pat_FAKE""#)
+        #expect(session.claudeCodeCommand(for: new) == #"claude mcp remove --scope user fond >/dev/null 2>&1; claude mcp add --transport http --scope user fond https://fond.example/mcp --header "Authorization: Bearer fond_pat_FAKE""#)
     }
 
     @Test func aServerThatForgotTheSessionSignsThePhoneOut() async {

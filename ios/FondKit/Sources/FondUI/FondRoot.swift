@@ -6,15 +6,20 @@ public struct FondRoot: View {
     @State private var real: Session
     /// Made-up data, which only debug builds can start. Signing out of it goes back to the real session.
     @State private var sample: Session?
+    /// The server on this Mac, which only debug builds can use.
+    @State private var local: Session?
     @State private var linkCode: LinkCode?
     @State private var problem: String?
     private let instagram: URL?
 
-    private var session: Session { if let sample, sample.isSignedIn { sample } else { real } }
+    private var session: Session { [sample, local].compactMap(\.self).first(where: \.isSignedIn) ?? real }
 
     /// - Parameter instagramName: Fond's own Instagram account, without the @.
     public init(server: URL, instagramName: String?) {
         self.init(session: Session(server: server), instagram: instagramName.flatMap { URL(string: "https://ig.me/m/\($0)") })
+        #if DEBUG
+        _local = State(initialValue: LocalServer().session())
+        #endif
     }
 
     init(session: Session, instagram: URL?) {
@@ -27,10 +32,10 @@ public struct FondRoot: View {
             if !session.isSignedIn {
                 WelcomeView(isLinking: linkCode != nil)
                 #if DEBUG
-                    .safeAreaInset(edge: .bottom) { Button("Try with sample data") { sample = .sample() }.padding(.bottom) }
+                    .safeAreaInset(edge: .bottom) { WithoutApple(useLocal: { local = $0 }, useSample: { sample = .sample() }) }
                 #endif
             } else if let me = session.me {
-                if me.instagram == nil { ConnectView(instagram: instagramLink) } else { HomeView(session: session) }
+                if me.instagram == nil { ConnectView(instagram: instagramLink) } else { HomeView(session: session).id(ObjectIdentifier(session)) }
             } else if let problem {
                 ContentUnavailableView { Label("Fond isn't answering", systemImage: "wifi.slash") } description: { Text(problem) } actions: { Button("Try again") { Task { await load() } } }
             } else {
@@ -38,7 +43,7 @@ public struct FondRoot: View {
             }
         }
         .environment(session)
-        .task(id: session.isSignedIn) { await load() }
+        .task(id: session.isSignedIn ? ObjectIdentifier(session) : nil) { await load() }
         .onOpenURL { linkCode = LinkCode($0) ?? linkCode }
         #if DEBUG
         // Sample data has no Instagram to go to, so "Open Instagram" skips to the link Fond would send back.
@@ -47,6 +52,7 @@ public struct FondRoot: View {
             linkCode = code
             return .handled
         })
+        .environment(\.localSession, session === local ? $local : nil)
         #endif
         // Signed out, the code waits until they have signed in.
         .sheet(item: Binding { session.isSignedIn ? linkCode : nil } set: { linkCode = $0 }) { LinkView(code: $0).environment(session) }

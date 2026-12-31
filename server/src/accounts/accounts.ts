@@ -15,11 +15,16 @@ type User = typeof users.$inferSelect;
 
 /** Returns a session token. Only its hash is kept, so this is the one time it can be read. */
 export async function signIn(db: Db, { appleSub, appleRefreshToken }: { appleSub: string; appleRefreshToken: string }): Promise<string> {
-  const token = newToken(32);
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const [user] = await tx.insert(users).values({ id: newId(), appleSub, appleRefreshToken }).onConflictDoUpdate({ target: users.appleSub, set: { appleRefreshToken } }).returning({ id: users.id });
-    await tx.insert(sessions).values({ tokenHash: hashToken(token), userId: user!.id });
+    return newSession(tx as unknown as Db, user!.id);
   });
+}
+
+/** Only for someone who has just shown who they are. */
+export async function newSession(db: Db, userId: string): Promise<string> {
+  const token = newToken(32);
+  await db.insert(sessions).values({ tokenHash: hashToken(token), userId });
   return token;
 }
 
