@@ -6,7 +6,7 @@ import type { Category } from '../lib/categories.ts';
 import { reportError } from '../lib/errors.ts';
 import { newId } from '../lib/ids.ts';
 import type { Usage } from '../pipeline/claude.ts';
-import { NO_LIMITS, whoPays, type Limits } from './spending.ts';
+import { isSaved, NO_LIMITS, NotSaved, whoPays, type Limits } from './spending.ts';
 
 /**
  * What became of the post's video. "not_allowed": nobody whose videos may be read has saved it. "expired": the
@@ -108,6 +108,7 @@ export async function extractPost(db: Db, postId: string, extractor: Extractor, 
   const [post] = await db.select().from(posts).where(eq(posts.id, postId)).for('share');
   if (!post) return postId; // merged into another post, which has its own job
   if (!(await needsExtraction(db, postId, extractor))) return postId;
+  if (!(await isSaved(db, postId))) return postId; // before a web page is opened, which nobody pays for
 
   const made = { pipelineVersion: extractor.version, contentVersion: post.contentVersion };
   const [kept] = await db.select().from(extractions).where(keptFor(postId, made));
@@ -116,7 +117,7 @@ export async function extractPost(db: Db, postId: string, extractor: Extractor, 
   const fromVideo = read.filter((e) => e.data).sort((a, b) => worth(b) - worth(a))[0];
 
   let payer: string | null = null;
-  const { tryAgain, sameAs, ...result } = await extractor.run(post, {
+  const outcome = await extractor.run(post, {
     signal,
     mayPay: async () => { payer = await whoPays(db, postId, limits); },
     recordUsage: (usage) => recordUsage(db, postId, payer, usage),
@@ -124,10 +125,17 @@ export async function extractPost(db: Db, postId: string, extractor: Extractor, 
     fromVideo: fromVideo ? asResult(fromVideo) : null,
     mayReadVideo: await mayReadVideo(db, postId, extractor),
     keep: (partial) => store(db, postId, { status: 'pending', ...made, ...partial }, signal),
+  }).catch((err: unknown) => {
+    if (err instanceof NotSaved) return null; // saving it again adds a new job
+    throw err;
   });
+  if (!outcome) return postId;
+  const { tryAgain, sameAs, ...result } = outcome;
   signal.throwIfAborted();
   const here = sameAs ? await joinAddress(db, postId, sameAs) : postId;
   await store(db, here, { status: result.error ? 'failed' : 'done', isCurrent: true, ...made, ...(tryAgain && { contentVersion: 0 }), ...result, completedAt: new Date() }, signal);
+  // Otherwise the job that waits for tomorrow would read it again, when a result is only worth another try at the next save.
+  await db.update(posts).set({ waitsUntil: null }).where(eq(posts.id, here));
   return here;
 }
 

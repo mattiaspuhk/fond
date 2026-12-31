@@ -86,8 +86,9 @@ export async function countLinks(db: Db, userId: string): Promise<number> {
 export interface SavesPage { saves: ListedSave[]; next?: string | undefined; link_count?: number | undefined }
 
 const gaveUp = sql<boolean>`exists (select 1 from ${extractions} e where e.post_id = ${posts.id} and e.status = 'failed')`;
+const isPaused = sql<boolean>`(${extractions.data} is null and ${posts.waitsUntil} > now())`;
 const isReading = sql<boolean>`(${extractions.id} is null and (${posts.caption} is not null or ${posts.mediaUrl} is not null) and not ${gaveUp})`;
-const isLinkOnly = sql<boolean>`(${saves.source} = 'import' and ${extractions.data} is null and not ${isReading})`;
+const isLinkOnly = sql<boolean>`(${saves.source} = 'import' and ${extractions.data} is null and not ${isReading} and ${isPaused} is not true)`;
 /** Someone who moves one to a category wants to see it there. */
 export const isLoose = sql<boolean>`(${isLinkOnly} and coalesce(${saves.category}, 'other') = 'other')`;
 /** The same, for a save that was read already. */
@@ -112,16 +113,21 @@ export type SaveRow = Awaited<ReturnType<typeof saveRows>>[number];
 
 export function listed({ save, url, waitsUntil, platform, author, found, gaveUp, isLinkOnly, corrections }: SaveRow): ListedSave {
   const data = found?.data as PostData | null | undefined;
-  const isReading = found?.status === 'pending' || (!found && !gaveUp);
+  const pausedUntil = waitsUntil && waitsUntil > new Date() ? waitsUntil : undefined;
+  // Also while a new try is paused, when the one before found nothing.
+  const isReading = found?.status === 'pending' || (!found && !gaveUp) || (!data && pausedUntil !== undefined);
+  // They said yes to a name. When there are two of that name, nobody knows which one they meant.
+  const places = data?.places ?? [];
+  const isConfirmed = places.filter((p) => p.name === save.confirmedPlace).length === 1;
   return {
     id: save.id, savedAt: save.savedAt, url: url ?? undefined, category: effectiveCategory(save.category, found?.category),
     title: found?.title ? { value: found.title, source: data?.sources.title ?? 'estimated' } : undefined,
-    places: corrected((data?.places ?? []).map(({ name, source, address, area_hint, city, country }) => ({ name, source, confirmed: (source === 'estimated' && name === save.confirmedPlace) || undefined, address: detail(address ?? null), area: detail(area_hint), city: detail(city), country: detail(country) })), corrections),
+    places: corrected(places.map(({ name, source, address, area_hint, city, country }) => ({ name, source, confirmed: (isConfirmed && source === 'estimated' && name === save.confirmedPlace) || undefined, address: detail(address ?? null), area: detail(area_hint), city: detail(city), country: detail(country) })), corrections),
     recipe: data?.recipe && listedRecipe(data.recipe),
     note: save.note ?? undefined, done: save.doneAt !== null,
     author: author ?? undefined, website: platform === 'web' && url ? { site: siteOf(data?.page?.url ?? url), image: data?.page?.image ?? undefined } : undefined,
     state: isLinkOnly ? 'link_only' : isReading ? 'reading' : data ? 'read' : 'unreadable',
-    pausedUntil: isReading && waitsUntil && waitsUntil > new Date() ? waitsUntil : undefined,
+    pausedUntil: isReading ? pausedUntil : undefined,
   };
 }
 

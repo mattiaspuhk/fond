@@ -155,6 +155,7 @@ describe('time running out', () => {
     await t.drain();
     expect(claude.signals.map((s) => s.aborted)).toEqual([true]);
     expect(await rows()).toMatchObject([{ status: 'failed', isCurrent: false }]);
+    expect(await spend()).toMatchObject([{ step: 'categorise (no answer)', userId: expect.any(String), postId: expect.any(String) }]); // Anthropic charges for it
   });
 
   it('throws away an answer that comes too late', async () => {

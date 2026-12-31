@@ -137,6 +137,44 @@ import Testing
         #expect(list.saves.map(\.id) == ["b"]) // back again
     }
 
+    @Test func signingOutSendsWhatWasHeldBackFirst() async throws {
+        let server = FakeServer([page([guess, save("b")]), ok, ok, ok])
+        let (session, _) = server.session()
+        let list = SavesList(session: session)
+        try await list.refresh()
+        try await list.delete(list.saves[0])
+        let note = Task { try await list.setNote(list.saves[0], "Window seat") } // still on its way
+        await Task.yield()
+        await session.signOut()
+        try await note.value
+        #expect(sent(server) == [#"PATCH /v1/saves/b {"note":"Windowseat"}"#, "DELETE /v1/saves/a ", "DELETE /v1/session "])
+        #expect(server.seen.allSatisfy { $0.token == "Bearer FAKE_TOKEN" })
+        #expect(!session.isSignedIn && list.undo == nil)
+    }
+
+    @Test func signingOutWorksWhenTheDeletionCannotBeSent() async throws {
+        let server = FakeServer([page([guess]), lost, lost])
+        let (session, _) = server.session()
+        let list = SavesList(session: session)
+        try await list.refresh()
+        try await list.delete(list.saves[0])
+        await session.signOut()
+        #expect(!session.isSignedIn && server.seen.count == 3)
+    }
+
+    @Test func someoneElseIsOnlyOpenedOnceTheDeletionIsSent() async throws {
+        let server = FakeServer([page([guess]), lost, ok])
+        let (session, _) = server.session()
+        let list = SavesList(session: session)
+        try await list.refresh()
+        try await list.delete(list.saves[0])
+        await #expect(throws: FondError.notReached) { try await session.finishSending() }
+        #expect(list.saves.map(\.id) == ["a"]) // back on the board, as after any deletion that fails
+        try await list.delete(list.saves[0])
+        try await session.finishSending()
+        #expect(sent(server) == ["DELETE /v1/saves/a ", "DELETE /v1/saves/a "])
+    }
+
     @Test func aSaveThatIsGoneLeavesTheBoard() async throws {
         let (list, _) = try await list(.refused(404, "not_found"), .refused(404, "not_found"))
         await #expect(throws: FondError.refused(.notFound)) { try await list.setDone(list.saves[0], true) }

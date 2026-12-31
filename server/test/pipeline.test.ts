@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
+import { z } from 'zod';
 import { score, type Case } from '../evals/places/score.ts';
 import type { ExtractionJob, ExtractionResult, Extractor } from '../src/jobs/extractPost.ts';
 import { describeError } from '../src/lib/errors.ts';
-import { costUsd } from '../src/lib/prices.ts';
-import { askClaude, type Usage } from '../src/pipeline/claude.ts';
+import { costUsd, WEB_SEARCH_USD } from '../src/lib/prices.ts';
+import { askClaude, searchWeb, type Question, type Usage } from '../src/pipeline/claude.ts';
 import { checkPlaces, type ClaimedPlace } from '../src/pipeline/places.ts';
+import { asImages } from '../src/pipeline/post.ts';
 import { postExtractor, type PostData } from '../src/pipeline/postExtractor.ts';
 import { fakeClaude, foodPlace, placeClaim, textOf } from './helpers.ts';
 
@@ -226,6 +228,71 @@ describe('when Claude fails', () => {
     stop.abort();
     expect(describeError((await run).error)).toBe('Claude call cancelled in categorise');
     expect(claude.signals[0]!.aborted).toBe(true);
+  });
+});
+
+describe('a call that was cut off', () => {
+  const question = (over: Partial<Question<object>> = {}) => {
+    const usage: Usage[] = [];
+    return { usage, step: 'places', system: 'FAKE', schema: z.object({ ok: z.boolean() }), effort: 'low' as const, signal: new AbortController().signal, mayPay: async () => {}, recordUsage: async (u: Usage) => { usage.push(u); }, user: 'x'.repeat(3000), ...over };
+  };
+  const broken = (code: string) => { throw new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) }); };
+  const ask = (fetch: typeof globalThis.fetch, timeout?: number) => askClaude({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch, ...(timeout && { timeout }) });
+
+  it('counts when it is cancelled, for the most it can have cost', async () => {
+    const stop = new AbortController();
+    const claude = fakeClaude('hang');
+    const { usage, ...job } = question({ signal: stop.signal });
+    const asked = ask(claude.fetch)(job);
+    await vi.waitFor(() => expect(claude.signals).toHaveLength(1));
+    stop.abort();
+    await expect(asked).rejects.toThrow('Claude call cancelled in places');
+    expect(usage).toMatchObject([{ provider: 'anthropic', step: 'places (no answer)', model: 'claude-haiku-5-5', outputTokens: 8000, cacheReadTokens: 0 }]);
+    expect(usage[0]!.inputTokens).toBeGreaterThan(1000);
+    expect(usage[0]!.inputTokens).toBeLessThan(1500);
+    expect(usage[0]!.costUsd).toBeCloseTo(usage[0]!.inputTokens * 1e-7 + 0.004, 10);
+  });
+
+  it('counts when it ran out of time, also when the next try works', async () => {
+    const { usage, ...job } = question();
+    expect(await ask(fakeClaude('hang', { ok: true }).fetch, 50)(job)).toEqual({ ok: true });
+    expect(usage.map((u) => [u.step, u.outputTokens])).toEqual([['places', 200], ['places (no answer)', 8000]]);
+    const both = question();
+    await expect(ask(fakeClaude('hang', 'hang').fetch, 50)(both)).rejects.toThrow('Claude call failed in places: no connection');
+    expect(both.usage).toHaveLength(2);
+  });
+
+  it('counts when the connection broke, but not when there never was one or Claude refused', async () => {
+    const costs = async (fetch: typeof globalThis.fetch) => {
+      const { usage, ...job } = question();
+      await expect(ask(fetch)(job)).rejects.toThrow('Claude call failed in places');
+      return usage.length;
+    };
+    expect(await costs(async () => broken('ECONNRESET'))).toBe(2);
+    expect(await costs(async () => broken('ECONNREFUSED'))).toBe(0);
+    expect(await costs(fakeClaude({ status: 529, message: 'FAKE' }).fetch)).toBe(0);
+  });
+
+  it('is not counted when it was cancelled before it was sent', async () => {
+    const { usage, ...job } = question({ signal: AbortSignal.abort() });
+    await expect(ask(fakeClaude().fetch)(job)).rejects.toThrow('cancelled');
+    expect(usage).toEqual([]);
+  });
+
+  it('counts the pictures, and not their bytes as words', async () => {
+    const still = { number: 1, at: 0, jpeg: Buffer.alloc(300_000) };
+    const { usage, ...job } = question({ user: asImages([still, still] as never) });
+    await expect(ask(async () => broken('ECONNRESET'))(job)).rejects.toThrow();
+    expect(usage[0]!.inputTokens).toBeGreaterThan(2 * 1200);
+    expect(usage[0]!.inputTokens).toBeLessThan(2 * 2500);
+  });
+
+  it('counts a web search with the price of searching', async () => {
+    const { usage, signal, mayPay, recordUsage } = question();
+    await expect(searchWeb({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch: async () => broken('UND_ERR_SOCKET') })('miso', { signal, mayPay, recordUsage })).rejects.toThrow();
+    expect(usage).toHaveLength(2);
+    expect(usage[0]!.step).toBe('search (no answer)');
+    expect(usage[0]!.costUsd).toBeGreaterThan(WEB_SEARCH_USD);
   });
 });
 

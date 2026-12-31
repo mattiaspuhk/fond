@@ -158,6 +158,7 @@ public final class SavesList {
     public func delete(_ save: Save) async throws {
         let earlier = finish(undo)
         pending.append(Pending(save: save.id, change: .delete))
+        sendBeforeLeaving()
         undo = Undo(message: save.places.isEmpty && save.title == nil ? "Deleted the post" : "Deleted “\(save.headline)”", save: save.id, opposite: nil)
         try await earlier?.value
     }
@@ -222,7 +223,16 @@ public final class SavesList {
             if let after, !after.isOnlyALink, !board.contains(after.id), before?.isOnlyALink == true { putOnBoard(after) }
         }
         sending = task
+        sendBeforeLeaving()
         return task
+    }
+
+    /// Not from `init`, because SwiftUI also makes lists that it never shows.
+    private func sendBeforeLeaving() {
+        session.sendTheRest = { [weak self] in
+            try await self?.finishUndo()
+            _ = await self?.sending?.result
+        }
     }
 }
 

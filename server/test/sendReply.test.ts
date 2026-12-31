@@ -243,6 +243,14 @@ describe('"stop" and "start"', () => {
     expect(texts()).toEqual([OPTED_OUT, OPTED_IN, BAO]);
   });
 
+  it('an old "stop" that is only handled now does not undo a newer "start" either', async () => {
+    await welcomed('FAKE_A');
+    await get('FAKE_A', { text: 'start' });
+    await get('FAKE_A', { text: 'stop' }, { at: Date.now() - 60_000 });
+    await get('FAKE_A', save());
+    expect(texts()).toEqual([OPTED_IN, BAO]);
+  });
+
   it('counts even while replies are off', async () => {
     t.setReplies({ mayAnswer: () => false });
     await get('FAKE_A', { text: 'stop' });

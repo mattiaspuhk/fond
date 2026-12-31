@@ -6,6 +6,7 @@ import { createApiToken } from '../src/accounts/apiTokens.ts';
 import { deletePerson, type AppleAccess } from '../src/accounts/deletePerson.ts';
 import { deletions, extractions, imports, inboundMessages, outboundMessages, placeCorrections, posts, saves, sessions, usageEvents, users, webhookEvents } from '../src/db/schema.ts';
 import { cleanUp, KEEP_MESSAGES_DAYS, KEEP_SENDER_HASH_DAYS } from '../src/jobs/cleanUp.ts';
+import { CLEAN_UP, PROCESS_WEBHOOK } from '../src/jobs/queue.ts';
 import { encrypt } from '../src/lib/encrypt.ts';
 import { newId } from '../src/lib/ids.ts';
 import { hashToken } from '../src/lib/tokens.ts';
@@ -168,6 +169,69 @@ describe('the daily clean-up', () => {
     await t.queue.processWebhook(event!.id);
     await t.drain();
     expect(await t.db.select().from(saves)).toHaveLength(1);
+  });
+
+  describe('a delivery that could not be handled', () => {
+    let reports: unknown[][];
+    /** The clean-up job, on a day from now. */
+    const cleanUpOn = async (day: number) => {
+      vi.useFakeTimers({ toFake: ['Date'], now: days(day) });
+      await t.boss.send(CLEAN_UP);
+      await t.drain();
+      vi.useRealTimers();
+    };
+    beforeEach(async () => {
+      reports = [];
+      vi.spyOn(console, 'error').mockImplementation((...a) => { reports.push(a); });
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await t.boss.updateQueue(PROCESS_WEBHOOK, { retryLimit: 0 });
+      await t.client.exec('alter table users rename to gone');
+      await t.deliver(delivery(share('FAKE_ANN', 1)));
+      await t.drain();
+      expect(await t.db.select().from(webhookEvents)).toMatchObject([{ processedAt: null, processError: expect.any(String) }]);
+      reports = [];
+    });
+    const counts = () => reports.map(([what, context]) => [what, context]).filter(([, context]) => 'count' in (context as object));
+
+    it('is tried again on a later day, with the code of that day', async () => {
+      await t.client.exec('alter table gone rename to users');
+      await cleanUpOn(1);
+      expect(await t.db.select().from(saves)).toHaveLength(1);
+      expect(await t.db.select().from(webhookEvents)).toMatchObject([{ processedAt: expect.any(Date), processError: null }]);
+      expect(reports).toEqual([]);
+    });
+
+    it.each([['brought in from their export meanwhile gets its details', false], ['they deleted since stays deleted, and is not read', true]])('one %s', async (_what, isDeleted) => {
+      await t.client.exec('alter table gone rename to users');
+      await t.db.insert(users).values({ id: newId(), igSenderId: 'FAKE_ANN' });
+      const { id } = await userOf('FAKE_ANN');
+      await startImport(t.asDb, t.queue, id, file('FAKE1'));
+      await t.drain();
+      if (isDeleted) await t.db.update(saves).set({ deletedAt: new Date() });
+      const before = await t.db.select().from(saves);
+      await cleanUpOn(1);
+      expect(await t.db.select().from(saves)).toEqual(before);
+      expect(await t.db.select().from(posts)).toMatchObject([{ caption: 'FAKE caption 1' }]);
+      expect(await t.db.select().from(extractions)).toHaveLength(isDeleted ? 0 : 1);
+    });
+
+    it('is counted, without a word of it, for a week before it is emptied, and once more when it is', async () => {
+      await cleanUpOn(KEEP_MESSAGES_DAYS - 8);
+      expect(counts()).toEqual([]);
+      await cleanUpOn(KEEP_MESSAGES_DAYS - 6);
+      expect(counts()).toEqual([['[error] Messages that still fail will be emptied soon', { count: 1, firstEmptiedOn: days(KEEP_MESSAGES_DAYS).toISOString().slice(0, 10) }]]);
+      expect((await t.db.select().from(webhookEvents))[0]!.rawBody).toContain('FAKE_ANN');
+
+      reports = [];
+      await cleanUpOn(KEEP_MESSAGES_DAYS + 1);
+      expect(counts()).toEqual([['[error] Emptied messages that never got handled', { count: 1 }]]);
+      expect(await t.db.select().from(webhookEvents)).toMatchObject([{ payload: {}, rawBody: '', senderIds: [] }]);
+      expect(JSON.stringify(reports)).not.toMatch(/FAKE_ANN|FAKE caption/);
+
+      reports = [];
+      await cleanUpOn(KEEP_MESSAGES_DAYS + 2);
+      expect(reports).toEqual([]);
+    });
   });
 
   it('forgets who was deleted after two days, removes unsigned deliveries, and finishes a deletion that was cut short', async () => {

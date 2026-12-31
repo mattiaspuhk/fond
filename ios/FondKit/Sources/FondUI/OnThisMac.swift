@@ -65,7 +65,10 @@ struct OnThisMacSection: View {
 
     private func open(_ person: LocalServer.Person, in session: Binding<Session?>) async {
         guard person != current else { return }
-        problem = await problemOnThisMac { session.wrappedValue = try await LocalServer().open(person) }
+        problem = await problemOnThisMac {
+            try await session.wrappedValue?.finishSending() // before the token changes
+            session.wrappedValue = try await LocalServer().open(person)
+        }
     }
 }
 

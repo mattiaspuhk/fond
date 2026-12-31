@@ -226,6 +226,15 @@ describe('the saves', () => {
     expect(await paused(later, [{ data: { sources: {}, places: null, possible: [] } }])).toBeUndefined(); // someone else's money read it
   });
 
+  it('are being read, not unreadable, when an earlier try found nothing and the next one is paused', async () => {
+    const waitsUntil = new Date(Date.now() + 3_600_000);
+    for (const row of [{ status: 'failed', isCurrent: false }, { status: 'failed', data: null }, { data: null }] as const) {
+      await t.db.delete(extractions); await t.db.delete(saves);
+      await read(await savePost(me, {}, { waitsUntil }), row);
+      expect((await list()).saves[0]).toMatchObject({ state: 'reading', paused_until: waitsUntil.toISOString() });
+    }
+  });
+
   it('come with their recipe, whose every value is, and without the quotes', async () => {
     const given = { source: 'creator', from: 'caption' };
     const recipe = {
@@ -477,6 +486,47 @@ describe('changing a save', () => {
       expect((await shown())[0].places.map((p: any) => p.apple_place_id)).toEqual([undefined, 'IFAKE1', undefined, undefined]);
       await change({ place: { found_name: 'Lumo, Berlin' } });
       expect((await shown())[0].places).toEqual(before);
+    });
+
+    it('finds its place when the post is read again and has two of that name', async () => {
+      const [london, leeds] = ['London', 'Leeds'].map((city) => ({ name: 'Casa Lume', source: 'creator', city: stated(city) }));
+      await found(casa);
+      await change({ place: { ...right, city: 'Leeds' } });
+      const names = async () => (await shown())[0].places.map((p: any) => [p.name, p.city.value, p.found_name]);
+      await found(london!, leeds!);
+      expect(await names()).toEqual([['Casa Lume', 'London', 'Casa Lume, London'], ['Bao', 'Leeds', 'Casa Lume']]);
+      await change({ place: right }); // no longer in either city, so it's the first
+      expect(await names()).toEqual([['Bao', 'London', 'Casa Lume'], ['Casa Lume', 'Leeds', 'Casa Lume, Leeds']]);
+      await change({ place: { found_name: 'Casa Lume, Leeds', name: 'Buns', city: 'Leeds' } });
+      expect(await names()).toEqual([['Bao', 'London', 'Casa Lume'], ['Buns', 'Leeds', 'Casa Lume, Leeds']]);
+      for (const found_name of ['Casa Lume', 'Casa Lume, Leeds']) await change({ place: { found_name } });
+      expect(await names()).toEqual([['Casa Lume', 'London', 'Casa Lume, London'], ['Casa Lume', 'Leeds', 'Casa Lume, Leeds']]);
+    });
+
+    it('finds its place when only one of two of that name is left', async () => {
+      const [london, leeds] = ['London', 'Leeds'].map((city) => ({ name: 'Lumo', source: 'creator', city: stated(city) }));
+      await found(london!, leeds!);
+      await change({ place: { found_name: 'Lumo, Leeds', name: 'Bao', city: 'Leeds' } });
+      const names = async () => (await shown())[0].places.map((p: any) => p.name);
+      await found(leeds!, { name: 'Tasca', source: 'creator' });
+      expect(await names()).toEqual(['Bao', 'Tasca']);
+      await found(london!, { name: 'Tasca', source: 'creator' }); // not the one that was put right
+      expect(await names()).toEqual(['Lumo', 'Tasca', 'Bao']);
+    });
+
+    it('fixing only the city is not forgotten either', async () => {
+      await found(casa);
+      await change({ place: { found_name: 'Casa Lume', city: 'Lisbon' } });
+      await found({ ...casa, city: guessed('Porto') }, { ...casa, city: guessed('Lisbon') });
+      expect((await shown())[0].places.map((p: any) => p.city)).toEqual([guessed('Porto'), { value: 'Lisbon', source: 'user' }]);
+    });
+
+    it('"yes, it is" about a name counts for no place when there turn out to be two', async () => {
+      await found(casa);
+      await change({ confirmed_place: 'Casa Lume' });
+      expect((await place()).confirmed).toBe(true);
+      await found(casa, { ...casa, city: guessed('Lisbon') });
+      expect((await shown())[0].places.map((p: any) => p.confirmed)).toEqual([undefined, undefined]);
     });
 
     it('is only in their own save', async () => {

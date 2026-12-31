@@ -44,6 +44,13 @@ describe.skipIf(!server)('on a real Postgres', () => {
     await admin.end();
   });
 
+  /** Someone new saves it. */
+  const save = async (by: postgres.Sql | postgres.TransactionSql, postId: string) => {
+    const user = newId();
+    await by`insert into users (id, ig_sender_id) values (${user}, ${user})`;
+    await by`insert into saves (id, user_id, post_id, source, saved_at) values (${newId()}, ${user}, ${postId}, 'ig_dm', now())`;
+  };
+
   it('120 overlapping deliveries of 10 reels from 12 people make 10 posts and 120 saves', async () => {
     const ids = await Promise.all(Array.from({ length: 120 }, (_, i) => {
       const reel = Math.floor(i / 12), person = i % 12; // neighbours share a reel, so the same one is saved at the same moment
@@ -65,12 +72,16 @@ describe.skipIf(!server)('on a real Postgres', () => {
   it.each([['the first extraction', false], ['one with nothing left to do', true]])('a save that lands while %s is waiting is not missed', async (_name, extractedBefore) => {
     const id = newId();
     await sql`insert into posts (id, platform, media_url) values (${id}, 'instagram', 'https://example.com')`;
-    if (extractedBefore) await extractPost(db, id, placeholderExtractor, new AbortController().signal);
+    if (extractedBefore) {
+      await save(sql, id);
+      await extractPost(db, id, placeholderExtractor, new AbortController().signal);
+    }
     let job: Promise<unknown> | undefined;
     await sql.begin(async (tx) => {
       // What a save does: lock the post, add to it, and skip adding a job because one is waiting. That job starts now.
       await tx`select 1 from posts where id = ${id} for update`;
       await tx`update posts set caption = 'FAKE caption', content_version = 2 where id = ${id}`;
+      if (!extractedBefore) await save(tx, id); // nobody had it saved until now
       job = extractPost(db, id, placeholderExtractor, new AbortController().signal);
       await new Promise((r) => setTimeout(r, 200));
     });
@@ -134,6 +145,7 @@ describe.skipIf(!server)('on a real Postgres', () => {
     const run: Extractor['run'] = (post, job) => (post.id === ids[4] ? placeholderExtractor.run(post, job) : new Promise(() => {}));
     for (const id of ids) {
       await sql`insert into posts (id, platform) values (${id}, 'instagram')`;
+      await save(sql, id);
       await boss.send(EXTRACT_POST, { postId: id }, { singletonKey: id, retryLimit: 0, expireInSeconds: 1 });
     }
     await startWorkers(boss, db, { version: 'hangs', run });

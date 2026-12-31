@@ -1,4 +1,4 @@
-import { and, eq, isNull, lt } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt } from 'drizzle-orm';
 import { takeDelivery } from '../accounts/deletePerson.ts';
 import type { Db } from '../db/client.ts';
 import { recordShare, upsertUser } from '../db/saves.ts';
@@ -55,6 +55,10 @@ async function isNews(tx: Db, eventId: string, { mid, senderId, sentAt, kind }: 
   const added = await tx.insert(inboundMessages).values({ mid, eventId, userId, kind, sentAt, readAt: new Date() }).onConflictDoNothing().returning({ mid: inboundMessages.mid });
   if (!added.length) return false;
   if (kind === 'opt_out') {
+    // Handled late, for example a day after it failed. The "start" that came after it counts.
+    const [later] = await tx.select({ mid: inboundMessages.mid }).from(inboundMessages)
+      .where(and(eq(inboundMessages.userId, userId), eq(inboundMessages.kind, 'opt_in'), gt(inboundMessages.sentAt, sentAt))).limit(1);
+    if (later) return false;
     return (await tx.update(users).set({ dmOptedOutAt: sentAt }).where(and(eq(users.id, userId), isNull(users.dmOptedOutAt))).returning({ id: users.id })).length > 0;
   }
   // An old "start" that arrives late must not undo a newer "stop".
