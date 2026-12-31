@@ -183,6 +183,18 @@
               "$ref": "#/components/schemas/Place"
             }
           },
+          "line": {
+            "type": "string"
+          },
+          "about": {
+            "type": "string"
+          },
+          "tips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tip"
+            }
+          },
           "recipe": {
             "$ref": "#/components/schemas/Recipe"
           },
@@ -220,6 +232,7 @@
           "saved_at",
           "category",
           "places",
+          "tips",
           "state",
           "done"
         ]
@@ -299,6 +312,40 @@
         "required": [
           "name",
           "source"
+        ]
+      },
+      "Tip": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TipKind"
+          },
+          "text": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "place": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "source"
+        ]
+      },
+      "TipKind": {
+        "type": "string",
+        "enum": [
+          "why",
+          "get",
+          "price",
+          "when",
+          "booking",
+          "getting_there",
+          "good_to_know"
         ]
       },
       "Recipe": {

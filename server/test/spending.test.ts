@@ -65,6 +65,10 @@ describe('the limit for everyone together', () => {
 
     await nextDay();
     expect(claude.requests).toHaveLength(2); // only the places
+    expect((await shown())[0]).toMatchObject({ state: 'reading', pausedUntil: tomorrow() });
+
+    await nextDay();
+    expect([claude.requests.length, claude.details.requests.length]).toEqual([2, 1]); // only what's good to know
     expect(await current()).toMatchObject([{ status: 'done', category: 'food_place', data: { places: [{ name: 'Bao' }] } }]);
     expect((await shown())[0]).toMatchObject({ state: 'read', pausedUntil: undefined });
   });
@@ -76,7 +80,8 @@ describe('the limit for everyone together', () => {
     expect(claude.requests).toHaveLength(1);
     expect((await shown())[0]!.pausedUntil).toEqual(tomorrow());
     await nextDay();
-    expect(claude.requests).toHaveLength(2);
+    await nextDay();
+    expect([claude.requests.length, claude.details.requests.length]).toEqual([2, 1]);
     expect(await current()).toMatchObject([{ status: 'done', category: 'recipe', data: { recipe: { ingredients: [{ name: 'bao' }] } } }]);
   });
 
@@ -144,7 +149,8 @@ describe('the limit halfway through a web page', () => {
     expect(claude.requests).toHaveLength(1);
     expect(await shown()).toMatchObject([{ state: 'reading', pausedUntil: tomorrow(), website: { site: 'fakekitchen.com' } }]);
     await nextDay();
-    expect(claude.requests).toHaveLength(2);
+    await nextDay();
+    expect([claude.requests.length, claude.details.requests.length]).toEqual([2, 1]);
     expect((await shown())[0]).toMatchObject({ state: 'read', pausedUntil: undefined, ...found });
     expect((await current())[0]).toMatchObject({ status: 'done', summary: foodPlace.summary });
     expect(JSON.stringify(await current())).not.toContain('filed');
@@ -161,8 +167,7 @@ describe('the limit halfway through a web page', () => {
     await t.drain();
     expect(claude.requests).toHaveLength(1);
     Object.assign(web, { [link]: with_('Buy FAKE pills', `<link rel="canonical" href="${theirs}">`), [theirs]: with_('How to bake') });
-    await nextDay();
-    await nextDay();
+    for (let day = 0; day < 3; day++) await nextDay();
     expect((await current())[0]).toMatchObject({ summary: 'FAKE bread', tags: ['bread'] });
     expect(JSON.stringify(await current())).not.toMatch(/pills/i);
   });
@@ -215,7 +220,7 @@ describe('the limit for each person', () => {
     const { run } = t.extractor;
     // A video link that has expired: worth another look at the next save, and only then.
     t.setExtractor(async (...given) => ({ ...(await run(...given)), tryAgain: true }));
-    for (const who of ['FAKE_A', 'FAKE_B']) { await t.deliver(share(who)); await t.drain(); }
+    for (const who of ['FAKE_A', 'FAKE_B', 'FAKE_D']) { await t.deliver(share(who)); await t.drain(); }
     expect(claude.requests).toHaveLength(2);
     expect(await waiting()).toHaveLength(1);
     expect(await t.db.select().from(posts)).toMatchObject([{ waitsUntil: null }]);
@@ -228,7 +233,7 @@ describe('the limit for each person', () => {
   });
 
   it('stops one person and nobody else, and is not reported', async () => {
-    const claude = await server({ everyone: 1, person: 2 * CALL }, foodPlace, { places: [] }, foodPlace, { places: [] });
+    const claude = await server({ everyone: 1, person: 0.0006 }, foodPlace, { places: [] }, foodPlace, { places: [] });
     for (const reel of [1, 2]) { await t.deliver(share('FAKE_A', reel)); await t.drain(); }
     expect(claude.requests).toHaveLength(2);
     expect(await waiting()).toHaveLength(1);
@@ -237,7 +242,7 @@ describe('the limit for each person', () => {
     expect(claude.requests).toHaveLength(4);
     expect(errors).not.toHaveBeenCalled();
     const spent = await t.client.query(`select ig_sender_id who, sum(cost_usd)::float8 cost from usage_events join users on users.id = user_id group by 1 order by 1`);
-    expect(spent.rows).toEqual([{ who: 'FAKE_A', cost: 2 * CALL }, { who: 'FAKE_B', cost: 2 * CALL }]);
+    expect(spent.rows).toEqual([{ who: 'FAKE_A', cost: 0.0006 }, { who: 'FAKE_B', cost: 0.0006 }]);
   });
 
   it('a waiting post is read today when someone with money left saves it too', async () => {
@@ -245,12 +250,11 @@ describe('the limit for each person', () => {
     await t.deliver(share('FAKE_A'));
     await t.drain();
     expect(claude.requests).toHaveLength(1);
-    await t.deliver(share('FAKE_B'));
-    await t.drain();
-    expect(claude.requests).toHaveLength(2);
+    for (const who of ['FAKE_B', 'FAKE_D']) { await t.deliver(share(who)); await t.drain(); }
+    expect([claude.requests.length, claude.details.requests.length]).toEqual([2, 1]);
     expect(await current()).toMatchObject([{ status: 'done' }]);
     await nextDay();
-    expect(claude.requests).toHaveLength(2); // nothing left to do for the one that waited
+    expect([claude.requests.length, claude.details.requests.length]).toEqual([2, 1]); // nothing left to do for the one that waited
   });
 });
 

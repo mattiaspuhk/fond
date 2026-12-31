@@ -1,12 +1,13 @@
 /**
- * Reads a post, from its caption, its video or both: its category, and then the places or the recipe in it. Runs
- * inside the extract-post job.
+ * Reads a post, from its caption, its video or both: its category, then the places or the recipe in it, and then what
+ * else is worth knowing. Runs inside the extract-post job.
  */
 import type { ExtractionJob, ExtractionResult, Extractor, VideoStatus } from '../jobs/extractPost.ts';
 import type { Category } from '../lib/categories.ts';
 import { NoVideo, type Footage, type ReadVideo } from '../video/readVideo.ts';
 import { categorise, type Categorisation } from './categorise.ts';
 import { NoUsableAnswer, type AskClaude } from './claude.ts';
+import { extractDetails, fullerDetails, hasWords, type Details } from './details.ts';
 import { names, normalise, type Source } from './evidence.ts';
 import { extractPlaces, type FoundPlace } from './places.ts';
 import { MEDIA, type Material } from './post.ts';
@@ -30,6 +31,8 @@ export interface PostData {
   possible: FoundPlace[];
   /** Left out when this post wasn't searched for a recipe, or the search failed. Its ingredients are [] when there is none. */
   recipe?: Recipe;
+  /** What it's about and what's good to know. Null while that is all that's left to ask. Left out when the post has no words, or the step failed. */
+  details?: Details | null;
   /** Only while the creator's page is still being looked for. */
   looked?: Looked;
   /** Only while a web page is still being read: how it was filed, so that isn't paid for twice. `about` says which words, at which address. */
@@ -60,7 +63,7 @@ export interface ExtractorOptions {
 
 export function postExtractor({ ask, askAboutVideo, pages, readVideo, videoSenders = [] }: ExtractorOptions): Extractor {
   return {
-    version: 'post-5',
+    version: 'post-6',
     videoSenders: readVideo ? videoSenders : [],
     async run(post, job) {
       if (post.platform === 'web' && post.url && pages) return readWebPage(post.url, job, ask, pages.fetchPage);
@@ -87,54 +90,66 @@ export function postExtractor({ ask, askAboutVideo, pages, readVideo, videoSende
       const speech = (footage?.speech ?? []).flatMap((s) => s.split(SENTENCE_END)).join('\n');
       const material: Material = { platform: post.platform, authorHandle: post.authorHandle, words: { caption, screen, speech }, stills: footage?.stills ?? [] };
 
-      let result = job.earlier;
-      if (!result) {
-        const filed = await attempt(categorise(ask, material, job));
-        if (!filed) return done(NOTHING_TO_READ);
-        const { category, sure, ...found } = filed;
-        const title = found.title && MEDIA.some((m) => names(material.words[m], found.title!)) ? 'creator' : 'estimated';
-        result = {
-          ...found, category: sure ? category : 'other',
-          data: { sources: { category: 'estimated', title, summary: 'estimated', tags: 'estimated' }, maybe: sure ? null : category, places: null, possible: [] } satisfies PostData,
-        };
-        await job.keep({ ...result, video });
-      }
-      const data = result.data as PostData;
-      const category = data.maybe ?? result.category;
-      const downgrade = (fields: string[]) => { if (fields.length) console.warn('[evidence_downgrade]', { postId: post.id, fields: fields.join(',') }); };
-
-      if (category === 'recipe') {
-        const read = async (from: Material): Promise<Recipe | undefined> => {
-          const found = await attempt(extractRecipe(footage ? askAboutVideo : ask, from, job));
-          downgrade(found?.downgraded ?? []);
-          return found?.recipe;
-        };
-        let recipe = data.recipe ?? (await read(material));
-        if (!recipe) return done(result);
-        // "Dinner ideas" and a list leaves the category open until the creator names what goes in.
-        if (data.maybe && recipe.ingredients.filter((i) => i.source === 'creator').length < 2) return done(result);
-        const { looked = {}, ...before } = data;
-        const withRecipe = (found: Recipe): ExtractionResult => ({ ...result, category, data: { ...before, maybe: null, recipe: found } satisfies PostData });
-        if (pages && lacksAmounts(recipe)) {
-          const { data: soFar, ...first } = withRecipe(recipe);
-          const keep = () => job.keep({ ...first, data: { ...soFar, looked }, video });
-          await keep();
-          const page = await attempt(findRecipePage(pages, ask, material, result.title, job, looked, keep));
-          const withPage = page && (await read({ ...material, page: page.text }));
-          if (withPage) recipe = fuller({ ...withPage, website_url: usesPage(withPage) ? page.url : null }, recipe)!;
+      /** Everything but the last step. */
+      const find = async (): Promise<ExtractionResult> => {
+        let result = job.earlier;
+        if (!result) {
+          const filed = await attempt(categorise(ask, material, job));
+          if (!filed) return NOTHING_TO_READ;
+          const { category, sure, ...found } = filed;
+          const title = found.title && MEDIA.some((m) => names(material.words[m], found.title!)) ? 'creator' : 'estimated';
+          result = {
+            ...found, category: sure ? category : 'other',
+            data: { sources: { category: 'estimated', title, summary: 'estimated', tags: 'estimated' }, maybe: sure ? null : category, places: null, possible: [] } satisfies PostData,
+          };
+          await job.keep({ ...result, video });
         }
-        return done(withRecipe(recipe));
-      }
-      if (!HAS_PLACES.includes(category)) return done(result);
+        const data = result.data as PostData;
+        const category = data.maybe ?? result.category;
+        const downgrade = (fields: string[]) => { if (fields.length) console.warn('[evidence_downgrade]', { postId: post.id, fields: fields.join(',') }); };
 
-      const found = await attempt(extractPlaces(footage ? askAboutVideo : ask, material, job));
-      if (!found) return done(result);
-      downgrade(found.downgraded);
-      // A caption like "date night ideas" and a list of names leaves the category open until a place turns up in it.
-      // A guess from a caption settles nothing. A place that was clearly recognised in the video does.
-      const settled = found.places.some((p) => p.source === 'creator' || footage);
-      if (data.maybe && !settled) return done({ ...result, data: { ...data, possible: found.possible } satisfies PostData });
-      return done({ ...result, category, data: { ...data, maybe: null, places: found.places, possible: found.possible } satisfies PostData });
+        if (category === 'recipe') {
+          const read = async (from: Material): Promise<Recipe | undefined> => {
+            const found = await attempt(extractRecipe(footage ? askAboutVideo : ask, from, job));
+            downgrade(found?.downgraded ?? []);
+            return found?.recipe;
+          };
+          let recipe = data.recipe ?? (await read(material));
+          if (!recipe) return result;
+          // "Dinner ideas" and a list leaves the category open until the creator names what goes in.
+          if (data.maybe && recipe.ingredients.filter((i) => i.source === 'creator').length < 2) return result;
+          const { looked = {}, ...before } = data;
+          const withRecipe = (found: Recipe): ExtractionResult => ({ ...result, category, data: { ...before, maybe: null, recipe: found } satisfies PostData });
+          if (pages && lacksAmounts(recipe)) {
+            const { data: soFar, ...first } = withRecipe(recipe);
+            const keep = () => job.keep({ ...first, data: { ...soFar, looked }, video });
+            await keep();
+            const page = await attempt(findRecipePage(pages, ask, material, result.title, job, looked, keep));
+            const withPage = page && (await read({ ...material, page: page.text }));
+            if (withPage) recipe = fuller({ ...withPage, website_url: usesPage(withPage) ? page.url : null }, recipe)!;
+          }
+          return withRecipe(recipe);
+        }
+        if (!HAS_PLACES.includes(category)) return result;
+
+        const found = await attempt(extractPlaces(footage ? askAboutVideo : ask, material, job));
+        if (!found) return result;
+        downgrade(found.downgraded);
+        // A caption like "date night ideas" and a list of names leaves the category open until a place turns up in it.
+        // A guess from a caption settles nothing. A place that was clearly recognised in the video does.
+        const settled = found.places.some((p) => p.source === 'creator' || footage);
+        if (data.maybe && !settled) return { ...result, data: { ...data, possible: found.possible } satisfies PostData };
+        return { ...result, category, data: { ...data, maybe: null, places: found.places, possible: found.possible } satisfies PostData };
+      };
+
+      const isAlmostDone = (job.earlier?.data as PostData | null | undefined)?.details === null;
+      const found = isAlmostDone ? job.earlier! : await find();
+      const { details: _, ...data } = (found.data ?? {}) as PostData;
+      if (!found.data || !hasWords(material.words)) return done(found);
+      // What the steps before found is paid for. When one of them failed, a next try should ask it again.
+      if (!isAlmostDone) await job.keep({ ...found, data: problems.length ? data : { ...data, details: null }, video });
+      const details = await attempt(extractDetails(ask, material, found.category, data, job));
+      return done({ ...found, data: { ...data, ...(details && { details }) } satisfies PostData });
     },
   };
 }
@@ -176,7 +191,8 @@ function withEarlier(now: ExtractionResult, earlier: ExtractionResult): Extracti
   const places = data.places || before.places ? [...found, ...seen] : null;
   // What was only possible then may be named now.
   const possible = before.possible.filter((p) => !places?.some((known) => normalise(known.name) === normalise(p.name)));
-  return { ...base, data: { ...(base.data as PostData), places, possible, ...(recipe && { recipe }) } satisfies PostData };
+  const details = fullerDetails(data.details, before.details);
+  return { ...base, data: { ...(base.data as PostData), places, possible, ...(recipe && { recipe }), ...(details && { details }) } satisfies PostData };
 }
 
 /** Of two readings of one recipe, the one that has more amounts somebody gave. Not joined, because amounts from two readings may not fit together. */

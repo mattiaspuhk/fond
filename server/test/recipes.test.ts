@@ -197,7 +197,7 @@ describe('a post filed as a recipe', () => {
     const { result, data, usage } = await extract(CAPTION, claude);
     expect(result).toMatchObject({ category: 'recipe', title: 'Lemon orzo' });
     expect(data).toMatchObject({ places: null, recipe: { servings: { value: 2 }, ingredients: [{ name: 'orzo' }, { name: 'feta', amount: null }] } });
-    expect(usage.map((u) => u.step)).toEqual(['categorise', 'recipe']);
+    expect(usage.map((u) => u.step)).toEqual(['categorise', 'recipe', 'details']);
   });
 
   it('is read from the video, and no transcript or screen text is kept', async () => {
@@ -340,7 +340,7 @@ describe("the creator's own page", () => {
       ({ data } = today);
       earlier = today.kept.at(-1) ?? earlier;
     }
-    expect([days, prices, searched.length]).toEqual([5, ['categorise', 'recipe', 'search', 'same_dish', 'recipe'], 1]);
+    expect([days, prices, searched.length]).toEqual([6, ['categorise', 'recipe', 'search', 'same_dish', 'recipe', 'details'], 1]);
     expect(data.recipe!.website_url).toBe(url);
     expect(data).not.toHaveProperty('looked');
   });

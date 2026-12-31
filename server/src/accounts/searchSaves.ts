@@ -110,7 +110,7 @@ const isThere = (row: SaveRow, save: ListedSave): boolean => !row.save.deletedAt
 /** Never data.possible: those places aren't sure enough to show, so finding a save by one would make no sense. */
 const otherWords = (row: SaveRow, save: ListedSave): string[] => wordsIn([
   isLooseLink(save) ? undefined : CATEGORY_LABELS[save.category].name, save.author, save.website?.site, ...save.places.flatMap((p) => [p.address?.value, p.area?.value, p.city?.value, ...cityNames(p), p.country?.value]),
-  ...(save.recipe?.ingredients.map((i) => i.name) ?? []), save.note, row.found?.summary, ...(row.found?.tags ?? []),
+  ...(save.recipe?.ingredients.map((i) => i.name) ?? []), save.note, save.line, save.about, ...save.tips.map((t) => t.text), row.found?.summary, ...(row.found?.tags ?? []),
 ].join(' '));
 
 /** Whether an old save's author or note can hold these words. A note in other letters than plain ones is always compared here. */

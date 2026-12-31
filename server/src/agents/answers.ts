@@ -2,13 +2,14 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { mapsAppOf } from '../accounts/accounts.ts';
-import { countLinks, listed, nextAfter, saveRows, type Detail, type ListedPlace } from '../accounts/savesList.ts';
+import { countLinks, listed, nextAfter, saveRows, type Detail, type ListedPlace, type ListedSave } from '../accounts/savesList.ts';
 import { findSaves, type FoundSave, type Search } from '../accounts/searchSaves.ts';
 import type { Db } from '../db/client.ts';
 import { posts, saves } from '../db/schema.ts';
 import { CATEGORIES } from '../lib/categories.ts';
 import { isInCity, usualCity } from '../lib/cities.ts';
 import { mapsLink, type MapsApp } from '../lib/mapsLink.ts';
+import { TIP_KINDS } from '../pipeline/details.ts';
 import { normalise, SOURCES } from '../pipeline/evidence.ts';
 import type { PostData } from '../pipeline/postExtractor.ts';
 import { forAgents } from '../pipeline/recipes.ts';
@@ -87,6 +88,11 @@ export const SavesFound = z.object({
 });
 
 export const OneSave = Save.extend({
+  about: z.string().nullable().describe("What it is, in Fond's words. Null when the post says too little."),
+  good_to_know: z.array(z.object({
+    kind: z.enum(TIP_KINDS).describe('why: what a place is worth going for. get: what to order, see, do, buy or wear.'), text: z.string(), source: Source,
+    place: z.string().nullable().describe('Which of its places it is about. Null when it is about all of it, or when there is only one.'),
+  })).describe("What the post says about ordering, prices, times, booking and getting there, in Fond's words. It was true for whoever posted it, so prices and times can have changed."),
   recipe: Recipe.nullable().describe('Null when Fond has not looked for a recipe in it.'),
   source_url: z.string().nullable().describe('The original post, or the web page. Null when Instagram did not say.'),
   note: z.string().nullable().describe("The user's own note."),
@@ -116,10 +122,14 @@ export async function saveFor(db: Db, userId: string, id: string): Promise<z.inf
   const [post] = await db.select({ caption: posts.caption }).from(posts).where(eq(posts.id, row.save.postId));
   const save = listed(row);
   return {
-    ...saveOf({ row, save }, await mapsAppOf(db, userId)), recipe: recipeOf(row), source_url: save.url ?? null, note: save.note ?? null,
+    ...saveOf({ row, save }, await mapsAppOf(db, userId)), about: save.about ?? null, good_to_know: save.tips.map(({ kind, text, source, place }) => ({ kind, text, source, place: nameNow(save, place) })), recipe: recipeOf(row), source_url: save.url ?? null, note: save.note ?? null,
     untrusted_caption: post?.caption ? [...post.caption].slice(0, MAX_CAPTION).join('') : null,
   };
 }
+
+/** A tip goes by the name the place was found by, and the user may have put that right. */
+const nameNow = ({ places }: ListedSave, foundAs: string | undefined): string | null =>
+  (foundAs && places.find((p) => (p.found_name ?? p.name) === foundAs)?.name) ?? foundAs ?? null;
 
 export interface PlaceSearch { city?: string | undefined; category?: 'food_place' | 'travel_spot' | undefined; done?: boolean | undefined; limit: number; offset: number }
 
