@@ -63,7 +63,8 @@ extension Save {
         switch state {
         case .linkOnly: "Fond has the link to this post and nothing else, because it doesn't open links to Instagram. To have it read, open it and save it again, to the collection you share with Fond."
         case .unreadable where website != nil: "The site didn't let Fond read this page, or the page isn't there. The link is still yours. Add it again to have Fond try once more."
-        case .reading, .read, .unreadable: nil
+        case .unreadable: "Fond couldn't make out what this one is about. To have it tried again, save it once more to the collection you share with Fond."
+        case .reading, .read: nil
         }
     }
 
@@ -209,6 +210,9 @@ extension FondError {
         case .refused(.tooManyOldSaves): "You've already brought in 100,000 old saves, and Fond can't take more than that."
         case .refused(.stillImporting): "Fond is still adding the posts from your last file. Try again when those are in."
         case .refused(.badRequest), .broken: "Something went wrong at Fond. Try again in a bit."
+        #if DEBUG
+        case .notRunning: "Fond isn't running on this Mac. Start it with “pnpm prototype” in the server folder."
+        #endif
         }
     }
 }

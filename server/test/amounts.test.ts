@@ -21,6 +21,9 @@ describe('an amount the creator gave', () => {
     ['a dozen', 'a dozen eggs', amount('12', 12), 'eggs'],
     ['one of something', 'a pinch of salt', amount('1 pinch', 1, 'pinch'), 'salt'],
     ['no number at all', 'a splash of vinegar', amount('a splash', null), 'vinegar'],
+    ['a unit after the name', '2 garlic cloves, grated', amount('2 cloves', 2, 'cloves'), 'garlic'],
+    ['a unit after the name, with the name in the amount', '2 garlic cloves, grated', amount('2 garlic cloves', 2, 'cloves'), 'garlic'],
+    ['a size, and a unit after the name', '3 large celery stalks', amount('3 large stalks', 3, 'stalks'), 'celery'],
     ['a range', '2-3 cloves garlic', amount('2-3 cloves', 2, 'cloves', 3), 'garlic'],
     ['a spoken range', 'two to three cloves of garlic', amount('2-3 cloves', 2, 'cloves', 3), 'garlic'],
     ['a range with both units', '200g-250g pasta', amount('200-250 g', 200, 'g', 250), 'pasta'],
@@ -127,6 +130,7 @@ describe('an amount the creator gave', () => {
 
     it('cloves of garlic are not the spice', () => {
       expect(backs('2 cloves garlic, cloves', '2 cloves garlic', 'cloves', 'garlic')).toBe(false);
+      expect(backs('2 garlic cloves, cloves', '2 garlic cloves', 'cloves', 'garlic')).toBe(false);
       expect(backs('garlic, 2 cloves', '2 cloves', 'cloves', 'garlic')).toBe(true);
     });
   });

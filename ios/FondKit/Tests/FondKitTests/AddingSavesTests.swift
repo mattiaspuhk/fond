@@ -44,6 +44,32 @@ import Testing
         #expect(list.saves.map(\.id) == ["a"])
     }
 
+    @Test func newSavesShowUpByThemselves() async throws {
+        let read = save("new", #""title":{"value":"Orzo","source":"creator"},"places":[],"state":"read""#, category: "recipe")
+        let server = FakeServer(page([save("a")]), page([reading("new"), save("a")]), .fails(URLError(.timedOut)), page([read, save("a")]))
+        let list = SavesList(session: server.session().0)
+        try await list.refresh()
+        let watching = Task { await list.keepUp(soon: .milliseconds(1), later: .seconds(60)) }
+        defer { watching.cancel() }
+        while list.latest("new")?.state != .read { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(list.saves.map(\.id) == ["new", "a"] && list.saves[0].headline == "Orzo")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(server.seen.count == 4) // nothing is being read any more, so the next time is much later
+    }
+
+    @Test func catchingUpKeepsThePagesThatWereLoaded() async throws {
+        let server = FakeServer(page([save("d"), save("c")], next: "c"), page([save("b"), save("a")], next: "a"), page([save("e"), save("c")], next: "c"), page([save("g"), save("f")], next: "f"), page([save("e")]))
+        let list = SavesList(session: server.session().0)
+        try await list.refresh()
+        try await list.loadMore(at: list.saves[1])
+        try await list.catchUp() // e is new, and d was deleted elsewhere
+        #expect(list.saves.map(\.id) == ["e", "c", "b", "a"])
+        try await list.catchUp() // more is new than fits a page
+        #expect(list.saves.map(\.id) == ["g", "f"])
+        try await list.loadMore(at: list.saves[1])
+        #expect(list.saves.map(\.id) == ["g", "f", "e"] && server.seen.last?.path.contains("after=f") == true)
+    }
+
     @Test(arguments: [("from_instagram", "collection"), ("from_tiktok", "TikTok"), ("not_a_link", "isn't a link")])
     func aLinkThatIsNotForHereSaysWhereItBelongs(why: String, words: String) async throws {
         let list = SavesList(session: FakeServer(.refused(422, why)).session().0)
@@ -177,7 +203,8 @@ import Testing
         let page = try decoded(save("a", #""places":[],"state":"unreadable",\#(site)"#, category: "other"))
         #expect(page.headline == "example.com" && page.detail == "Couldn't read this page" && page.whatIsMissing != nil)
         #expect(page.link?.absoluteString == "https://example.com/orzo" && page.origin().hasSuffix("from example.com."))
-        #expect(try decoded(save("a", #""places":[],"state":"unreadable""#)).headline == "Couldn't read this post")
+        let post = try decoded(save("a", #""places":[],"state":"unreadable""#))
+        #expect(post.headline == "Couldn't read this post" && post.whatIsMissing?.contains("save it once more") == true)
     }
 
     @Test func onlySafeAddressesAreOpenedOrLoaded() throws {

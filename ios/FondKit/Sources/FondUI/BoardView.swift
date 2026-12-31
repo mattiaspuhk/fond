@@ -64,6 +64,7 @@ struct BoardView: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Shows all of them")
+            .accessibilityAddTraits(.isHeader)
             // Room to tap, without moving anything.
             .padding(.vertical, -10)
             CardGrid(saves: saves, width: width, cards: cards, last: list.saves.last?.id) { save in

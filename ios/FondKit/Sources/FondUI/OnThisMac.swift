@@ -10,11 +10,10 @@ struct WithoutApple: View {
     @State private var problem: String?
 
     var body: some View {
-        VStack(spacing: 16) {
-            Button("Use Fond on this Mac") { Task { await open() } }.disabled(isOpening)
-            Button("Try with sample data", action: useSample)
+        VStack(spacing: 12) {
+            Button { Task { await open() } } label: { Text("Use Fond on this Mac").frame(maxWidth: .infinity) }.mainButton().disabled(isOpening)
+            Button(action: useSample) { Text("Try with sample data").frame(maxWidth: .infinity) }.secondButton()
         }
-        .padding(.bottom)
         .alert(for: $problem)
     }
 
@@ -57,7 +56,7 @@ struct OnThisMacSection: View {
             } header: {
                 Text("Fond on this Mac")
             } footer: {
-                if !people.isEmpty, !people.contains(where: { $0.who == .yours }) { Text(verbatim: "To see your own saves here, run “pnpm prototype:pull” on this Mac.") }
+                if !people.isEmpty, !people.contains(where: { $0.who == .yours }) { Text(verbatim: "To see your own saves here, run “pnpm prototype:pull --watch” in the server folder on this Mac.") }
             }
             .task { problem = await problemOnThisMac { people = try await LocalServer().people() } }
         }
@@ -77,10 +76,8 @@ struct OnThisMacSection: View {
     do {
         try await work()
         return nil
-    } catch FondError.notReached {
-        return "Fond isn't running on this Mac. Start it with “pnpm prototype” in the server folder."
     } catch FondError.refused(.notFound) {
-        return "Those saves aren't here. To add the demo ones, stop “pnpm prototype” and start it again. To add yours, run “pnpm prototype:pull”."
+        return "Those saves aren't here. To add the demo ones, stop “pnpm prototype” and start it again. To add yours, run “pnpm prototype:pull --watch”."
     } catch {
         return await problemWith { throw error }
     }

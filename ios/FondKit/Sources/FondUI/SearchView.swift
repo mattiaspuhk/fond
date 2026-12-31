@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Finding a save again. Before anything is typed: every category and city there is.
 struct SearchView: View {
-    let typed: String
+    @Binding var typed: String
     let list: SavesList
     @Binding var problem: String?
     @State private var overview: Overview?
@@ -20,6 +20,8 @@ struct SearchView: View {
             .bigTitle("Search")
             .opensSaves(of: list, growingIn: cards, problem: $problem)
         }
+        // Here and not on the tabs: there, tapping the clock on the board leaves it stuck just below the top, and deaf to every tap.
+        .searchable(text: $typed, prompt: "Name, city or category")
         // Again after every change, because moving or deleting changes the counts.
         .task(id: list.accepted) { await count() }
     }

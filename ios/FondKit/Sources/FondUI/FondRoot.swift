@@ -11,6 +11,8 @@ public struct FondRoot: View {
     @State private var linkCode: LinkCode?
     @State private var problem: String?
     @State private var isInSettings = false
+    /// That their account is deleted, for the Welcome screen. An alert would get lost while Settings closes.
+    @State private var goodbye: String?
     /// They want to look around before connecting Instagram.
     @State private var isConnectingLater = false
     private let instagram: URL?
@@ -33,14 +35,15 @@ public struct FondRoot: View {
     public var body: some View {
         Group {
             if !session.isSignedIn {
-                WelcomeView(isLinking: linkCode != nil)
-                #if DEBUG
-                    .safeAreaInset(edge: .bottom) { WithoutApple(useLocal: { local = $0 }, useSample: { sample = .sample() }) }
-                #endif
+                WelcomeView(message: goodbye ?? (linkCode == nil ? nil : "Sign in to connect your Instagram.")) {
+                    #if DEBUG
+                    WithoutApple(useLocal: { local = $0 }, useSample: { sample = .sample() })
+                    #endif
+                }
             } else if let me = session.me {
                 if me.instagram == nil, me.saveCount == 0, !isConnectingLater { ConnectView(instagram: instagramLink) { isConnectingLater = true } } else { HomeView(session: session).id(ObjectIdentifier(session)) }
             } else if let problem {
-                ContentUnavailableView { Label("Fond isn't answering", systemImage: "wifi.slash") } description: { Text(problem) } actions: { Button("Try again") { Task { await load() } } }
+                ContentUnavailableView { Label("Fond isn't answering", systemImage: "wifi.slash") } description: { Text(problem) } actions: { Button("Try again") { Task { await load() } }.secondButton() }
             } else {
                 ProgressView()
             }
@@ -49,6 +52,7 @@ public struct FondRoot: View {
         // Here and not on the button, because bringing in the first saves changes the screen below it.
         .sheet(isPresented: Binding { isInSettings && session.isSignedIn } set: { isInSettings = $0 }) { SettingsView(instagram: instagramLink) }
         .environment(session)
+        .environment(\.goodbye, $goodbye) // after the sheet, or Settings doesn't get it
         .task(id: session.isSignedIn ? ObjectIdentifier(session) : nil) { await load() }
         .onOpenURL { if let code = LinkCode($0) { ask(about: code) } }
         #if DEBUG
@@ -76,7 +80,7 @@ public struct FondRoot: View {
 
     private func load() async {
         guard session.isSignedIn else { return (isInSettings, isConnectingLater) = (false, false) }
-        problem = nil
+        (problem, goodbye) = (nil, nil)
         problem = await problemWith { try await session.refresh() }
     }
 }
@@ -84,6 +88,7 @@ public struct FondRoot: View {
 extension EnvironmentValues {
     /// Whether Settings is open, from any screen.
     @Entry var isInSettings: Binding<Bool> = .constant(false)
+    @Entry var goodbye: Binding<String?> = .constant(nil)
 }
 
 /// Runs something and gives back what to tell the person, or nil when there's nothing to say.

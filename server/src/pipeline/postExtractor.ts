@@ -60,7 +60,7 @@ export interface ExtractorOptions {
 
 export function postExtractor({ ask, askAboutVideo, pages, readVideo, videoSenders = [] }: ExtractorOptions): Extractor {
   return {
-    version: 'post-4',
+    version: 'post-5',
     videoSenders: readVideo ? videoSenders : [],
     async run(post, job) {
       if (post.platform === 'web' && post.url && pages) return readWebPage(post.url, job, ask, pages.fetchPage);

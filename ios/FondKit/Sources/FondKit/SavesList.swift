@@ -66,6 +66,32 @@ public final class SavesList {
         next = page.next
     }
 
+    /// Asks again and again until it's cancelled, so that new saves show up by themselves: often while Fond is reading one.
+    public func keepUp(soon: Duration = .seconds(3), later: Duration = .seconds(20)) async {
+        var waitingFor: [Save.ID] = [], times = 0
+        while !Task.isCancelled {
+            if hasLoaded { try? await catchUp() } // no news isn't worth a message, and the next time may work
+            let now = reading.filter { !$0.isPaused() }.map(\.id)
+            (waitingFor, times) = (now, now == waitingFor ? times + 1 : 0)
+            // After five minutes of nothing, those aren't going to be read any second now.
+            let isSoon = !hasLoaded || (!now.isEmpty && times < 100)
+            guard (try? await Task.sleep(for: isSoon ? soon : later)) != nil else { return }
+        }
+    }
+
+    /// Like `refresh`, but the pages that were loaded after the first one stay, so nobody loses their place.
+    func catchUp() async throws {
+        let page = try await load { try await $0.saves() }
+        let ids = page.saves.map(\.id)
+        if let last = ids.last, page.next != nil, let place = board.firstIndex(of: last) {
+            let first = Set(ids)
+            board = ids + board[(place + 1)...].filter { !first.contains($0) }
+        } else {
+            (board, next) = (ids, page.next)
+        }
+        linkCount = page.linkCount ?? 0
+    }
+
     /// Asks for a page of saves and remembers them. Asks again when a change was accepted meanwhile, because an answer
     /// from before it would undo it on screen.
     func load(_ page: (Session) async throws -> SavesPage) async throws -> SavesPage {
@@ -73,7 +99,7 @@ public final class SavesList {
             let before = accepted
             let page = try await page(session)
             guard before == accepted else { continue }
-            for save in page.saves { known[save.id] = save }
+            for save in page.saves where known[save.id] != save { known[save.id] = save } // the screen is only drawn again for news
             return page
         }
     }

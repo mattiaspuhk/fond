@@ -23,11 +23,9 @@ import Testing
         #expect(!session.isSignedIn && tokens.read() == nil)
     }
 
-    @Test func whenAppleStillHasFondTheyAreToldBeforeTheyLeave() async throws {
-        let (session, tokens) = FakeServer(.ok(#"{"left_at_apple":true}"#), .refused(401, "signed_out")).session()
+    @Test func deletingSaysWhenAppleStillHasFond() async throws {
+        let (session, tokens) = FakeServer(.ok(#"{"left_at_apple":true}"#)).session()
         #expect(try await session.deleteAccount())
-        #expect(session.isSignedIn)
-        await session.signOut()
         #expect(!session.isSignedIn && tokens.read() == nil)
     }
 
