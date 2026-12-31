@@ -77,7 +77,7 @@ describe('signing in', () => {
 });
 
 describe('without a session', () => {
-  it.each([['GET', '/v1/me'], ['GET', '/v1/saves'], ['DELETE', '/v1/session'], ['POST', '/v1/link/preview'], ['POST', '/v1/link/claim'], ['GET', '/v1/anything']])('%s %s is refused', async (method, path) => {
+  it.each([['GET', '/v1/me'], ['GET', '/v1/saves'], ['DELETE', '/v1/session'], ['POST', '/v1/search'], ['GET', '/v1/overview'], ['PATCH', '/v1/saves/x'], ['DELETE', '/v1/saves/x'], ['POST', '/v1/link/preview'], ['POST', '/v1/link/claim'], ['GET', '/v1/anything']])('%s %s is refused', async (method, path) => {
     for (const token of [undefined, 'FAKE_WRONG']) expect(await call(method, path, { token, ...(method === 'POST' && { body: { code: 'x' } }) })).toMatchObject({ status: 401, body: { error: 'signed_out' } });
   });
 
@@ -170,7 +170,7 @@ describe('the saves', () => {
     const bao = { name: 'Bao', source: 'creator', evidence: 'FAKE words', ...from, city: { value: 'London', source: 'estimated', from: null }, country: null, area_hint: { value: 'Soho', source: 'creator', ...from } };
     await read(postId, { category: 'food_place', title: 'Bao', data: { sources: { category: 'estimated', title: 'creator', summary: 'estimated', tags: 'estimated' }, maybe: null, places: [bao], possible: [{ ...bao, name: 'FAKE maybe' }] } });
     expect(await list()).toEqual({ saves: [{
-      id: expect.any(String), saved_at: '2026-12-17T12:00:00.000Z', category: 'food_place', state: 'read', url: 'https://www.instagram.com/reel/FAKE/', title: { value: 'Bao', source: 'creator' },
+      id: expect.any(String), saved_at: '2026-12-17T12:00:00.000Z', category: 'food_place', state: 'read', done: false, url: 'https://www.instagram.com/reel/FAKE/', title: { value: 'Bao', source: 'creator' },
       places: [{ name: 'Bao', source: 'creator', area: { value: 'Soho', source: 'creator' }, city: { value: 'London', source: 'estimated' } }],
     }] });
   });
@@ -221,6 +221,214 @@ describe('the saves', () => {
     const [theirs] = (await t.db.select().from(saves)).filter((s) => s.userId !== me);
     expect(await list(theirs!.id)).toEqual({ saves: [] });
     expect((await call('GET', '/v1/saves?after=nonsense', { token })).status).toBe(400);
+  });
+});
+
+describe('finding saves again', () => {
+  let token: string, me: string, minutes: number;
+  beforeEach(async () => {
+    token = await signIn('FAKE_ANN');
+    me = (await t.db.select().from(users))[0]!.id;
+    minutes = 0;
+  });
+  const place = (name: string, city?: string, more: object = {}) => ({ name, source: 'creator', area_hint: null, country: null, city: city ? { value: city, source: 'creator' } : null, ...more });
+  /** Each one is older than the one before. */
+  const add = async (title: string | null, { places = [], save = {}, ...found }: { places?: object[]; save?: Partial<typeof saves.$inferInsert> } & Partial<typeof extractions.$inferInsert> = {}, user = me) => {
+    const postId = await savePost(user, { savedAt: new Date(Date.UTC(2026, 11, 17) - ++minutes * 60_000), ...save });
+    await read(postId, { title, category: 'food_place', data: { sources: {}, places, possible: [place('FAKE maybe', 'Oslo')] }, ...found });
+  };
+  const search = async (body: object) => (await call('POST', '/v1/search', { token, body })).body as { saves: any[]; next?: string };
+  const found = async (body: object) => (await search(body)).saves.map((s) => s.title?.value);
+
+  it('looks in everything the save says, at the start of words, whatever the accents', async () => {
+    await add('Noodles', { places: [place('Café Ñandú', 'Málaga', { country: { value: 'Spain', source: 'estimated' }, area_hint: { value: 'Soho', source: 'creator' } })], summary: 'Worth the queue', tags: ['late night'], save: { note: "Anna's birthday" } });
+    await add('Something else', { category: 'recipe' });
+    for (const words of ['nood', 'cafe nandu', 'MALAGA', 'spain noodles', 'soho', 'queue', 'late', 'annas', "anna's", 'food', '  Noodle, café! ']) expect([words, await found({ words })]).toEqual([words, ['Noodles']]);
+    for (const words of ['oodles', 'noodles paris', 'maybe', 'oslo', '🍜']) expect([words, await found({ words })]).toEqual([words, []]);
+    expect(await found({ words: 'recipes' })).toEqual(['Something else']);
+  });
+
+  it('finds one more, and words inside languages without spaces', async () => {
+    await add('A viewpoint', { places: [place('渋谷の喫茶店')] });
+    expect([await found({ words: 'viewpoints' }), await found({ words: '喫茶' })]).toEqual([['A viewpoint'], ['A viewpoint']]);
+  });
+
+  it('puts those with the words in their name first, then the newest', async () => {
+    await add('Dinner', { summary: 'ramen' });
+    await add('Ramen one');
+    await add('Ramen two');
+    expect(await found({ words: 'ramen' })).toEqual(['Ramen one', 'Ramen two', 'Dinner']);
+  });
+
+  it("by category, which is the person's own, and by city, together with words", async () => {
+    await add('A', { places: [place('Bao', 'London')] });
+    await add('B', { places: [place('Bar', 'london'), place('Baz', 'Porto')], save: { category: 'recipe' } });
+    await add('C', { places: [place('Bao', 'Londonderry')] });
+    expect(await found({ category: 'recipe' })).toEqual(['B']);
+    expect(await found({ city: 'London' })).toEqual(['A', 'B']);
+    expect(await found({ city: 'London', category: 'food_place', words: 'bao' })).toEqual(['A']);
+  });
+
+  it("leaves out deleted ones, ones still being read and other people's", async () => {
+    await add('Ramen', { save: { deletedAt: new Date() } });
+    await add('Ramen', { status: 'pending' });
+    await add('Ramen', {}, (await instagram('FAKE_BAO')).id);
+    expect(await search({ words: 'ramen' })).toEqual({ saves: [] });
+    expect((await call('GET', '/v1/overview', { token })).body).toEqual({ categories: [], cities: [] });
+  });
+
+  it('comes in pages that go on after the last save was deleted', async () => {
+    for (let i = 0; i < PAGE_SIZE + 2; i++) await add(i % 2 ? `Ramen ${i}` : `Dinner ${i}`, { summary: 'ramen' });
+    const first = await search({ words: 'ramen' });
+    await t.db.update(saves).set({ deletedAt: new Date() }).where(eq(saves.id, first.next!));
+    const second = await search({ words: 'ramen', after: first.next });
+    expect([first.saves.length, second.saves.length, second.next]).toEqual([PAGE_SIZE, 2, undefined]);
+    expect(new Set([...first.saves, ...second.saves].map((s) => s.id)).size).toBe(PAGE_SIZE + 2);
+    expect(await search({ words: 'ramen', after: newId() })).toEqual({ saves: [] });
+  });
+
+  it('counts categories and cities, each save once, and says how many cities are guesses', async () => {
+    const guessed = { city: { value: 'London', source: 'estimated' } };
+    await add('A', { places: [place('Bao', undefined, guessed), place('Bar', 'london')] }); // the creator said it for one
+    await add('B', { places: [place('Bao', undefined, guessed)] });
+    await add('C', { places: [place('Casa', undefined, { source: 'estimated', city: { value: 'Porto', source: 'estimated' } })], save: { confirmedPlace: 'Casa', category: 'travel_spot' } });
+    expect((await call('GET', '/v1/overview', { token })).body).toEqual({
+      categories: [{ category: 'food_place', count: 2 }, { category: 'travel_spot', count: 1 }],
+      cities: [{ name: 'London', count: 2, probably: 1 }, { name: 'Porto', count: 1, probably: 0 }],
+    });
+  });
+
+  it.each([{}, { words: ' ' }, { words: 'x'.repeat(201) }, { category: 'nonsense' }, { words: 'x', after: 'x' }])('refuses %j', async (body) => {
+    expect(await call('POST', '/v1/search', { token, body })).toMatchObject({ status: 400, body: { error: 'bad_request' } });
+  });
+});
+
+describe('changing a save', () => {
+  let token: string, me: string, id: string, postId: string;
+  beforeEach(async () => {
+    token = await signIn('FAKE_ANN');
+    me = (await t.db.select().from(users))[0]!.id;
+    postId = await savePost(me);
+    await read(postId, { category: 'food_place', data: { sources: {}, places: [{ name: 'Casa Lume', source: 'estimated' }] } });
+    id = (await t.db.select().from(saves))[0]!.id;
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+  });
+  const change = (body: unknown, save = id) => call('PATCH', `/v1/saves/${save}`, { token, body });
+  const remove = (save = id) => call('DELETE', `/v1/saves/${save}`, { token });
+  const shown = async () => (await call('GET', '/v1/saves', { token })).body.saves as any[];
+
+  it('moves it for this person only, also when the post is read again, and logs that', async () => {
+    const bao = await instagram('FAKE_BAO');
+    await t.db.insert(saves).values({ id: newId(), userId: bao.id, postId, source: 'ig_dm' });
+    expect((await change({ category: 'recipe' })).status).toBe(204);
+    await t.db.update(extractions).set({ category: 'outfit' });
+    expect((await shown())[0].category).toBe('recipe');
+    expect((await t.db.select().from(saves).where(eq(saves.userId, bao.id)))[0]!.category).toBeNull();
+    await change({ category: 'recipe' });
+    expect(vi.mocked(console.info).mock.calls).toEqual([[`[moved] post ${postId} from food_place to recipe`]]);
+  });
+
+  it('keeps a note and "been there" until they are taken away, each without touching the other', async () => {
+    await change({ note: '  Book for\u0000 Anna ' });
+    await change({ done: true });
+    const [first] = await t.db.select().from(saves);
+    await change({ done: true });
+    expect((await t.db.select().from(saves))[0]!.doneAt).toEqual(first!.doneAt);
+    expect((await shown())[0]).toMatchObject({ note: 'Book for Anna', done: true, category: 'food_place' });
+    await change({ note: ' ', done: false });
+    const [after] = await shown();
+    expect([after.note, after.done]).toEqual([undefined, false]);
+  });
+
+  it('a confirmed guess is still not something the creator said, and counts for that place only', async () => {
+    const place = async () => (await shown())[0].places[0];
+    await change({ confirmed_place: 'Casa Lume' });
+    expect(await place()).toEqual({ name: 'Casa Lume', source: 'estimated', confirmed: true });
+    await t.db.update(extractions).set({ data: { sources: {}, places: [{ name: 'Casa Nova', source: 'estimated' }] } });
+    expect(await place()).toEqual({ name: 'Casa Nova', source: 'estimated' });
+    await t.db.update(extractions).set({ data: { sources: {}, places: [{ name: 'Casa Lume', source: 'estimated' }] } });
+    await change({ confirmed_place: '' });
+    expect(await place()).toEqual({ name: 'Casa Lume', source: 'estimated' });
+  });
+
+  describe('putting a place right', () => {
+    const place = async () => (await shown())[0].places[0];
+    const found = (...places: object[]) => t.db.update(extractions).set({ data: { sources: {}, places } });
+    const guessed = (value: string) => ({ value, source: 'estimated' }), stated = (value: string) => ({ value, source: 'creator' });
+    const casa = { name: 'Casa Lume', source: 'estimated', area_hint: guessed('Ribeira'), city: guessed('Porto'), country: guessed('Portugal') };
+    const right = { found_name: 'Casa Lume', name: ' Bao\u0000 ', city: 'London', apple_place_id: 'IFAKE1' };
+
+    it('shows what they said as theirs, without the guesses about the wrong place, and can go back', async () => {
+      await found(casa);
+      const before = await place();
+      expect((await change({ place: right })).status).toBe(204);
+      expect(await place()).toEqual({ name: 'Bao', source: 'user', city: { value: 'London', source: 'user' }, found_name: 'Casa Lume', apple_place_id: 'IFAKE1' });
+      await change({ place: { found_name: 'Casa Lume', name: 'Bao', city: 'Porto' } }); // same city, so the country still fits
+      expect(await place()).toEqual({ name: 'Bao', source: 'user', city: { value: 'Porto', source: 'user' }, country: guessed('Portugal'), found_name: 'Casa Lume' });
+      await change({ place: { found_name: 'Casa Lume' } });
+      expect(await place()).toEqual(before);
+    });
+
+    it("keeps the creator's words the creator's, and never adds that label", async () => {
+      await found({ name: 'Bao', source: 'creator', area_hint: stated('Soho'), city: guessed('Leeds') });
+      await change({ place: { found_name: 'Bao', name: 'bao', city: 'London', apple_place_id: 'IFAKE1' } });
+      expect(await place()).toMatchObject({ name: 'Bao', source: 'creator', area: stated('Soho'), city: { value: 'London', source: 'user' }, apple_place_id: 'IFAKE1' });
+      await change({ place: { found_name: 'Bao', name: 'Buns' } });
+      expect(await place()).toEqual({ name: 'Buns', source: 'user', area: stated('Soho'), found_name: 'Bao' });
+    });
+
+    it('fixing only the city leaves the name a guess', async () => {
+      await found(casa);
+      await change({ place: { found_name: 'Casa Lume', city: 'Lisbon' } });
+      expect(await place()).toEqual({ name: 'Casa Lume', source: 'estimated', city: { value: 'Lisbon', source: 'user' }, found_name: 'Casa Lume' });
+    });
+
+    it('stays when the post is read again and something else is found', async () => {
+      await change({ place: right });
+      await found({ name: 'Casa Nova', source: 'estimated' });
+      expect((await shown())[0].places.map((p: any) => p.name)).toEqual(['Bao']);
+      await found({ name: 'Casa Nova', source: 'estimated' }, { name: 'Tasca', source: 'creator' });
+      expect((await shown())[0].places.map((p: any) => p.name)).toEqual(['Casa Nova', 'Tasca', 'Bao']);
+      await found();
+      expect((await shown())[0].places.map((p: any) => p.name)).toEqual(['Bao']);
+    });
+
+    it('is only in their own save', async () => {
+      const other = await signIn('FAKE_BAO');
+      const them = (await t.db.select().from(users)).find((u) => u.id !== me)!;
+      await t.db.insert(saves).values({ id: newId(), userId: them.id, postId, source: 'ig_dm' });
+      await change({ place: right });
+      expect((await call('GET', '/v1/saves', { token: other })).body.saves[0].places).toEqual([{ name: 'Casa Lume', source: 'estimated' }]);
+      expect(await call('PATCH', `/v1/saves/${id}`, { token: other, body: { place: right } })).toMatchObject({ status: 404 });
+    });
+
+    it('is what search and the city counts go by', async () => {
+      await found(casa);
+      await change({ place: right });
+      const search = async (words: string) => (await call('POST', '/v1/search', { token, body: { words } })).body.saves.length;
+      expect([await search('bao london'), await search('lume'), await search('porto')]).toEqual([1, 0, 0]);
+      expect((await call('GET', '/v1/overview', { token })).body.cities).toEqual([{ name: 'London', count: 1, probably: 0 }]);
+    });
+  });
+
+  it('deletes it, and deleting again changes nothing', async () => {
+    expect((await remove()).status).toBe(204);
+    const [first] = await t.db.select().from(saves);
+    expect((await remove()).status).toBe(204);
+    expect((await t.db.select().from(saves))[0]!.deletedAt).toEqual(first!.deletedAt);
+    expect(await shown()).toEqual([]);
+    expect(await change({ done: true })).toMatchObject({ status: 404, body: { error: 'not_found' } });
+  });
+
+  it("never touches someone else's, and doesn't say that it exists", async () => {
+    const theirPost = await savePost((await instagram('FAKE_BAO')).id);
+    const [theirs] = await t.db.select().from(saves).where(eq(saves.postId, theirPost));
+    for (const save of [theirs!.id, newId()]) for (const answer of [await change({ note: 'FAKE' }, save), await remove(save)]) expect(answer).toMatchObject({ status: 404, body: { error: 'not_found' } });
+    expect((await t.db.select().from(saves).where(eq(saves.postId, theirPost)))[0]).toEqual(theirs);
+  });
+
+  it.each([{}, { category: 'nonsense' }, { note: 'x'.repeat(2001) }, { done: 'yes' }, { user_id: 'x' }, { place: { name: 'Bao' } }, { place: { found_name: 'x', apple_place_id: 'IFAKE1' } }])('refuses %j', async (body) => {
+    expect(await change(body)).toMatchObject({ status: 400, body: { error: 'bad_request' } });
   });
 });
 

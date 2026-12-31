@@ -1,8 +1,16 @@
+import Foundation
+
 /// How a save reads. The same rule as in Fond's messages: whatever the creator didn't say is marked "probably".
 extension Save {
-    /// The place, when there is one. Otherwise the title.
-    public var headline: String {
-        if places.count == 1 { return places[0].source == .estimated ? "Probably \(places[0].name)" : places[0].name }
+    /// The name with "Probably" in front of it when the place is a guess.
+    public var headline: String { isGuess ? "Probably \(name)" : name }
+
+    /// True when the headline names a place that the creator didn't.
+    public var isGuess: Bool { places.count == 1 && places[0].isGuess }
+
+    /// The place, when there is one. Otherwise the title. Never show it without `isGuess`: a card sets "Probably" in its own type.
+    public var name: String {
+        if places.count == 1 { return places[0].name }
         if let title { return title.value }
         if !places.isEmpty { return "\(places.count) places" }
         return switch state {
@@ -18,9 +26,60 @@ extension Save {
     }
 }
 
+extension Save {
+    /// What Fond knows about where the only place is, and how it knows.
+    /// `canFix`: only the city is a guess. When the place is one too, "Find another" covers both.
+    public var facts: [(text: String, source: String, canFix: Bool)] {
+        guard places.count == 1, let place = places.first else { return [] }
+        return [place.area, place.city, place.country].compactMap(\.self).map { detail in
+            if place.confirmed == true, detail.source == .estimated { return (detail.value, "You said so", false) }
+            return (detail.source == .estimated ? "Probably \(detail.value)" : detail.value, detail.source.label, detail == place.city && detail.source == .estimated && !place.isGuess)
+        }
+    }
+
+    /// Where it came from. A shared collection only passes on the video.
+    public func origin(now: Date = .now) -> String {
+        let when = RelativeDateTimeFormatter()
+        when.dateTimeStyle = .named
+        let saved = when.localizedString(for: min(savedAt, now), relativeTo: now)
+        return url == nil
+            ? "Saved from your shared collection \(saved). Instagram doesn't pass on the link or who posted it, so there's nothing to play here."
+            : "Saved \(saved)."
+    }
+}
+
+private extension Components.Schemas.Source {
+    var label: String {
+        switch self {
+        case .creator: "The creator said so"
+        case .website: "From the website"
+        case .estimated: "Fond's guess"
+        case .user: "You said so"
+        }
+    }
+}
+
 extension Place {
+    /// True when neither the creator nor the person said it's this one.
+    public var isGuess: Bool { source == .estimated && confirmed != true }
+
+    /// The name, with "Probably" in front of it when it's a guess.
+    public var headline: String { isGuess ? "Probably \(name)" : name }
+
+    /// Apple Maps: the place itself when someone picked it on the map, otherwise a search for it.
+    public var mapsLink: URL {
+        if let applePlaceId {
+            var link = URLComponents(string: "https://maps.apple.com/place")!
+            link.queryItems = [URLQueryItem(name: "place-id", value: applePlaceId)]
+            return link.url!
+        }
+        var link = URLComponents(string: "https://maps.apple.com/")!
+        link.queryItems = [URLQueryItem(name: "q", value: ([name] + [area?.source == .estimated ? nil : area, city ?? country].compactMap { $0?.value }).joined(separator: ", "))]
+        return link.url!
+    }
+
     /// "Soho, probably London". When the place itself is a guess, the headline says so already.
-    var whereItIs: String? {
+    public var whereItIs: String? {
         let area = area?.source == .estimated ? nil : area?.value // a guessed area adds nothing
         let town = city ?? country
         let guessed = source != .estimated && town?.source == .estimated
@@ -30,18 +89,12 @@ extension Place {
     }
 }
 
-extension Category {
-    public var emoji: String {
-        switch self {
-        case .foodPlace: "🍜"
-        case .recipe: "🥘"
-        case .outfit: "👕"
-        case .travelSpot: "✈️"
-        case .homeTech: "🏠"
-        case .other: "📌"
-        }
-    }
+extension CityCount {
+    /// "3, 2 of them probably", when Fond worked out the city of two.
+    public var howMany: String { probably == 0 ? "\(count)" : probably == count ? "\(count), probably" : "\(count), \(probably) of them probably" }
+}
 
+extension Category {
     public var name: String {
         switch self {
         case .foodPlace: "Food places"
@@ -63,6 +116,7 @@ extension FondError {
         case .refused(.instagramTaken): "This Instagram account is already connected to another Fond account. Sign in with the Apple Account you used before."
         case .refused(.signInRefused): "Apple didn't confirm the sign-in. Try again."
         case .refused(.signedOut): "You've been signed out. Sign in again."
+        case .refused(.notFound): "This save isn't there any more."
         case .notReached: "Fond can't be reached. Check your connection and try again."
         case .refused(.badRequest), .broken: "Something went wrong at Fond. Try again in a bit."
         }

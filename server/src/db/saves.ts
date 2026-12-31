@@ -3,6 +3,7 @@
  * whatever way it was shared. Call it inside a transaction.
  */
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { mergeCorrections } from '../accounts/corrections.ts';
 import type { Share, SharedPost } from '../instagram/shares.ts';
 import { newId } from '../lib/ids.ts';
 import type { Db } from './client.ts';
@@ -103,11 +104,13 @@ async function mergePost(tx: Db, keepId: string, dropId: string): Promise<void> 
       category: newer.category ?? older.category,
       note: notes.length ? notes.join('\n') : null,
       doneAt: kept.doneAt ?? dup.doneAt,
+      confirmedPlace: newer.confirmedPlace ?? older.confirmedPlace,
       savedAt: older.savedAt,
       replyTo: newer.replyTo ?? older.replyTo,
       // Still saved if either was. Otherwise the later deletion counts, so an old message can't undo it.
       deletedAt: kept.deletedAt && dup.deletedAt ? new Date(Math.max(+kept.deletedAt, +dup.deletedAt)) : null,
     }).where(eq(saves.id, kept.id));
+    await mergeCorrections(tx, kept.id, dup.id, newer === dup);
     await tx.delete(saves).where(eq(saves.id, dup.id));
   }
 

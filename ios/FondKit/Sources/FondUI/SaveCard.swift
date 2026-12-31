@@ -1,0 +1,42 @@
+import FondKit
+import SwiftUI
+
+/// A save on the board: its name, as large as fits, and one short detail.
+struct SaveCard: View {
+    let save: Save
+    let width: CGFloat
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    static let padding: CGFloat = 12
+    static let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            FittedName(fit: NameFitCache.fit(save.name, isGuess: save.isGuess, width: width - 2 * Self.padding, sizes: typeSize.isAccessibilitySize ? .wideCard : .card))
+            // Words from strangers' posts, so never read as formatting or links.
+            if let detail = save.detail { Text(verbatim: detail).font(.subheadline.weight(.semibold)) }
+        }
+        .padding(Self.padding)
+        .frame(width: width, alignment: .leading)
+        .foregroundStyle(save.category.style(.text))
+        .background(save.category.style(save.isGuess ? .guessedCard : .card), in: Self.shape)
+        .overlay { if save.isGuess { Self.shape.strokeBorder(save.category.style(.guessedEdge), style: StrokeStyle(lineWidth: 2, dash: [5, 4])) } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [save.headline, save.detail, save.category.name].compactMap(\.self).joined(separator: ", ")))
+    }
+}
+
+/// Fitting measures a name dozens of times, and the same cards are drawn again on every scroll and refresh.
+@MainActor enum NameFitCache {
+    private struct Key: Hashable { let name: String, isGuess: Bool, width: CGFloat, sizes: NameFit.Sizes }
+    private static var fits: [Key: NameFit] = [:]
+
+    static func fit(_ name: String, isGuess: Bool, width: CGFloat, sizes: NameFit.Sizes) -> NameFit {
+        let key = Key(name: name, isGuess: isGuess, width: width, sizes: sizes)
+        if let fit = fits[key] { return fit }
+        if fits.count > 1000 { fits = [:] }
+        let fit = NameFit(name, isGuess: isGuess, width: width, sizes: sizes)
+        fits[key] = fit
+        return fit
+    }
+}

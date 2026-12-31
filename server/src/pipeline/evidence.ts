@@ -27,7 +27,7 @@ export function normalise(text: string): string {
 }
 
 /** Scripts written without spaces, or that join endings onto a name, so a name has no visible edge. */
-const NO_EDGES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+export const NO_EDGES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 /** Katakana does have edges: it spells foreign names, and パリ (Paris) is not in パリパリ (crispy). */
 const KATAKANA = /[\p{Script=Katakana}ー]/u;
 const WORD = /[\p{L}\p{N}\p{M}]/u;

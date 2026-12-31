@@ -11,25 +11,55 @@ public final class SampleServer: ClientTransport {
     public static let link = URL(string: "https://fond.example/l/SAMPLE")!
 
     private let isLinked = Mutex(false)
+    private let saves = Mutex(SampleServer.made)
 
     public func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
-        let linked = #"{"instagram":{"username":"sample_account"},"save_count":\#(saves.count)}"#
+        let count = saves.withLock(\.count)
+        let linked = #"{"instagram":{"username":"sample_account"},"save_count":\#(count)}"#
         let answer: String
         switch operationID {
         case "getMe": answer = isLinked.withLock(\.self) ? linked : #"{"save_count":0}"#
-        case "previewLink": answer = #"{"username":"sample_account","save_count":\#(saves.count)}"#
+        case "previewLink": answer = #"{"username":"sample_account","save_count":\#(count)}"#
         case "claimLink":
             isLinked.withLock { $0 = true }
             answer = linked
-        case "listSaves": answer = #"{"saves":[\#(saves.joined(separator: ","))]}"#
+        case "listSaves": answer = String(decoding: try JSONEncoder.fond.encode(Components.Schemas.SavesPage(saves: saves.withLock(\.self))), as: UTF8.self)
+        case "searchSaves":
+            guard let body else { return (HTTPResponse(status: .badRequest), nil) }
+            let search = try JSONDecoder().decode(Components.Schemas.Search.self, from: try await Data(collecting: body, upTo: 10_000))
+            let found = read.filter { $0.isFound(by: search) }
+            answer = String(decoding: try JSONEncoder.fond.encode(Components.Schemas.SavesPage(saves: found)), as: UTF8.self)
+        case "getOverview":
+            let categories = Category.allCases.map { category in Components.Schemas.CategoryCount(category: category, count: read.count { $0.category == category }) }
+            let cities = Dictionary(grouping: read.filter { $0.places.contains { $0.city != nil } }) { $0.places.lazy.compactMap(\.city).first!.value }.map { name, saves in
+                CityCount(name: name, count: saves.count, probably: saves.count { $0.places.allSatisfy { ($0.city?.source ?? .estimated) == .estimated && $0.confirmed != true } })
+            }
+            answer = String(decoding: try JSONEncoder.fond.encode(Overview(categories: categories.filter { $0.count > 0 }, cities: cities.sorted { ($1.count, $0.name) < ($0.count, $1.name) })), as: UTF8.self)
+        case "changeSave", "deleteSave":
+            let id = request.path?.split(separator: "/").last.map(String.init)
+            var changes: [SaveChange] = [.delete]
+            if operationID == "changeSave", let body {
+                let sent = try JSONDecoder().decode(Components.Schemas.SaveChange.self, from: try await Data(collecting: body, upTo: 10_000))
+                changes = [sent.category.map(SaveChange.move), sent.note.map(SaveChange.note), sent.done.map(SaveChange.done), sent.confirmedPlace.map(SaveChange.confirm), sent.place.map { Self.change($0, to: id) }].compactMap(\.self)
+            }
+            saves.withLock { saves in saves = saves.compactMap { save in save.id == id ? changes.reduce(save) { save, change in save.flatMap(change.applied) } : save } }
+            return (HTTPResponse(status: .noContent), nil)
         case "signOut": return (HTTPResponse(status: .noContent), nil)
         default: return (HTTPResponse(status: .notImplemented), nil)
         }
         return (HTTPResponse(status: .ok, headerFields: [.contentType: "application/json"]), HTTPBody(answer))
     }
 
-    /// One of each way a save can read, newest first.
-    private var saves: [String] {
+    /// With only its found name, a place goes back to what was found.
+    private static func change(_ place: PlaceChange, to id: Save.ID?) -> SaveChange {
+        let found = made.first { $0.id == id }?.places.first { $0.name == place.foundName }
+        return place.name == nil && place.city == nil ? found.map(SaveChange.putBack) ?? .place(place) : .place(place)
+    }
+
+    private var read: [Save] { saves.withLock(\.self).filter { $0.state != .reading } }
+
+    /// One of each way a save can read, newest first, and then enough others to fill the board.
+    private static var made: [Save] {
         [
             save(0.02, "other", state: "reading"),
             save(0.4, "food_place", title: "The noodles worth queueing for", places: [
@@ -40,14 +70,59 @@ public final class SampleServer: ClientTransport {
             save(50, "recipe", title: "One-pan orzo with lemon and feta"),
             save(75, "outfit", title: "Three ways to wear a linen jacket"),
             save(200, "home_tech", title: "A lamp that clips onto a shelf"),
+            save(220, "food_place", places: [#"{"name":"Casa Lume","source":"estimated","city":{"value":"Porto","source":"estimated"}}"#]),
+            save(230, "food_place", places: [#"{"name":"The Long Table","source":"creator","area":{"value":"Peckham","source":"creator"},"city":{"value":"London","source":"creator"}}"#], more: #","url":"https://www.instagram.com/","note":"Book the window seat""#),
+            save(240, "food_place", title: "Where to eat in Margate", places: (1...4).map { #"{"name":"Table \#($0)","source":"creator"}"# }),
+            save(250, "food_place", title: "The tiny bakery behind the station that sells out of cardamom buns before nine every single morning"),
+            save(260, "recipe", title: "Crispy chilli eggs"),
+            save(270, "recipe", title: "Slow tomato butter beans"),
+            save(280, "recipe", title: "No-knead focaccia"),
+            save(290, "outfit", title: "The only white shirt you need"),
+            save(300, "travel_spot", title: "A lake that stays warm until October"),
+            save(310, "home_tech", title: "Hide the cables under your desk"),
             save(400, "other", state: "unreadable"),
         ]
     }
 
-    private func save(_ hoursAgo: Double, _ category: String, title: String? = nil, places: [String] = [], state: String = "read") -> String {
+    private static func save(_ hoursAgo: Double, _ category: String, title: String? = nil, places: [String] = [], state: String = "read", more: String = "") -> Save {
         let savedAt = Date.now.addingTimeInterval(-hoursAgo * 3600).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
         let title = title.map { #""title":{"value":"\#($0)","source":"estimated"},"# } ?? ""
-        return #"{"id":"sample-\#(hoursAgo)","saved_at":"\#(savedAt)","category":"\#(category)",\#(title)"places":[\#(places.joined(separator: ","))],"state":"\#(state)"}"#
+        let json = #"{"id":"sample-\#(hoursAgo)","saved_at":"\#(savedAt)","category":"\#(category)",\#(title)"places":[\#(places.joined(separator: ","))],"state":"\#(state)","done":false\#(more)}"#
+        return try! JSONDecoder.fond.decode(Save.self, from: Data(json.utf8)) // our own words, just above
+    }
+}
+
+private extension Save {
+    /// Roughly as the server does it, which also puts matching names first.
+    func isFound(by search: Components.Schemas.Search) -> Bool {
+        let said: [String?] = [title?.value, note, category.name] + places.flatMap { place -> [String?] in [place.name, place.area?.value, place.city?.value, place.country?.value] }
+        let words = Self.words(said.compactMap(\.self).joined(separator: " "))
+        return (search.category == nil || search.category == category)
+            && (search.city == nil || places.contains { $0.city?.value == search.city })
+            && Self.words(search.words ?? "").allSatisfy { wanted in words.contains { $0.hasPrefix(wanted) } }
+    }
+
+    static func words(_ text: String) -> [Substring] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split { !$0.isLetter && !$0.isNumber }
+    }
+}
+
+private extension JSONEncoder {
+    static var fond: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .custom { date, to in
+            var box = to.singleValueContainer()
+            try box.encode(date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+        }
+        return encoder
+    }
+}
+
+private extension JSONDecoder {
+    static var fond: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0.singleValueContainer().decode(String.self)) }
+        return decoder
     }
 }
 

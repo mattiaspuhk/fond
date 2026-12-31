@@ -4,8 +4,14 @@ import OpenAPIRuntime
 
 public typealias Me = Components.Schemas.Me
 public typealias Save = Components.Schemas.Save
+extension Save: Identifiable {}
 public typealias Place = Components.Schemas.Place
+public typealias PlaceChange = Components.Schemas.PlaceChange
 public typealias Category = Components.Schemas.Category
+/// How many saves there are in each category and city.
+public typealias Overview = Components.Schemas.Overview
+public typealias CategoryCount = Components.Schemas.CategoryCount
+public typealias CityCount = Components.Schemas.CityCount
 public typealias LinkPreview = Components.Schemas.LinkPreview
 public typealias Refusal = Components.Schemas.ApiError._ErrorPayload
 

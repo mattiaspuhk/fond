@@ -17,7 +17,7 @@ struct ConnectView: View {
                 if let instagram { Button { openURL(instagram) } label: { Text("Open Instagram").frame(maxWidth: .infinity) } }
             }
             .navigationTitle("Almost there")
-            .toolbar { SettingsButton() }
+            .toolbar { ToolbarItem(placement: .primaryAction) { SettingsButton() } }
         }
     }
 }

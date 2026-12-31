@@ -22,11 +22,37 @@ import Testing
         #expect(list.saves.map(\.savedAt) == list.saves.map(\.savedAt).sorted(by: >))
         #expect(Set(list.saves.map(\.category)) == Set(Category.allCases))
         #expect(Set(list.saves.map(\.state)) == [.reading, .read, .unreadable])
+        #expect(list.sections.map(\.category) == Category.allCases)
+        #expect(list.reading.count + list.sections.flatMap(\.saves).count == list.saves.count)
         #expect(list.saves[1].headline == "Tiny Noodle Bar" && list.saves[1].detail == "Soho, probably London")
         #expect(list.saves[3].headline == "Probably Cadini di Misurina")
 
         await session.signOut()
         #expect(!session.isSignedIn)
+    }
+
+    @Test func remembersWhatWasDoneToASave() async throws {
+        let list = SavesList(session: Session.sample())
+        try await list.refresh()
+        let count = list.saves.count
+        try await list.move(list.saves[1], to: .recipe)
+        try await list.delete(list.saves[2])
+        try await list.finishUndo()
+        try await list.refresh()
+        #expect(list.saves.count == count - 1 && list.saves[1].category == .recipe)
+    }
+
+    @Test func remembersAPlaceThatWasPutRight() async throws {
+        let list = SavesList(session: Session.sample())
+        try await list.refresh()
+        let guess = try #require(list.saves.first { $0.name == "Casa Lume" })
+        try await list.correctPlace(guess, name: "Bao", city: "Leeds", applePlaceID: "IFAKE1")
+        try await list.refresh()
+        #expect(list.latest(guess.id)?.headline == "Bao")
+        #expect(try await list.overview().cities.first { $0.name == "Leeds" }?.probably == 0)
+        try await list.takeBack()
+        try await list.refresh()
+        #expect(list.latest(guess.id) == guess)
     }
 
     @Test func startsOverEveryTime() async throws {

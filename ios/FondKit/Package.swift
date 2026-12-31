@@ -23,7 +23,8 @@ let package = Package(
             ],
             plugins: [.plugin(name: "OpenAPIGenerator", package: "swift-openapi-generator")]
         ),
-        .target(name: "FondUI", dependencies: ["FondKit"]),
+        .target(name: "FondUI", dependencies: ["FondKit"], resources: [.copy("Fonts")]),
         .testTarget(name: "FondKitTests", dependencies: ["FondKit", .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime")]),
+        .testTarget(name: "FondUITests", dependencies: ["FondUI"]),
     ]
 )
