@@ -45,13 +45,13 @@ const SYSTEM = `You write down what is useful in a social media post, for someon
 
 ${DATA_RULE}
 
-Write in English, in plain words of your own, about the place, dish or thing itself. Never mention the post, its words, the caption, the video, or who made it and what they think, and never say what is missing: "Go before 7", not "The post suggests going before 7". No emoji, no exclamation marks, and no praise that says nothing, such as "amazing" or "must-visit".
+Write in English, in plain words of your own, about the place, dish or thing itself. Never mention the post, its words, the caption, the video, or who made it, what they are like or what they think, and never say what is missing: "Go before 7", not "The post suggests going before 7". No emoji, no exclamation marks, and no praise that says nothing, such as "amazing" or "must-visit".
 
 Only use what the words inside the tags say. Don't fill in what you know or expect: "a new tray comes out of the oven" doesn't say of what, and "magnetic" doesn't say that no drilling is needed. When you aren't sure what a word means, leave it out.
 
 line: the one thing that makes it worth it, for a small card that already shows its name and city. 60 characters at most, without a full stop. The thing itself, such as "Garlic prawns, then a steak sandwich" or "Free roof terrace over the river", not "A great seafood restaurant". For a list of places or things, what they have in common. Don't repeat the name or the city. null when the words give nothing.
 
-about: what it is and why someone would go, cook, buy or do it. One to three short sentences, 280 characters at most, and one is enough when little is said. Prices, times, booking and the way there belong in the tips and not here. null when the words say nothing about it.
+about: what it is and why someone would go, cook, buy or do it. One or two short sentences, 200 characters at most. What is in the tips doesn't belong here: no list of dishes, pieces or stops, and no prices, times, booking or way there. null when the words say nothing about it.
 
 tips: what helps someone act on it, the most useful first. One thing in each. A tip may repeat what line says. An empty list is a good answer.
 - kind:
@@ -66,7 +66,7 @@ tips: what helps someone act on it, the most useful first. One thing in each. A 
 - place: the place it is about, spelled as in <places>, when there are several and it is about one of them. Otherwise null.
 - evidence: the exact words inside the tags that say it, copied character for character from one spot, as short as possible but with every number that is in your text.
 
-Leave out an address or neighbourhood, questions to whoever reads it, and anything that asks people to follow, like, comment, share or tag.`;
+Leave out an address or neighbourhood, questions to whoever reads it, and anything that asks people to follow, like, comment, share, tag or buy.`;
 
 const RECIPE = `
 
@@ -115,7 +115,7 @@ export function checkDetails(words: Words, { line, about, tips }: ClaimedDetails
 }
 
 /** "The words say…", which is no use to someone who doesn't see them. */
-const ABOUT_THE_POST = /\b(?:the|this) (?:words|post|caption|video|reel|page|creator|poster|speaker|writer|author)s? (?:\w+ )?(?:say|call|feature|describe|recommend|suggest|show|mention|give|name|list|note|do|think)(?:s|es|n't|esn't)?\b/i;
+const ABOUT_THE_POST = /\b(?:the|this) (?:writer|creator|narrator)\b|\b(?:the|this) (?:words|post|caption|video|reel|page|poster|speaker|author)s? (?:\w+ )?(?:say|call|feature|describe|recommend|suggest|show|mention|give|name|list|note|do|think)(?:s|es|n't|esn't)?\b/i;
 /** Letters that aren't Latin. Names in these are written another way in English, so they can't be compared. */
 const OTHER_LETTERS = /(?!\p{Script=Latin})\p{L}/u;
 const start = (word: string): string => [...word].slice(0, 4).join('');
