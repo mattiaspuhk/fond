@@ -7,6 +7,7 @@ import { findSaves, type FoundSave, type Search } from '../accounts/searchSaves.
 import type { Db } from '../db/client.ts';
 import { posts, saves } from '../db/schema.ts';
 import { CATEGORIES } from '../lib/categories.ts';
+import { isInCity, usualCity } from '../lib/cities.ts';
 import { mapsLink, type MapsApp } from '../lib/mapsLink.ts';
 import { normalise, SOURCES } from '../pipeline/evidence.ts';
 import type { PostData } from '../pipeline/postExtractor.ts';
@@ -128,7 +129,7 @@ export async function placesFor(db: Db, userId: string, { city, category, done, 
 
   const places = new Map<string, z.infer<typeof PlacesFound>['places'][number]>();
   for (const { place, save } of all) {
-    if (city && (!place.city || normalise(place.city.value) !== normalise(city))) continue;
+    if (city && !isInCity(place, city)) continue;
     const key = samePlace(place) ?? `${save.id} ${places.size}`;
     const known = places.get(key) ?? { ...placeOf(place, app), category: save.category, done: false, saves: [] };
     known.done ||= save.done;
@@ -136,7 +137,8 @@ export async function placesFor(db: Db, userId: string, { city, category, done, 
     if (!known.saves.some((s) => s.id === save.id)) known.saves.push({ id: save.id, title: save.title?.value ?? null, note: save.note ?? null });
     places.set(key, known);
   }
-  const wanted = [...places.values()].filter((p) => done === undefined || p.done === done).sort((a, b) => byName(a.city, b.city) || byName(a.area, b.area) || a.name.localeCompare(b.name));
+  const usual = (p: { city: Detail | null; country: Detail | null }) => p.city && { ...p.city, value: usualCity({ city: p.city, country: p.country ?? undefined }) ?? p.city.value };
+  const wanted = [...places.values()].filter((p) => done === undefined || p.done === done).sort((a, b) => byName(usual(a), usual(b)) || byName(a.city, b.city) || byName(a.area, b.area) || a.name.localeCompare(b.name));
   return {
     places: wanted.slice(offset, offset + limit), total_count: wanted.length,
     city_unknown_count: city ? all.filter(({ place, save }) => !place.city && (done === undefined || save.done === done)).length : 0,

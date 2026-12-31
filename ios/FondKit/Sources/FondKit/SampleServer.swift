@@ -83,7 +83,7 @@ public final class SampleServer: ClientTransport {
             answer = String(decoding: try JSONEncoder.fond.encode(Components.Schemas.SavesPage(saves: found)), as: UTF8.self)
         case "getOverview":
             let categories = Category.allCases.map { category in Components.Schemas.CategoryCount(category: category, count: read.count { $0.category == category }) }
-            let cities = Dictionary(grouping: read.filter { $0.places.contains { $0.city != nil } }) { $0.places.lazy.compactMap(\.city).first!.value }.map { name, saves in
+            let cities = Dictionary(grouping: read.filter { $0.places.contains { $0.city != nil } }) { $0.places.lazy.compactMap(\.listedCity).first! }.map { name, saves in
                 CityCount(name: name, count: saves.count, probably: saves.count { $0.places.allSatisfy { ($0.city?.source ?? .estimated) == .estimated && $0.confirmed != true } })
             }
             answer = String(decoding: try JSONEncoder.fond.encode(Overview(categories: categories.filter { $0.count > 0 }, cities: cities.sorted { ($1.count, $0.name) < ($0.count, $1.name) })), as: UTF8.self)
@@ -146,7 +146,7 @@ public final class SampleServer: ClientTransport {
     private var read: [Save] { theirs.filter { $0.state != .reading && !$0.isOnlyALink } }
 
     /// One of each way a save can read, newest first, and then enough others to fill the board. The saves are made up.
-    /// Those in Lisbon, Florence, Munich, New York and Copenhagen name real, well-known places, because the map can only show what Apple has.
+    /// Those in Lisbon, Florence, Munich, New York and Copenhagen, Dishoom and Sky Garden name real, well-known places, because the map can only show what Apple has.
     private static var made: [Save] {
         [
             save(0.02, "other", state: "reading"),
@@ -172,6 +172,8 @@ public final class SampleServer: ClientTransport {
             save(234, "food_place", places: [#"{"name":"Katz's Delicatessen","source":"creator","city":{"value":"New York","source":"estimated"}}"#]),
             save(235, "food_place", title: "The smoked meat sandwich everyone talks about", places: [#"{"name":"Katz's Delicatessen","source":"creator","city":{"value":"New York","source":"creator"}}"#]),
             save(236, "food_place", places: [#"{"name":"Noma","source":"creator","city":{"value":"Copenhagen","source":"creator"}}"#]),
+            save(237, "food_place", places: [#"{"name":"Dishoom","source":"creator","city":{"value":"London","source":"creator"}}"#]), // has several
+            save(238, "travel_spot", places: [#"{"name":"Sky Garden","source":"creator","city":{"value":"City of London","source":"creator"},"usual_city":"London"}"#]),
             save(240, "food_place", title: "Where to eat in Margate", places: (1...4).map { #"{"name":"Table \#($0)","source":"creator"}"# }),
             save(250, "food_place", title: "The tiny bakery behind the station that sells out of cardamom buns before nine every single morning"),
             save(260, "recipe", title: "Crispy chilli eggs", more: partial),
@@ -252,7 +254,7 @@ private extension Save {
         let said: [String?] = [title?.value, note, category.name, author, website?.site] + (recipe?.ingredients.map(\.name) ?? []) + places.flatMap { place -> [String?] in [place.name, place.address?.value, place.area?.value, place.city?.value, place.country?.value] }
         let words = Self.words(said.compactMap(\.self).joined(separator: " "))
         return (search.category == nil || search.category == category)
-            && (search.city == nil || places.contains { $0.city?.value == search.city })
+            && (search.city == nil || places.contains { $0.isIn(search.city!) })
             && Self.words(search.words ?? "").allSatisfy { wanted in words.contains { $0.hasPrefix(wanted) } }
     }
 

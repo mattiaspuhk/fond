@@ -21,7 +21,7 @@ ${RECIPES}
 ${DATA}`;
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
-const city = z.string().min(1).max(200).optional().describe('The exact name of a city, such as "Lisbon". If nothing is found, it may be spelled another way in the saves: leave it out to see.');
+const city = z.string().min(1).max(200).optional().describe('The name of a city, such as "Lisbon". Big cities are also found by their other names and parts, such as "Lisboa", or "City of Westminster" for London, and the answer keeps the name in the save. If nothing is found, it may be spelled another way in the saves: leave it out to see.');
 const done = z.boolean().optional().describe('true: only where the user has been or what they cooked. false: only what is still to do.');
 
 /** For one request, by one person. Every tool reads that person's saves only. */

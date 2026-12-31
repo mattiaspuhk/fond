@@ -129,6 +129,15 @@ describe('a page somebody saved', () => {
     expect(await overview(t.asDb, me)).toMatchObject({ cities: [{ count: 1 }] });
   });
 
+  it('about a restaurant in the City of London is found in London, and still says the City', async () => {
+    web[URL_] = html({ title: 'Bao Example', body: data({ ...bao, address: { ...bao.address, addressLocality: 'City of London' } }) });
+    await save(URL_, fakeClaude({ ...foodPlace, title: 'Bao Example' }));
+    for (const search of [{ city: 'London' }, { city: 'City of London' }, { words: 'bao greater london' }]) {
+      expect((await searchSaves(t.asDb, me, search)).saves.map((s) => s.places[0]!.city), JSON.stringify(search)).toEqual([{ value: 'City of London', source: 'website' }]);
+    }
+    expect((await searchSaves(t.asDb, me, { city: 'Leeds' })).saves).toEqual([]);
+  });
+
   it('about a restaurant: its address stays while they put the city right, and goes when it is another place', async () => {
     web[URL_] = html({ title: 'Bao Example, Soho', body: data(bao) });
     const { first: { id } } = await save(URL_, fakeClaude({ ...foodPlace, title: 'Bao Example' }));

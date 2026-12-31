@@ -24,6 +24,7 @@ extension Place {
             if let hadCity, hadCity.source != .estimated, hadCity.value.isSameWord(as: theirs) { return hadCity }
             return Components.Schemas.Detail(value: theirs, source: .user)
         }
+        if !isSameTown { place.usualCity = nil }
         if area?.source == .estimated { place.area = nil }
         // A guessed country belongs to the city Fond had in mind.
         if country?.source == .estimated, !isSameTown { place.country = nil }
@@ -40,6 +41,12 @@ extension Place {
 }
 
 extension Place {
+    /// The city to list it under, which the server may know by a more usual name than the one it was given.
+    var listedCity: String? { usualCity ?? city?.value }
+
+    /// Whether it's in this city, by the name it was given or its usual one.
+    func isIn(_ asked: String) -> Bool { [city?.value, usualCity].contains { $0?.isSameWord(as: asked) == true } }
+
     /// What to look for on the map first: Fond's idea of it.
     public var searchWords: String { [name, (city ?? country)?.value].compactMap(\.self).joined(separator: ", ") }
 

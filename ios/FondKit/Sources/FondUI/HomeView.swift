@@ -4,24 +4,33 @@ import SwiftUI
 /// The tabs, and what they share: the saves, Undo and what went wrong.
 struct HomeView: View {
     @State private var list: SavesList
+    @State private var map: SavedMap
+    @State private var tab = Page.board
     @State private var problem: String?
     @State private var typed = ""
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
 
-    init(session: Session) { _list = State(initialValue: SavesList(session: session)) }
+    private enum Page { case board, map, search }
+
+    init(session: Session) {
+        let list = SavesList(session: session)
+        (_list, _map) = (State(initialValue: list), State(initialValue: SavedMap(in: list)))
+    }
 
     var body: some View {
-        TabView {
-            Tab("Board", systemImage: "square.grid.2x2.fill") { BoardView(list: list, problem: $problem).undoToast(of: list, takeBack: takeBack) }
-            Tab("Map", systemImage: "map.fill") { SavedMapView(list: list, problem: $problem).undoToast(of: list, takeBack: takeBack) }
-            Tab(role: .search) { SearchView(typed: typed, list: list, problem: $problem).undoToast(of: list, takeBack: takeBack) }
+        TabView(selection: $tab) {
+            Tab("Board", systemImage: "square.grid.2x2.fill", value: Page.board) { BoardView(list: list, problem: $problem).undoToast(of: list, takeBack: takeBack) }
+            Tab("Map", systemImage: "map.fill", value: Page.map) { SavedMapView(list: list, map: map, problem: $problem).undoToast(of: list, takeBack: takeBack) }
+            Tab(value: Page.search, role: .search) { SearchView(typed: typed, list: list, problem: $problem).undoToast(of: list, takeBack: takeBack) }
         }
         .searchable(text: $typed, prompt: "Name, city or category")
         // Tapping Search opens the keyboard with the field right above it, by the thumb. Otherwise iOS 27 puts the field at the top.
         .tabViewSearchActivation(.searchTabSelection)
         .autocorrectionDisabled() // names of places aren't in the dictionary
         .tint(.primary)
+        .environment(map)
+        .onChange(of: map.toShow) { if map.toShow != nil { tab = .map } }
         .task(id: list.undo?.id) { await letUndoPass() }
         .onChange(of: scenePhase) { if scenePhase == .background { run { try await list.finishUndo() } } }
         .alert(for: $problem)

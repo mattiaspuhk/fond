@@ -288,6 +288,9 @@
           },
           "apple_place_id": {
             "type": "string"
+          },
+          "usual_city": {
+            "type": "string"
           }
         },
         "required": [

@@ -4,10 +4,10 @@ import Testing
 @testable import FondKit
 
 /// The matching rule against the real Apple Maps, with real, well-known places. Off by default: it needs a connection,
-/// and Apple allows about 50 searches a minute, so there are seven sets to run a minute apart. The rule was made with all
-/// of them. The fourth has the places of the demo saves, the fifth and sixth are about neighbourhoods, and the last about
-/// addresses, as web pages give them.
-/// FOND_REAL_MAP=1 swift test --filter RealAppleMap, then the same with 2 to 7
+/// and Apple allows about 50 searches a minute, so there are nine sets to run a minute apart. The rule was made with the
+/// first seven. The fourth has the places of the demo saves, five and six are about neighbourhoods, seven is about addresses,
+/// as web pages give them, and eight and nine have names as people write them, to see how good the questions are.
+/// FOND_REAL_MAP=1 swift test --filter RealAppleMap, then the same with 2 to 9
 @MainActor @Suite(.enabled(if: ProcessInfo.processInfo.environment["FOND_REAL_MAP"] != nil)) struct RealAppleMapTests {
     private struct Case { let name: String, city: String?, country: String?, category: FondKit.Category, area: String?, expected: String?, called: String?, at: CLLocation?, address: String? }
 
@@ -120,6 +120,64 @@ import Testing
         food("Dishoom", "London", "United Kingdom", nil, address: "99 Made-up Street"), food("Joe's Pizza", "New York", "United States", nil, address: "99 Made-up Avenue"), food("Padella", "London", "United Kingdom", nil, address: "99 Made-up Lane"),
     ]
 
+    /// Names as people write them, which Apple often has another way.
+    private static let there8: [Case] = [
+        food("Berthillon", "Paris", "France", "FR", area: "Île Saint-Louis", at: (48.8517, 2.3567)), food("Angelina", "Paris", "France", "FR", area: "Rue de Rivoli", at: (48.8651, 2.3285)),
+        food("Gelateria del Teatro", "Rome", "Italy", "IT", at: (41.9000, 12.4698)), food("Da Michele", "Naples", "Italy", "IT", at: (40.8498, 14.2633)),
+        food("Tim Ho Wan", "Hong Kong", nil, "HK", area: "Sham Shui Po", at: (22.3307, 114.1625)), food("Nishiki Market", "Kyoto", "Japan", "JP", at: (35.0050, 135.7649)),
+        food("Borough Market", "London", "UK", "GB", at: (51.5055, -0.0910)), food("Flat White", "London", "UK", "GB", area: "Soho", at: (51.5137, -0.1345)),
+        food("La Boqueria", "Barcelona", "Spain", "ES", at: (41.3817, 2.1716)), food("Cafe Louvre", "Prague", "Czech Republic", "CZ", at: (50.0820, 14.4190)),
+        spot("Colosseum", "Rome", "Italy", "IT", at: (41.8902, 12.4922)), spot("Trevi Fountain", "Rome", "Italy", "IT", at: (41.9009, 12.4833)),
+        spot("Jerónimos Monastery", "Lisbon", "Portugal", "PT", at: (38.6979, -9.2068)), spot("Santa Justa Lift", "Lisbon", "Portugal", "PT", at: (38.7121, -9.1394)),
+        spot("Park Güell", "Barcelona", "Spain", "ES", at: (41.4145, 2.1527)), spot("Golden Pavilion", "Kyoto", "Japan", "JP", at: (35.0394, 135.7292)),
+        spot("Little Mermaid", "Copenhagen", "Denmark", "DK", at: (55.6929, 12.5993)), spot("Rosenborg Castle", "Copenhagen", "Denmark", "DK", at: (55.6858, 12.5774)),
+        spot("Charlottenburg Palace", "Berlin", "Germany", "DE", at: (52.5209, 13.2957)), spot("Mont Saint-Michel", nil, "France", "FR", at: (48.6361, -1.5115)),
+        spot("Toompea Castle", "Tallinn", "Estonia", "EE", at: (59.4357, 24.7372)), spot("V&A", "London", "UK", "GB", at: (51.4966, -0.1722)),
+        spot("The Met", "New York", "USA", "US", at: (40.7794, -73.9632)), spot("Dom Luís I Bridge", "Porto", "Portugal", "PT", at: (41.1400, -8.6094)),
+    ]
+    private static let notThere8: [Case] = [
+        food("Golden Spoon Kitchen", "London", "UK", nil), food("Osteria della Luna Storta", "Rome", "Italy", nil), food("Bar Sirena Azul", "Barcelona", "Spain", nil),
+        food("Kohvik Udu", "Tallinn", "Estonia", nil), food("Mirror Noodle House", "New York", "USA", nil), food("Casa Andorinha", "Lisbon", "Portugal", nil),
+        spot("Whispering Garden", "London", "UK", nil), spot("Sunset Rooftop", "Lisbon", "Portugal", nil), spot("Secret Staircase", "Paris", "France", nil),
+        spot("Emerald Pool", "Rome", "Italy", nil), spot("Colosseum", "Paris", "France", nil), spot("Golden Pavilion", "Lisbon", "Portugal", nil),
+    ]
+
+    private static let there9: [Case] = [
+        food("L'As du Fallafel", "Paris", "France", "FR", area: "Le Marais", at: (48.8574, 2.3591)), food("Gordon's Wine Bar", "London", "UK", "GB", at: (51.5080, -0.1236)),
+        food("E5 Bakehouse", "London", "UK", "GB", area: "London Fields", at: (51.5424, -0.0573)), food("Bar Luce", "Milan", "Italy", "IT", at: (45.4441, 9.2059)),
+        food("Café A Brasileira", "Lisbon", "Portugal", "PT", area: "Chiado", at: (38.7107, -9.1421)), food("Mercado de San Miguel", "Madrid", "Spain", "ES", at: (40.4154, -3.7090)),
+        food("Torvehallerne", "Copenhagen", "Denmark", "DK", at: (55.6838, 12.5698)), food("Los Tacos No. 1", "New York", "USA", "US", area: "Chelsea Market", at: (40.7424, -74.0060)),
+        food("Monmouth Coffee", "London", "UK", "GB", area: "Borough", at: (51.5053, -0.0913)), food("Ichiran Ramen", "Tokyo", "Japan", "JP", area: "Shibuya", at: (35.6611, 139.7009)),
+        food("Pizzeria Sorbillo", "Naples", "Italy", "IT", at: (40.8503, 14.2553)),
+        spot("St. Peter's Basilica", "Rome", "Italy", "IT", at: (41.9022, 12.4539)), spot("Spanish Steps", "Rome", "Italy", "IT", at: (41.9058, 12.4823)),
+        spot("Sacré-Cœur", "Paris", "France", "FR", at: (48.8867, 2.3431)), spot("Notre Dame", "Paris", "France", "FR", at: (48.8530, 2.3499)),
+        spot("Alexander Nevsky Cathedral", "Tallinn", "Estonia", "EE", at: (59.4358, 24.7394)), spot("Prague Castle", "Prague", "Czech Republic", "CZ", at: (50.0900, 14.4000)),
+        spot("Royal Alcázar", "Seville", "Spain", "ES", at: (37.3831, -5.9902)), spot("Plaza de España", "Seville", "Spain", "ES", at: (37.3772, -5.9869)),
+        spot("Carmo Convent", "Lisbon", "Portugal", "PT", at: (38.7120, -9.1406)), spot("Clérigos Tower", "Porto", "Portugal", "PT", at: (41.1458, -8.6139)),
+        spot("Batalha Monastery", "Batalha", "Portugal", "PT", at: (39.6597, -8.8257)), spot("Schönbrunn Palace", "Vienna", "Austria", "AT", at: (48.1845, 16.3122)),
+        spot("Kinkaku-ji", "Kyoto", "Japan", "JP", at: (35.0394, 135.7292)), spot("Meiji Shrine", "Tokyo", "Japan", "JP", at: (35.6764, 139.6993)),
+        spot("Round Tower", "Copenhagen", "Denmark", "DK", at: (55.6813, 12.5757)), spot("Church of Our Saviour", "Copenhagen", "Denmark", "DK", at: (55.6728, 12.5940)),
+        spot("Vasa Museum", "Stockholm", "Sweden", "SE", at: (59.3280, 18.0914)), spot("Suomenlinna Fortress", "Helsinki", "Finland", "FI", at: (60.1454, 24.9881)),
+        spot("Temppeliaukio Church", "Helsinki", "Finland", "FI", at: (60.1730, 24.9252)), spot("Duomo", "Florence", "Italy", "IT", at: (43.7731, 11.2560)),
+        spot("Boboli Gardens", "Florence", "Italy", "IT", at: (43.7625, 11.2485)), spot("Milan Cathedral", "Milan", "Italy", "IT", at: (45.4642, 9.1916)),
+    ]
+    private static let notThere9: [Case] = [
+        food("Pizzeria Sorbillo", "Palermo", "Italy", nil), food("Torvehallerne", "Stockholm", "Sweden", nil), food("Gordon's Wine Bar", "Bristol", "UK", nil),
+        food("Bar Fantasma Rosa", "Madrid", "Spain", nil), food("Moonlight Dumpling House", "London", "UK", nil),
+        spot("Sacré-Cœur", "Lyon", "France", nil), spot("Vasa Museum", "Oslo", "Norway", nil), spot("Schönbrunn Palace", "Salzburg", "Austria", nil),
+        spot("Clérigos Tower", "Lisbon", "Portugal", nil), spot("Castle of Echoes", "Lisbon", "Portugal", nil), spot("Museum of Lost Socks", "Berlin", "Germany", nil),
+        spot("Hidden Lantern Garden", "Kyoto", "Japan", nil),
+    ]
+
+    /// Where the right one is, for the places the rule isn't sure of and the sets don't say it of.
+    private static let known: [String: (Double, Double)] = [
+        "Roscioli": (41.8942, 12.4743), "Uffizi Gallery": (43.7679, 11.2555), "Kadriorg Park": (59.4392, 24.7931), "Sagrada Família": (41.4036, 2.1744),
+        "Sukiyabashi Jiro": (35.6726, 139.7641), "Pujol": (19.4324, -99.1947), "Louvre Museum": (48.8610, 2.3359), "Fushimi Inari Taisha": (34.9671, 135.7733),
+        "Trolltunga": (60.1332, 6.7547), "Alhambra": (37.1767, -3.5897), "Da Enzo al 29": (41.8881, 12.4778), "F12": (59.3287, 18.0600), "Taberna da Rua das Flores": (38.7100, -9.1436),
+        "Pena Palace": (38.7876, -9.3905), "Time Out Market": (38.7071, -9.1457), "Prolog Coffee Bar": (55.6682, 12.5576), "Calouste Gulbenkian Museum": (38.7378, -9.1535),
+        "Museu Nacional do Azulejo": (38.7249, -9.1135), "Castelo de São Jorge": (38.7139, -9.1335), "MAAT": (38.6960, -9.1934), "Louisiana Museum of Modern Art": (55.9692, 12.5424),
+    ]
+
     @Test func findsWhatIsThereAndNothingElse() async throws {
         let (there, notThere) = switch ProcessInfo.processInfo.environment["FOND_REAL_MAP"] {
         case "2": (Self.there2, Self.notThere2)
@@ -128,24 +186,43 @@ import Testing
         case "6": (Self.there6, Self.notThere6)
         case "5": (Self.there5, Self.notThere5)
         case "7": (Self.there7, Self.notThere7)
+        case "8": (Self.there8, Self.notThere8)
+        case "9": (Self.there9, Self.notThere9)
         default: (Self.there, Self.notThere)
         }
         let map = RealAppleMap()
         var middles: [String: Spot?] = [:] // SavedMap remembers them too, because Apple limits these as well
         var (right, missed, wrong, firstWrong) = (0, 0, 0, 0)
+        var (askedRight, askedToChoose, askedWrong) = (0, 0, 0)
+        /// Some sets are more than Apple allows in a minute.
+        func patient<T>(_ ask: () async throws -> T) async throws -> T {
+            do { return try await ask() } catch AppleMapError.tooMany {
+                try await Task.sleep(for: .seconds(61))
+                return try await ask()
+            }
+        }
+        func middle(_ name: String) async throws -> Spot? {
+            if let known = middles[name] { return known }
+            let found = try await patient { try await map.city(name) }
+            middles[name] = .some(found)
+            return found
+        }
         for item in there + notThere {
             let wanted = Wanted(try place(item), in: item.category)
-            var spots: [Spot] = [], searches = 0
-            let match = try await wanted.find {
-                let found = try await map.search($0)
+            var spots: [Spot] = [], all: [Spot] = [], searches = 0
+            let match = try await wanted.find { words in
+                let found = try await patient { try await map.search(words) }
                 if searches == 0 { spots = found }
+                all += found
                 searches += 1
                 return found
-            } middle: {
-                if let known = middles[$0] { return known }
-                let found = try await map.city($0)
-                middles[$0] = .some(found)
-                return found
+            } middle: { try await middle($0) }
+            let suggested = match == nil ? try await wanted.suggestions(in: all) { try await middle($0) } : []
+            if let first = suggested.first {
+                let at = item.at ?? Self.known[item.name].map { CLLocation(latitude: $0.0, longitude: $0.1) }
+                func isIt(_ spot: Spot) -> Bool { item.expected != nil && at.map { $0.distance(from: spot.location) < Wanted.samePlace } == true }
+                if isIt(first) { askedRight += 1 } else if suggested.count > 1 { askedToChoose += 1 } else { askedWrong += 1 }
+                print(isIt(first) ? "asked right" : suggested.count > 1 ? "asked which" : "ASKED WRONG", wanted.searchWords, "->", suggested.map { "\($0.name), \($0.fullAddress ?? "-")" }.joined(separator: " | "))
             }
             let isRight = item.expected == nil ? match == nil : match?.country == item.expected && Wanted.words(match!.name) == Wanted.words(item.called ?? item.name) && item.at.map { $0.distance(from: match!.location) < 500 } != false
             if isRight { right += 1 } else if match == nil { missed += 1 } else { wrong += 1 }
@@ -153,7 +230,9 @@ import Testing
             print(isRight ? "ok    " : match == nil ? "missed" : "WRONG ", wanted.searchWords, "->", match.map { "\($0.name), \($0.within)" } ?? "none", "| first of \(spots.count):", spots.first.map { "\($0.name), \($0.city ?? "-")" } ?? "-", searches > 1 ? "| asked again" : "")
         }
         print("\(there.count) real, \(notThere.count) not: \(right) right, \(missed) missed, \(wrong) wrong. Taking the first result: at least \(firstWrong) wrong")
+        print("Of the \(missed) missed: \(askedRight) asked about with the right one first, \(askedWrong) with only a wrong one, \(askedToChoose) a choice of several")
         #expect(wrong == 0)
+        #expect(askedWrong <= 1)
     }
 
     private func place(_ item: Case) throws -> Place {
@@ -161,5 +240,5 @@ import Testing
         return Place(name: item.name, source: .creator, address: detail(item.address), area: detail(item.area), city: detail(item.city), country: detail(item.country))
     }
     private static func food(_ name: String, _ city: String?, _ country: String?, _ expected: String?, area: String? = nil, called: String? = nil, at: (Double, Double)? = nil, address: String? = nil) -> Case { Case(name: name, city: city, country: country, category: .foodPlace, area: area, expected: expected, called: called, at: at.map { CLLocation(latitude: $0.0, longitude: $0.1) }, address: address) }
-    private static func spot(_ name: String, _ city: String?, _ country: String?, _ expected: String?, area: String? = nil, called: String? = nil) -> Case { Case(name: name, city: city, country: country, category: .travelSpot, area: area, expected: expected, called: called, at: nil, address: nil) }
+    private static func spot(_ name: String, _ city: String?, _ country: String?, _ expected: String?, area: String? = nil, called: String? = nil, at: (Double, Double)? = nil) -> Case { Case(name: name, city: city, country: country, category: .travelSpot, area: area, expected: expected, called: called, at: at.map { CLLocation(latitude: $0.0, longitude: $0.1) }, address: nil) }
 }
