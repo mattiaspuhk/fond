@@ -102,6 +102,19 @@ describe('a page somebody saved', () => {
     expect(claude.requests[1]!.system).toContain('written by a stranger');
   });
 
+  it('with a recipe: a guess for one amount takes nothing from the rest, and no amount is given to another ingredient', async () => {
+    web[URL_] = html({ title: 'FAKE satay', body: data({ '@type': 'Recipe', name: 'FAKE satay', recipeIngredient: ['For the sauce', '2 tbsp peanut butter, warmed', 'coconut milk, shaken', '1 tbsp butter, melted'], recipeInstructions: 'Stir.' }) });
+    const sauce = (name: string, preparation: string, amount: Parameters<typeof claimedIngredient>[1]) => ({ ...claimedIngredient(name, amount), part: 'sauce', preparation });
+    const claim = claimedRecipe({ ingredients: [
+      sauce('peanut butter', 'warmed', claimedAmount('2 tbsp', 2, 'tbsp', '2 tbsp peanut butter')),
+      sauce('coconut milk', 'shaken', { ...claimedAmount('200 ml', 200, 'ml', null), source: 'estimated' }),
+      sauce('butter', 'melted', claimedAmount('2 tbsp', 2, 'tbsp', '2 tbsp peanut butter')),
+    ] });
+    const { first } = await save(URL_, fakeClaude({ ...foodPlace, category: 'recipe' }, claim));
+    const from = (source: string) => ({ source: 'website', part: 'sauce', amount: { source } });
+    expect(first.recipe!.ingredients).toMatchObject([{ ...from('website'), preparation: 'warmed' }, { ...from('estimated'), preparation: 'shaken' }, { ...from('estimated'), preparation: 'melted' }]);
+  });
+
   it('about a restaurant: the place is the website\'s, without asking Claude for it', async () => {
     web[URL_] = html({ title: 'Bao Example, Soho', body: data(bao) });
     const claude = fakeClaude({ ...foodPlace, title: 'Bao Example' });

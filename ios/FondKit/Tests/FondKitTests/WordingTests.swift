@@ -85,6 +85,7 @@ struct RecipeWordingTests {
         #expect(try read("estimated") == ["Miso", "Probably 2 tbsp", "Fond's guess"])
         let none = try ingredient("")
         #expect([none.howMuch, none.origin] == [nil, "Amount not given"])
+        #expect(try ingredient("", source: "website").origin == "From the website, amount not given")
     }
 
     @Test func anIngredientNobodyNamedIsAGuessAsAWhole() throws {

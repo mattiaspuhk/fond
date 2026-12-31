@@ -227,6 +227,7 @@ public final class SampleServer: ClientTransport {
         {"name":"soy sauce","source":"creator","part":"sauce","amount":{"value":"2 tbsp","source":"creator"},"optional":false},
         {"name":"rice vinegar","source":"creator","part":"sauce","amount":{"value":"1 tbsp","source":"estimated"},"optional":false},
         {"name":"honey","source":"creator","part":"sauce","optional":false},
+        {"name":"sesame seeds","source":"website","part":"sauce","optional":false},
         {"name":"spring onions","source":"estimated","part":"sauce","optional":false}],
         "steps":[{"value":"Fry the eggs in hot oil until the edges are crisp.","source":"creator"},{"value":"Warm the sauce for 2 minutes.","source":"website"},{"value":"Scatter over the spring onions.","source":"estimated"}],
         "website_url":"https://fond.example/crispy-chilli-eggs"}

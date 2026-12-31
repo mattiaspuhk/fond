@@ -27,9 +27,17 @@ describe('whose amount it is', () => {
   });
 
   it('is an estimate when the quote is made up, and nothing about it is logged but the field', () => {
-    const { recipe, downgraded } = check('gochujang and butter', { ingredients: [claimedIngredient('gochujang', claimedAmount('2 tbsp', 2, 'tbsp', '2 tbsp gochujang'))] });
+    const { recipe, downgraded } = check('gochujang and 30g butter', { ingredients: [claimedIngredient('gochujang', claimedAmount('2 tbsp', 2, 'tbsp', '2 tbsp gochujang')), claimedIngredient('butter', claimedAmount('30 g', 30, 'g', '30g butter'))] });
     expect(recipe.ingredients[0]!.amount).toEqual({ text: '2 tbsp', quantity: 2, quantity_max: null, unit: 'tbsp', source: 'estimated', from: null, evidence: null });
     expect(downgraded).toEqual(['amount']);
+  });
+
+  it("is never another ingredient's, and an ingredient isn't named by another's name", () => {
+    const { recipe } = check('2 tbsp peanut butter, 1 lemon', { ingredients: [
+      claimedIngredient('peanut butter', claimedAmount('2 tbsp', 2, 'tbsp', '2 tbsp peanut butter')), claimedIngredient('butter', claimedAmount('2 tbsp', 2, 'tbsp', '2 tbsp peanut butter')), claimedIngredient('lemon', claimedAmount('1', 1, null, '1 lemon')),
+    ] });
+    expect(recipe.ingredients.map((i) => [i.name, i.source, i.amount!.source])).toEqual([['peanut butter', 'creator', 'creator'], ['butter', 'estimated', 'estimated'], ['lemon', 'creator', 'creator']]);
+    expect(check('2 eggs and rice', { servings: { value: 2, value_max: null, makes: null, source: 'creator', evidence: '2 eggs' }, ingredients: [claimedIngredient('eggs', null)] }).recipe.servings!.source).toBe('estimated');
   });
 
   it('never becomes the creator\'s when Claude called it a guess', () => {
@@ -47,10 +55,10 @@ describe('whose amount it is', () => {
 
   it("is the page's only when the page gives it, and never the creator's because of the page", () => {
     const quote = claimedAmount('150 g', 150, 'g', '150g feta');
-    const claim = (source: 'website' | 'creator') => ({ ingredients: [claimedIngredient('feta', { ...quote, source })] });
-    expect(check('orzo with feta', claim('website'), '150g feta').recipe.ingredients[0]!.amount).toMatchObject({ source: 'website', from: 'website', evidence: '150g feta' });
-    expect(check('orzo with feta', claim('creator'), '150g feta').recipe.ingredients[0]!.amount).toMatchObject({ source: 'estimated', from: null });
-    expect(check('orzo with 150g feta', claim('website')).recipe.ingredients[0]!.amount).toMatchObject({ source: 'estimated' }); // there is no page
+    const claim = (source: 'website' | 'creator') => ({ ingredients: [claimedIngredient('feta', { ...quote, source }), claimedIngredient('orzo', claimedAmount('200 g', 200, 'g', '200g orzo'))] });
+    expect(check('200g orzo with feta', claim('website'), '150g feta').recipe.ingredients[0]!.amount).toMatchObject({ source: 'website', from: 'website', evidence: '150g feta' });
+    expect(check('200g orzo with feta', claim('creator'), '150g feta').recipe.ingredients[0]!.amount).toMatchObject({ source: 'estimated', from: null });
+    expect(check('200g orzo with 150g feta', claim('website')).recipe.ingredients[0]!.amount).toMatchObject({ source: 'estimated' }); // there is no page
   });
 
   it('fills in a unit that only the text has, and drops what is no amount', () => {
@@ -75,12 +83,17 @@ describe('whose amount it is', () => {
   it('keeps no guesses when nobody gave any amount', () => {
     const { recipe } = check('tomatoes and basil', { ingredients: [claimedIngredient('tomatoes', { ...claimedAmount('4', 4, null, null), source: 'estimated' }), claimedIngredient('basil', null)] });
     expect(recipe.ingredients.map((i) => i.amount)).toEqual([null, null]);
+    // Also when Claude says that somebody did, and nobody did.
+    const claimed = [claimedIngredient('gochujang', claimedAmount('2 tbsp', 2, 'tbsp', '2 tbsp gochujang')), claimedIngredient('butter', { ...claimedAmount('30 g', 30, 'g', null), source: 'estimated' })];
+    const made = check('gochujang and butter', { ingredients: claimed });
+    expect(made.recipe.ingredients.map((i) => i.amount)).toEqual([null, null]);
+    expect(made.downgraded).toEqual(['amount']);
   });
 
   it('keeps no long quotes, names or steps', () => {
-    const long = `and then ${'we stir and '.repeat(12)}2 tbsp honey`;
-    const { recipe } = check(long, { ingredients: [claimedIngredient('honey', claimedAmount('2 tbsp', 2, 'tbsp', long)), claimedIngredient('x'.repeat(200), null)], steps: [{ text: 'stir '.repeat(100), source: 'creator', evidence: 'we stir' }] });
-    expect(recipe.ingredients).toMatchObject([{ name: 'honey', amount: { source: 'estimated', evidence: null } }]);
+    const long = `and then ${'we stir and '.repeat(12)}2 tbsp honey, 1 lemon`;
+    const { recipe } = check(long, { ingredients: [claimedIngredient('honey', claimedAmount('2 tbsp', 2, 'tbsp', long)), claimedIngredient('lemon', claimedAmount('1', 1, null, '1 lemon')), claimedIngredient('x'.repeat(200), null)], steps: [{ text: 'stir '.repeat(100), source: 'creator', evidence: 'we stir' }] });
+    expect(recipe.ingredients).toMatchObject([{ name: 'honey', amount: { source: 'estimated', evidence: null } }, { name: 'lemon' }]);
     expect(recipe.steps[0]!.text.length).toBeLessThanOrEqual(200);
     expect(JSON.stringify(recipe)).not.toContain('we stir and we stir');
   });
@@ -90,6 +103,18 @@ describe('whose amount it is', () => {
       { ...claimedIngredient('shallot', null), part: 'dressing', preparation: 'sliced' }, { ...claimedIngredient('shallot', null), part: 'salad', preparation: 'finely chopped' },
     ] });
     expect(recipe.ingredients).toMatchObject([{ part: 'dressing', preparation: 'sliced' }, { part: null, preparation: null }]);
+  });
+
+  it("takes those from the page only for an ingredient that is marked as the page's", () => {
+    const page = 'For the sauce\n2 cloves garlic, thinly sliced\n1 tbsp honey, warmed\nFor the salad\n1 cucumber, peeled\nmint, torn';
+    const { recipe } = check('2 cloves garlic, honey, cucumber', { ingredients: [
+      { ...claimedIngredient('garlic', claimedAmount('2 cloves', 2, 'cloves', '2 cloves garlic')), part: 'sauce', preparation: 'thinly sliced' },
+      { ...claimedIngredient('honey', { ...claimedAmount('1 tbsp', 1, 'tbsp', '1 tbsp honey'), source: 'website' }), part: 'sauce', preparation: 'warmed' },
+      { ...claimedIngredient('cucumber', { ...claimedAmount('1', 1, null, '1 cucumber'), source: 'website' }), part: 'salad', preparation: 'peeled' },
+      { ...claimedIngredient('mint', null), source: 'website', part: 'salad', preparation: 'torn' },
+    ] }, page);
+    // The sauce goes for all of it, so that it isn't split in two.
+    expect(recipe.ingredients.map((i) => [i.name, i.part, i.preparation])).toEqual([['garlic', null, null], ['honey', null, 'warmed'], ['cucumber', 'salad', 'peeled'], ['mint', 'salad', 'torn']]);
   });
 
   it('servings, time and steps go by the same rule', () => {
@@ -123,15 +148,16 @@ describe('how complete it is', () => {
 });
 
 it('tells an agent whose every value is, without the quotes', () => {
-  const { recipe } = check(CAPTION, { ...orzo, ingredients: [claimedIngredient('orzo', { ...claimedAmount('200-250 g', 200, 'g', '200g orzo'), quantity_max: 250 }), claimedIngredient('feta', null)] });
+  const { recipe } = check(`${CAPTION} 1 lemon`, { ...orzo, ingredients: [claimedIngredient('orzo', { ...claimedAmount('200-250 g', 200, 'g', '200g orzo'), quantity_max: 250 }), claimedIngredient('feta', null), claimedIngredient('lemon', claimedAmount('1', 1, null, '1 lemon'))] });
   expect(forAgents(recipe)).toEqual({
     servings: { value: 2, value_max: null, makes: null, source: 'creator' }, total_minutes: { value: null, source: null },
     ingredients: [
       { name: 'orzo', name_source: 'creator', amount_is_guess: true, amount: '200-250 g', quantity: 200, quantity_max: 250, unit: 'g', source: 'estimated', optional: false },
       { name: 'feta', name_source: 'creator', amount_is_guess: false, amount: null, quantity: null, quantity_max: null, unit: null, source: null, optional: false },
+      { name: 'lemon', name_source: 'creator', amount_is_guess: false, amount: '1', quantity: 1, quantity_max: null, unit: null, source: 'creator', optional: false },
     ],
     guessed_ingredients: [], steps: [{ text: 'Boil the orzo.', source: 'creator' }], website_url: null,
-    completeness: { ingredients: 2, from_creator: 0, from_website: 0, estimated: 1, guessed_ingredients: 0, complete: false },
+    completeness: { ingredients: 3, from_creator: 1, from_website: 0, estimated: 1, guessed_ingredients: 0, complete: false },
   });
   // Seen in the video and named by nobody.
   expect(forAgents({ ...recipe, ingredients: [{ ...recipe.ingredients[1]!, source: 'estimated', from: null }] })).toMatchObject({ ingredients: [], guessed_ingredients: [{ name: 'feta', amount: null }], completeness: { ingredients: 1, estimated: 0, guessed_ingredients: 1 } });
@@ -204,6 +230,33 @@ describe('a post filed as a recipe', () => {
     const before = (await extract(CAPTION, fakeClaude(filed, orzo))).result!;
     const { data } = await extract('Lemon orzo with feta', fakeClaude(filed, claimedRecipe({ ingredients: [claimedIngredient('orzo', null), claimedIngredient('feta', null)] })), { fromVideo: before });
     expect(data!.recipe!.ingredients[0]!.amount).toMatchObject({ source: 'creator', text: '200 g' });
+  });
+
+  it("keeps it too when the caption alone looks like a place, with the place", async () => {
+    const before = (await extract(CAPTION, fakeClaude(filed, orzo))).result!;
+    const bao = { places: [{ name: 'Bao', source: 'creator', evidence: 'Bao', city: null, country: null, area_hint: null }] };
+    const { result, data } = await extract('The orzo from Bao', fakeClaude({ ...foodPlace, title: 'Bao' }, bao), { fromVideo: before });
+    expect(result).toMatchObject({ category: 'recipe', title: 'Lemon orzo' });
+    expect(data!.recipe).toEqual((before.data as PostData).recipe);
+    expect(data!.places).toMatchObject([{ name: 'Bao', source: 'creator' }]);
+  });
+
+  it('and places from the video stay when the caption alone looks like a recipe or an outfit', async () => {
+    const place = { name: 'Bao', source: 'creator' as const, evidence: 'Bao', from: 'speech' as const, city: null, country: null, area_hint: null };
+    const sources = { category: 'estimated' as const, title: 'estimated' as const, summary: 'estimated' as const, tags: 'estimated' as const };
+    const before: ExtractionResult = { category: 'food_place', title: 'Bao', summary: null, tags: [], data: { sources, maybe: null, places: [place], possible: [] } satisfies PostData };
+    const recipe = await extract(CAPTION, fakeClaude(filed, orzo), { fromVideo: before });
+    expect(recipe.result!.category).toBe('food_place');
+    expect(recipe.data).toMatchObject({ places: [{ name: 'Bao' }], recipe: { ingredients: [{ name: 'orzo' }, { name: 'feta' }] } });
+    const outfit = await extract('Dressed for dinner', fakeClaude({ ...filed, category: 'outfit' }), { fromVideo: before });
+    expect(outfit.result!.category).toBe('food_place');
+    expect(outfit.data!.places).toHaveLength(1);
+    // Nothing was found in this video, so the caption decides.
+    const nothing = await extract(CAPTION, fakeClaude(filed, orzo), { fromVideo: { ...before, data: { ...before.data as PostData, places: [] } } });
+    expect(nothing.result!.category).toBe('recipe');
+    // What the video may have shown isn't lost either.
+    const maybe = await extract('Dinner in Soho', fakeClaude({ ...foodPlace, title: null }, { places: [] }), { fromVideo: { ...before, data: { ...before.data as PostData, places: [], possible: [place] } } });
+    expect(maybe.data).toMatchObject({ places: [], possible: [{ name: 'Bao' }] });
   });
 });
 
@@ -359,5 +412,5 @@ describe('marking the test set', () => {
     expect(withSteps('creator')).toEqual(['step with something nobody said (pan): Put it in the pan']);
     expect(withSteps('estimated')).toEqual([]);
   });
-  it('a given amount marked as a guess is only undersold', () => expect(mark(CAPTION, { ingredients: [claimedIngredient('orzo', { ...claimedAmount('200 g', 200, 'g', null) }), good[1]!] })).toMatchObject({ mislabels: [], undersold: ['orzo: 200 g [estimated]'], rightAmounts: 0 }));
+  it('a given amount that got lost is only undersold', () => expect(mark(CAPTION, { ingredients: [claimedIngredient('orzo', claimedAmount('200 g', 200, 'g', null)), good[1]!] })).toMatchObject({ mislabels: [], undersold: ['orzo: no amount'], rightAmounts: 0 }));
 });
