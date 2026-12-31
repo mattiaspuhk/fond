@@ -8,7 +8,7 @@ import Testing
         .ok(#"{"saves":[\#(saves.joined(separator: ","))],"link_count":\#(links)\#(next.map { #","next":"\#($0)""# } ?? "")}"#)
     }
     private func link(_ id: String, _ day: String = "2023-03-04", more: String = "") -> String {
-        #"{"id":"\#(id)","saved_at":"\#(day)T12:00:00.000Z","category":"other","done":false,"places":[],"state":"link_only","url":"https://www.instagram.com/p/FAKE/"\#(more)}"#
+        #"{"id":"\#(id)","saved_at":"\#(day)T12:00:00.000Z","category":"other","done":false,"places":[],"tips":[],"state":"link_only","url":"https://www.instagram.com/p/FAKE/"\#(more)}"#
     }
     private func reading(_ id: String) -> String { save(id, #""places":[],"state":"reading",\#(site)"#, category: "other") }
 
@@ -84,11 +84,12 @@ import Testing
     }
 
     @Test func aPageThatHasToWaitForTomorrowSaysSo() async throws {
-        let paused = save("new", #""places":[],"state":"reading","paused_until":"2026-12-31T00:05:00.000Z",\#(site)"#, category: "other")
+        let later = Date.now.addingTimeInterval(3600).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        let paused = save("new", #""places":[],"state":"reading","paused_until":"\#(later)",\#(site)"#, category: "other")
         let list = SavesList(session: FakeServer(.ok(#"{"save":\#(reading("new")),"is_new":true}"#), .ok(paused), .fails(CancellationError())).session().0)
         let added = try await list.add(linkIn: "example.com/orzo")
         await list.follow(added.save, askingEvery: .zero)
-        #expect(list.reading.pause(now: .now.addingTimeInterval(-3600))?.contains("1 save is waiting") == true) // every date is now, in these tests
+        #expect(list.reading.pause()?.contains("1 save is waiting") == true)
     }
 
     // MARK: Old saves

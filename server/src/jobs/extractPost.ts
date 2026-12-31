@@ -95,10 +95,10 @@ export async function videosNowAllowed(db: Db, extractor: Pick<Extractor, 'versi
   return allowed;
 }
 
-/** Posts filed as recipes by an older version that didn't write the recipe down. Normally they too wait for the next save. */
-export async function recipesNotRead(db: Db, { version }: Pick<Extractor, 'version'>): Promise<string[]> {
+/** Posts read by an older version that wrote less down: no recipe, or not what's good to know. Normally they too wait for the next save. */
+export async function readForLess(db: Db, { version }: Pick<Extractor, 'version'>): Promise<string[]> {
   const left = await db.select({ postId: extractions.postId }).from(extractions).where(and(
-    eq(extractions.isCurrent, true), eq(extractions.category, 'recipe'), ne(extractions.pipelineVersion, version), sql`${extractions.data}->'recipe' is null`));
+    eq(extractions.isCurrent, true), ne(extractions.pipelineVersion, version), sql`${extractions.data} is not null and ${extractions.data}->'details' is null`));
   return left.map(({ postId }) => postId);
 }
 

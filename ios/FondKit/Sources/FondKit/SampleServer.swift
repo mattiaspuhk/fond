@@ -47,7 +47,7 @@ public final class SampleServer: ClientTransport {
             if site.hasSuffix("instagram.com") { return Self.refused(.fromInstagram) }
             if site.hasSuffix("tiktok.com") { return Self.refused(.fromTiktok) }
             let had = saves.withLock { saves in saves.first { $0.url == url.absoluteString } }
-            let save = had ?? Save(id: "sample-link-\(UUID())", savedAt: .now, category: .other, places: [], state: .reading, url: url.absoluteString, website: .init(site: site), done: false)
+            let save = had ?? Save(id: "sample-link-\(UUID())", savedAt: .now, category: .other, places: [], tips: [], state: .reading, url: url.absoluteString, website: .init(site: site), done: false)
             if had == nil { saves.withLock { $0.insert(save, at: 0) } }
             answer = String(decoding: try JSONEncoder.fond.encode(Components.Schemas.SavedLink(save: save, isNew: had == nil)), as: UTF8.self)
         case "getSave":
@@ -152,38 +152,38 @@ public final class SampleServer: ClientTransport {
             save(0.02, "other", state: "reading"),
             save(0.4, "food_place", title: "The noodles worth queueing for", places: [
                 #"{"name":"Tiny Noodle Bar","source":"creator","area":{"value":"Soho","source":"creator"},"city":{"value":"London","source":"estimated"}}"#,
-            ]),
-            save(3, "travel_spot", title: "Five views in Lisbon worth the climb", places: (1...5).map { #"{"name":"Viewpoint \#($0)","source":"creator"}"# }),
-            save(26, "travel_spot", places: [#"{"name":"Cadini di Misurina","source":"estimated","country":{"value":"Italy","source":"estimated"}}"#]),
+            ], says: says("Hand-pulled noodles in a room with twelve seats", "A counter with twelve seats and one cook, who pulls the noodles to order. The broth is the reason people queue.", "get: Cumin lamb noodles", "get: Smacked cucumber on the side", "price: About £14 a bowl", "when: Before 12 or after 2:30, when the queue is short", "booking: Walk-ins only")),
+            save(3, "travel_spot", title: "Five views in Lisbon worth the climb", places: (1...5).map { #"{"name":"Viewpoint \#($0)","source":"creator"}"# }, says: says("Five climbs, each with a different side of the city", "Five lookouts over Lisbon that take a climb. They are close enough to walk from one to the next in a day.", "why @ Viewpoint 1: The whole river, and the bridge at the end of it", "when @ Viewpoint 1: Sunrise, before the tour groups", "why @ Viewpoint 2: The castle right across from you", "getting_there @ Viewpoint 3: Take the lift from the square below", "why @ Viewpoint 4: The quiet one, with a kiosk that sells coffee", "good_to_know: Wear shoes with grip, because the stones are slippery")),
+            save(26, "travel_spot", places: [#"{"name":"Cadini di Misurina","source":"estimated","country":{"value":"Italy","source":"estimated"}}"#], says: says("Jagged peaks a short walk from the car park", "A row of sharp peaks above a lake, seen from a ledge at the end of an easy path.", "getting_there: Park at the hut and walk for 20 minutes", "when: Late afternoon, when the rock turns orange")),
             save(27, "other", state: "reading", more: #","paused_until":"\#(Date.now.addingTimeInterval(9 * 3600).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))""#),
-            save(50, "recipe", title: "One-pan orzo with lemon and feta", more: complete),
-            save(75, "outfit", title: "Three ways to wear a linen jacket"),
-            save(200, "home_tech", title: "A lamp that clips onto a shelf"),
+            save(50, "recipe", title: "One-pan orzo with lemon and feta", says: says("One pan and very little washing up", "Orzo that cooks in its own stock and ends up creamy without any cream. Dinner for two on a weeknight.", "good_to_know: Any small pasta works", "good_to_know: Add a splash of water when it gets too thick"), more: complete),
+            save(75, "outfit", title: "Three ways to wear a linen jacket", says: says("Over a white tee, belted, or with the sleeves pushed up", "One linen jacket worn three ways, from a day at work to dinner.", "get: Linen jacket over a white tee", "get: Belted, with wide trousers", "get: Sleeves pushed up, with loafers")),
+            save(200, "home_tech", title: "A lamp that clips onto a shelf", says: says("Rechargeable, dims, and needs no drilling", "A small lamp for a dark bookshelf in a rented flat. It clips on and charges by cable.", "price: £25", "good_to_know: One charge lasts about a week")),
             save(220, "food_place", places: [#"{"name":"Casa Lume","source":"estimated","city":{"value":"Porto","source":"estimated"}}"#]),
-            save(230, "food_place", places: [#"{"name":"The Long Table","source":"creator","area":{"value":"Peckham","source":"creator"},"city":{"value":"London","source":"creator"}}"#], more: #","url":"https://www.instagram.com/","note":"Book the window seat""#),
+            save(230, "food_place", places: [#"{"name":"The Long Table","source":"creator","area":{"value":"Peckham","source":"creator"},"city":{"value":"London","source":"creator"}}"#], says: says("One long table and whatever came in that morning", "Everybody sits at the same table and eats the same four courses.", "price: £45 for four courses", "booking: Tables for the month open on the 1st"), more: #","url":"https://www.instagram.com/","note":"Book the window seat""#),
             save(231, "travel_spot", title: "A long weekend in Lisbon", places: [
                 #"{"name":"Pastéis de Belém","source":"creator","city":{"value":"Lisbon","source":"creator"},"country":{"value":"Portugal","source":"estimated"}}"#,
                 #"{"name":"Castelo de São Jorge","source":"estimated","city":{"value":"Lisbon","source":"estimated"},"country":{"value":"Portugal","source":"estimated"}}"#,
                 #"{"name":"Lumo Bakery","source":"creator","area":{"value":"Alfama","source":"creator"},"city":{"value":"Lisbon","source":"creator"},"found_name":"Lumo Bakery, Lisbon"}"#,
                 #"{"name":"Lumo Bakery","source":"creator","city":{"value":"Porto","source":"estimated"},"found_name":"Lumo Bakery, Porto"}"#,
-            ]),
-            save(232, "travel_spot", places: [#"{"name":"Uffizi Gallery","source":"creator","city":{"value":"Florence","source":"creator"}}"#]),
-            save(233, "food_place", places: [#"{"name":"Hofbräuhaus","source":"creator","city":{"value":"Munich","source":"creator"},"found_name":"Hofbräuhaus","apple_place_id":"I45243EBBC6AACD41"}"#]),
-            save(234, "food_place", places: [#"{"name":"Katz's Delicatessen","source":"creator","city":{"value":"New York","source":"estimated"}}"#]),
+            ], says: says("Tarts, a castle with peacocks and two bakeries", "Four stops for a long weekend, mostly on foot.", "get @ Pastéis de Belém: Warm custard tarts with cinnamon", "good_to_know @ Pastéis de Belém: Skip the takeaway line and sit inside", "why @ Castelo de São Jorge: Peacocks, and the river below you", "getting_there: Tram 28 stops near all of them")),
+            save(232, "travel_spot", places: [#"{"name":"Uffizi Gallery","source":"creator","city":{"value":"Florence","source":"creator"}}"#], says: says("Botticelli without the crowd", "The gallery with the Birth of Venus. An early ticket gives you the first rooms nearly to yourself.", "when: The first slot of the day", "booking: Book online a few days ahead")),
+            save(233, "food_place", places: [#"{"name":"Hofbräuhaus","source":"creator","city":{"value":"Munich","source":"creator"},"found_name":"Hofbräuhaus","apple_place_id":"I45243EBBC6AACD41"}"#], says: says("Pretzels as big as a plate", "A beer hall with long tables and a brass band.", "get: A pretzel to share, then the roast pork")),
+            save(234, "food_place", places: [#"{"name":"Katz's Delicatessen","source":"creator","city":{"value":"New York","source":"estimated"}}"#], says: says("Pastrami on rye, cut by hand", "A deli where the meat is cut by hand while you watch.", "get: Pastrami on rye with mustard", "good_to_know: Keep the ticket they give you at the door")),
             save(235, "food_place", title: "The smoked meat sandwich everyone talks about", places: [#"{"name":"Katz's Delicatessen","source":"creator","city":{"value":"New York","source":"creator"}}"#]),
             save(236, "food_place", places: [#"{"name":"Noma","source":"creator","city":{"value":"Copenhagen","source":"creator"}}"#]),
-            save(237, "food_place", places: [#"{"name":"Dishoom","source":"creator","city":{"value":"London","source":"creator"}}"#]), // has several
-            save(238, "travel_spot", places: [#"{"name":"Sky Garden","source":"creator","city":{"value":"City of London","source":"creator"},"usual_city":"London"}"#]),
+            save(237, "food_place", places: [#"{"name":"Dishoom","source":"creator","city":{"value":"London","source":"creator"}}"#], says: says("Bacon naan for breakfast", "A Bombay café that is quieter in the morning than at night.", "get: The bacon naan and a chai", "when: Breakfast, when there is no queue")), // has several
+            save(238, "travel_spot", places: [#"{"name":"Sky Garden","source":"creator","city":{"value":"City of London","source":"creator"},"usual_city":"London"}"#], says: says("Free views over London from a rooftop garden", "A public garden at the top of a tower, with the whole river in view.", "price: Free", "booking: Tickets come out three weeks ahead")),
             save(240, "food_place", title: "Where to eat in Margate", places: (1...4).map { #"{"name":"Table \#($0)","source":"creator"}"# }),
             save(250, "food_place", title: "The tiny bakery behind the station that sells out of cardamom buns before nine every single morning"),
             save(260, "recipe", title: "Crispy chilli eggs", more: partial),
             save(270, "recipe", title: "Slow tomato butter beans", more: withoutAmounts),
             save(280, "recipe", title: "No-knead focaccia"),
             save(290, "outfit", title: "The only white shirt you need"),
-            save(300, "travel_spot", title: "A lake that stays warm until October"),
-            save(310, "home_tech", title: "Hide the cables under your desk"),
-            save(320, "food_place", title: "Bakery Example", places: [#"{"name":"Bakery Example","source":"website","address":{"value":"1 Made-up Street","source":"website"},"city":{"value":"Leeds","source":"website"}}"#], more: page("bakery.example", picture: true), titleSource: "website"),
-            save(330, "recipe", title: "Overnight oats with plums", more: page("oats.example", picture: true) + fromPage, titleSource: "website"),
+            save(300, "travel_spot", title: "A lake that stays warm until October", says: says("Swimming in autumn, with hardly anyone there")),
+            save(310, "home_tech", title: "Hide the cables under your desk", says: says("One wire tray and two clamps", "A tray that clamps under the desk and holds every cable.", "get: One wire tray and two clamps", "good_to_know: It takes ten minutes and no screws")),
+            save(320, "food_place", title: "Bakery Example", places: [#"{"name":"Bakery Example","source":"website","address":{"value":"1 Made-up Street","source":"website"},"city":{"value":"Leeds","source":"website"}}"#], says: says("Sourdough, and buns on Saturdays", "A neighbourhood bakery that sells out by noon.", "when: Open Tuesday to Saturday from 8:00", "get: Cardamom buns, only on Saturdays", by: "website"), more: page("bakery.example", picture: true), titleSource: "website"),
+            save(330, "recipe", title: "Overnight oats with plums", says: says("Breakfast that makes itself overnight", "Oats soaked in milk, with plums on top."), more: page("oats.example", picture: true) + fromPage, titleSource: "website"),
             save(340, "other", title: "How to repair a wool jumper", more: page("mending.example"), titleSource: "website"),
             save(400, "other", state: "unreadable"),
             save(410, "other", state: "unreadable", more: page("closed.example")),
@@ -240,10 +240,19 @@ public final class SampleServer: ClientTransport {
         "steps":[{"value":"Roast the tomatoes slowly with the garlic and oil until they burst.","source":"creator"},{"value":"Stir in the beans and warm them through.","source":"creator"}]}
         """#
 
-    private static func save(_ hoursAgo: Double, _ category: String, title: String? = nil, places: [String] = [], state: String = "read", more: String = "", titleSource: String = "estimated") -> Save {
+    /// Why it's worth coming back to, what it is, and what's good to know: "get: The pork bun", or "why @ Viewpoint 1: The river" for one of several places.
+    private static func says(_ line: String, _ about: String? = nil, _ tips: String..., by source: String = "creator") -> String {
+        let tips = tips.map { tip in
+            let (what, text) = (tip.prefix { $0 != ":" }.split(separator: " @ "), tip.drop { $0 != ":" }.dropFirst(2))
+            return #"{"kind":"\#(what[0])","text":"\#(text)","source":"\#(source)"\#(what.count > 1 ? #","place":"\#(what[1])""# : "")}"#
+        }
+        return #""line":"\#(line)",\#(about.map { #""about":"\#($0)","# } ?? "")"tips":[\#(tips.joined(separator: ","))]"#
+    }
+
+    private static func save(_ hoursAgo: Double, _ category: String, title: String? = nil, places: [String] = [], state: String = "read", says: String = #""tips":[]"#, more: String = "", titleSource: String = "estimated") -> Save {
         let savedAt = Date.now.addingTimeInterval(-hoursAgo * 3600).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
         let title = title.map { #""title":{"value":"\#($0)","source":"\#(titleSource)"},"# } ?? ""
-        let json = #"{"id":"sample-\#(hoursAgo)","saved_at":"\#(savedAt)","category":"\#(category)",\#(title)"places":[\#(places.joined(separator: ","))],"state":"\#(state)","done":false\#(more)}"#
+        let json = #"{"id":"sample-\#(hoursAgo)","saved_at":"\#(savedAt)","category":"\#(category)",\#(title)"places":[\#(places.joined(separator: ","))],\#(says),"state":"\#(state)","done":false\#(more)}"#
         return try! JSONDecoder.fond.decode(Save.self, from: Data(json.utf8)) // our own words, just above
     }
 }
@@ -251,7 +260,7 @@ public final class SampleServer: ClientTransport {
 private extension Save {
     /// Roughly as the server does it, which also puts matching names first.
     func isFound(by search: Components.Schemas.Search) -> Bool {
-        let said: [String?] = [title?.value, note, category.name, author, website?.site] + (recipe?.ingredients.map(\.name) ?? []) + places.flatMap { place -> [String?] in [place.name, place.address?.value, place.area?.value, place.city?.value, place.country?.value] }
+        let said: [String?] = tips.map(\.text) + [title?.value, note, line, about, category.name, author, website?.site] + (recipe?.ingredients.map(\.name) ?? []) + places.flatMap { place -> [String?] in [place.name, place.address?.value, place.area?.value, place.city?.value, place.country?.value] }
         let words = Self.words(said.compactMap(\.self).joined(separator: " "))
         return (search.category == nil || search.category == category)
             && (search.city == nil || places.contains { $0.isIn(search.city!) })

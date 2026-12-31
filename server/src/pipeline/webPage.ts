@@ -1,6 +1,6 @@
 /**
  * Reads a web page somebody saved: its recipe or places from the page's schema.org data, or else what its title and
- * description say. Everything the page says has the source "website". The page itself isn't kept.
+ * description say, and then what's good to know. Everything the page says has the source "website". The page itself isn't kept.
  */
 import type { ExtractionJob, ExtractionResult } from '../jobs/extractPost.ts';
 import type { Category } from '../lib/categories.ts';
@@ -9,6 +9,7 @@ import { NoPage, type FetchPage, type WebPage } from '../web/fetchPage.ts';
 import { pictureAt, type PagePlace } from '../web/pageData.ts';
 import { categorise } from './categorise.ts';
 import { NoUsableAnswer, type AskClaude } from './claude.ts';
+import { extractDetails } from './details.ts';
 import { names, normalise, type Source } from './evidence.ts';
 import { extractPlaces, type FoundPlace, type Sourced } from './places.ts';
 import { shorten, type Material } from './post.ts';
@@ -56,7 +57,7 @@ export async function readWebPage(url: string, job: ExtractionJob, ask: AskClaud
   const plain: ExtractionResult = { category: recipe ? 'recipe' : 'other', title: shorten(title, 60), summary: null, tags: [], data: dataWith({ titleFrom: 'website' }) };
   // Between two tries the site can put other words here, or send us on to somebody else's page.
   const about = fingerprint(page.url, caption);
-  const kept = (job.earlier?.data as PostData | null | undefined)?.filed;
+  const { filed: kept, details: before, ...soFar } = (job.earlier?.data ?? {}) as PostData;
   let filed = kept?.about === about ? kept : undefined;
   if (!filed) {
     await job.keep(plain); // so that it has a name when Claude can't be reached
@@ -64,9 +65,15 @@ export async function readWebPage(url: string, job: ExtractionJob, ask: AskClaud
     filed = answer && { ...answer, about };
     if (filed) await job.keep({ ...plain, category: recipe ? 'recipe' : filed.sure ? filed.category : 'other', summary: filed.summary, tags: filed.tags, data: { ...plain.data, filed } });
   }
-  const done = (result: Partial<ExtractionResult>): ExtractionResult => ({
-    ...plain, summary: filed?.summary ?? null, tags: filed?.tags ?? [], ...result, ...(sameAs && { sameAs }), ...(problems.length && { error: problems.join('. ') }),
-  });
+  /** The last step. The others are paid for by now, unless one of them failed: then a next try asks it again. */
+  const finish = async (found: ExtractionResult): Promise<ExtractionResult> => {
+    const data = found.data as PostData;
+    if (filed) await job.keep({ ...found, data: { ...data, filed, ...(!problems.length && { details: null }) } });
+    const details = filed && (await attempt(extractDetails(ask, material, found.category, data, job)));
+    return { ...found, data: { ...data, ...(details && { details }) } satisfies PostData, ...(sameAs && { sameAs }), ...(problems.length && { error: problems.join('. ') }) };
+  };
+  if (job.earlier && kept && kept === filed && before === null) return finish({ ...job.earlier, data: soFar });
+  const done = (result: Partial<ExtractionResult>) => finish({ ...plain, summary: filed?.summary ?? null, tags: filed?.tags ?? [], ...result });
 
   if (recipe) {
     const found = await attempt(extractRecipe(ask, { ...material, words: { caption: '', screen: '', speech: '' }, page: asText(recipe) }, job));

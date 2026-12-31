@@ -1,7 +1,7 @@
 import FondKit
 import SwiftUI
 
-/// A save on the board: its name, as large as fits, and one short detail.
+/// A save on the board: its name, as large as fits, where it is, and why it was worth saving.
 struct SaveCard: View {
     let save: Save
     let width: CGFloat
@@ -16,8 +16,14 @@ struct SaveCard: View {
             VStack(alignment: .leading, spacing: 13) {
                 FittedName(fit: NameFitCache.fit(save.name, isGuess: save.isGuess, width: width - 2 * Self.padding, sizes: typeSize.isAccessibilitySize ? .wideCard : save.picture == nil ? .card : .cardWithPicture))
                 // Words from strangers' posts, so never read as formatting or links.
-                // At its own height, because the card's is rounded to whole pixels, and a hair too little would cut off the second line.
-                if let detail = save.detail { Text(verbatim: detail).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true) }
+                // At their own height, because the card's is rounded to whole pixels, and a hair too little would cut off the last line.
+                if save.detail != nil || save.reason != nil {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let detail = save.detail { Text(verbatim: detail).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true) }
+                        if let reason = save.reason { Text(verbatim: reason).lineLimit(4).fixedSize(horizontal: false, vertical: true) }
+                    }
+                    .font(.subheadline)
+                }
             }
             .padding(Self.padding)
         }
@@ -28,7 +34,7 @@ struct SaveCard: View {
         .contentShape(Self.shape) // a wide picture is cut off at the sides, and would still take the taps of the card next to it
         .overlay { if save.isGuess { Self.shape.strokeBorder(save.category.style(.guessedEdge), style: StrokeStyle(lineWidth: 2, dash: [5, 4])) } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: [save.headline, save.detail, save.category.name].compactMap(\.self).joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: [save.headline, save.detail, save.reason, save.category.name].compactMap(\.self).joined(separator: ", ")))
     }
 }
 

@@ -238,7 +238,7 @@ describe('a video inside the job', () => {
     expect(await current()).toMatchObject({ status: 'done', category: 'food_place', video: 'read', contentVersion: 1 });
     expect(await places()).toMatchObject([{ name: 'Bao', source: 'creator', from: 'screen' }]);
     const spent = await t.db.select().from(usageEvents).orderBy(usageEvents.createdAt);
-    expect(spent.map((u) => [u.provider, u.step])).toEqual([['railway', 'stills'], ['railway', 'speech'], ['anthropic', 'screen_text'], ['anthropic', 'categorise'], ['anthropic', 'places']]);
+    expect(spent.map((u) => [u.provider, u.step])).toEqual([['railway', 'stills'], ['railway', 'speech'], ['anthropic', 'screen_text'], ['anthropic', 'categorise'], ['anthropic', 'places'], ['anthropic', 'details']]);
     expect(spent.every((u) => u.postId !== null && u.costUsd > 0)).toBe(true);
   });
 

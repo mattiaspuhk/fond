@@ -20,6 +20,7 @@ import { encrypt } from '../lib/encrypt.ts';
 import { limiter } from '../lib/limiter.ts';
 import { MAPS_APPS } from '../lib/mapsLink.ts';
 import { disconnect, listConnections, type AgentConnection as Connection } from '../oauth/connections.ts';
+import { TIP_KINDS } from '../pipeline/details.ts';
 import { SOURCES } from '../pipeline/evidence.ts';
 import { bearer } from './headers.ts';
 
@@ -86,9 +87,13 @@ const Recipe = z.object({
   steps: z.array(Detail),
   website_url: z.string().optional(),
 }).openapi('Recipe');
+/** place: the found_name or name of the one it's about, when the post has several. */
+const Tip = z.object({ kind: z.enum(TIP_KINDS).openapi('TipKind'), text: z.string(), source: Source, place: z.string().optional() }).openapi('Tip');
 const Category = z.enum(CATEGORIES).openapi('Category');
 const Save = z.object({
   id: z.uuid(), saved_at: z.iso.datetime(), category: Category, title: Detail.optional(), places: z.array(Place),
+  /** In Fond's words, from what the post says. line: why it's worth coming back to, for its card. about: a few sentences. */
+  line: z.string().optional(), about: z.string().optional(), tips: z.array(Tip),
   /** Left out when Fond didn't look for one. Without ingredients when it did and found none. */
   recipe: Recipe.optional(),
   /** link_only: an old save from Instagram's export, of which nothing but the link is known. */

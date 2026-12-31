@@ -7,7 +7,7 @@ import { WHAT_CREATORS_SEE } from '../creators/counts.ts';
 import { KEEP_MESSAGES_DAYS, KEEP_SENDER_HASH_DAYS } from '../jobs/cleanUp.ts';
 import { REFRESH_DAYS } from '../oauth/connections.ts';
 
-const CHANGED = '30 December 2026';
+const CHANGED = '31 December 2026';
 
 /** contact is HTML. */
 export const privacy = (contact: string, withCreators = false): string => `<h1>Fond privacy notice</h1>
@@ -27,7 +27,7 @@ export const privacy = (contact: string, withCreators = false): string => `<h1>F
 <dt>The old saves you bring in</dt>
 <dd>From Instagram's file, Fond takes the link to each post, when you saved it and the name of the account that posted it. Those become saves like the others. We don't keep the file, and don't take anything else from it, such as captions. We don't open the links. Until all of them are saved, we keep a list of those that are left. After that we keep when you brought them in and how many there were, until you delete your account.</dd>
 <dt>The posts and pages you saved</dt>
-<dd>The caption, the links and what Fond found: what kind of post it is, a title, a line about it, the places in it, and its recipe, with short quotes that show where a place or an amount came from. The steps of a recipe are in our own words. If something came from a web page, its address too. Of a page you saved: its title, its address on the web and that of its picture, and what Fond found in it, including the street address of a restaurant. We don't keep the page itself or a copy of the picture. Everyone who saved the same post or page shares this, but nobody sees who else did. Kept for as long as one person has a record of saving it.</dd>
+<dd>The caption, the links and what Fond found: what kind of post it is, a title, a short description, the places in it, what it says is good to know, such as what to order, what it costs and when to go, and its recipe, with short quotes that show where a place or an amount came from. The description, what's good to know and the steps of a recipe are in our own words. If something came from a web page, its address too. Of a page you saved: its title, its address on the web and that of its picture, and what Fond found in it, including the street address of a restaurant. We don't keep the page itself or a copy of the picture. Everyone who saved the same post or page shares this, but nobody sees who else did. Kept for as long as one person has a record of saving it.</dd>
 <dt>Your sign-in with Apple</dt>
 <dd>If you use the app: the number Apple gives us for you, and an encrypted key that lets us disconnect Fond from your Apple Account later. We don't ask Apple for your name or email. Kept until you delete your account. We also keep a scrambled key for each phone you're signed in on, until you sign out.</dd>
 <dt>The AI agents you connect</dt>
@@ -39,7 +39,7 @@ export const privacy = (contact: string, withCreators = false): string => `<h1>F
 
 <h2>AI reads the posts and pages</h2>
 <p>We send posts and pages to Anthropic, an American company whose AI model Claude works out what they're about. Of a post, it gets the caption and, if we know it, the name of the account that posted it. Of a web page you save, it gets the title, the short description that the page gives of itself, and its recipe if it has one. It doesn't get your name, your number, your notes or your messages.</p>
-<p>For people who agreed to it, for now only the Fond team, Fond also reads the video of a post. Our own server downloads it, takes still pictures from it and writes down what is said. The pictures, the words shown on screen and the words spoken go to Anthropic. The sound doesn't. The video, the pictures and the sound are deleted from our server straight after, and we don't keep what was said or shown, apart from short quotes that name a place or give an amount in a recipe.</p>
+<p>For people who agreed to it, for now only the Fond team, Fond also reads the video of a post. Our own server downloads it, takes still pictures from it and writes down what is said. The pictures, the words shown on screen and the words spoken go to Anthropic. The sound doesn't. The video, the pictures and the sound are deleted from our server straight after, and we don't keep what was said or shown, apart from short quotes that name a place or give an amount in a recipe, and what Fond wrote down from it in its own words.</p>
 
 <h2>Fond opens web pages</h2>
 <p>When you add a link to a web page, our server opens that page to read it. When a caption leaves amounts out and links to a web page, our server may open that page too, to look for the recipe, and send that recipe to Anthropic along with the post. The website sees the address of our server, that it's Fond's bot, and which page it opened. We don't tell it who you are or who saved the page or the post. Fond asks the site first whether bots may read the page, and never opens pages on Instagram, Facebook, Threads or TikTok.</p>
@@ -49,7 +49,7 @@ ${withCreators ? CREATORS : ''}<h2>Who else sees it</h2>
 <ul>
 <li><strong>Railway</strong>, an American company, runs our server and database, so everything on this page is stored there.</li>
 <li><strong>Meta</strong> runs Instagram. Your messages to Fond, and Fond's to you, go through it.</li>
-<li><strong>Apple</strong> handles signing in, in the app and on the page where you let an AI agent in. When you look for a place in the app, your iPhone sends what you type to Apple Maps. When you open the Map tab, it sends the names, addresses, neighbourhoods and cities of your saved places, to find them on the map.</li>
+<li><strong>Apple</strong> handles signing in, in the app and on the page where you let an AI agent in. When you look for a place in the app, your iPhone sends what you type to Apple Maps. When you open the Map tab, or a save with a place in it, it sends the names, addresses, neighbourhoods and cities of those places, to show them on a map.</li>
 <li><strong>Google</strong> gets the name, address or neighbourhood, and city of a place when you open it in Google Maps. That only happens if you chose Google Maps in Settings.</li>
 <li><strong>Sentry</strong>, an American company, may get a report when something breaks. It can hold the number of a message or a post, never what a message or a post says.</li>
 <li><strong>Your own AI agent</strong>, if you connect one in the app's Settings. It can read all your saves and notes, and can't change anything. What it does with them is up to you and whoever makes it. You can take its access away at any time. When an agent asks to be let in, our server may open a page of its maker's that says who it is. That website sees the address of our server, not who you are.</li>

@@ -49,6 +49,40 @@ struct WordingTests {
     }
 }
 
+struct TipWordingTests {
+    private func made(_ tips: String..., places: [String] = [], more: String = "", state: String = "read", category: String = "food_place") throws -> Save {
+        let places = places.map { #"{"name":"\#($0)","source":"creator","city":{"value":"London","source":"creator"}}"# }
+        return try decoded(save("a", #""places":[\#(places.joined(separator: ","))],"tips":[\#(tips.joined(separator: ","))],"state":"\#(state)"\#(more)"#, category: category))
+    }
+    private func tip(_ kind: String, _ text: String, _ place: String? = nil) -> String {
+        #"{"kind":"\#(kind)","text":"\#(text)","source":"creator"\#(place.map { #","place":"\#($0)""# } ?? "")}"#
+    }
+
+    @Test func tipsOfOneKindShareARowInTheOrderPeopleNeedThem() throws {
+        let bao = try made(tip("booking", "Walk-ins only"), tip("get", "Pork bun"), tip("get", "Peanut milk"), places: ["Bao"])
+        #expect(bao.tipGroups == [TipGroup(kind: .get, label: "What to order", texts: ["Pork bun", "Peanut milk"]), TipGroup(kind: .booking, label: "Booking", texts: ["Walk-ins only"])])
+        #expect(try made(tip("get", "Linen jacket"), category: "outfit").tipGroups.map(\.label) == ["The pieces"])
+        #expect(try made(tip("when", "Ten minutes"), category: "home_tech").tipGroups.map(\.label) == ["Time"])
+        #expect(try made().tipGroups.isEmpty)
+    }
+
+    @Test func aTipAboutOneOfSeveralPlacesStandsWithIt() throws {
+        let day = try made(tip("why", "The tiles", "Azulejo"), tip("when", "All closed on Mondays"), tip("get", "Fish", "Gone"), places: ["Azulejo", "Bao"])
+        #expect(day.places.map { day.tips(for: $0).map(\.text) } == [["The tiles"], []])
+        #expect(day.tipGroups.map(\.texts) == [["Gone: Fish"], ["All closed on Mondays"]]) // a place without a row is named
+        let one = try made(tip("get", "Pork bun", "Bao"), places: ["Bao"])
+        #expect(one.tips(for: one.places[0]).isEmpty && one.tipGroups.map(\.texts) == [["Pork bun"]])
+    }
+
+    @Test func aCardSaysWhyOnceAndOnlyWhenItWasRead() throws {
+        #expect(try made(places: ["Bao"], more: #","line":"Pork buns""#).reason == "Pork buns")
+        #expect(try made(places: ["Bao"], more: #","line":"bao""#).reason == nil)
+        #expect(try made(places: ["Bao"], more: #","line":"London""#).reason == nil)
+        #expect(try made(more: #","line":"Pork buns""#, state: "reading").reason == nil)
+        #expect(try made().reason == nil)
+    }
+}
+
 struct PauseWordingTests {
     private func reading(_ more: String = "") throws -> Save { try decoded(save("a", #""places":[],"state":"reading"\#(more)"#)) }
 

@@ -187,8 +187,30 @@ describe('the saves', () => {
     await read(postId, { category: 'food_place', title: 'Bao', data: { sources: { category: 'estimated', title: 'creator', summary: 'estimated', tags: 'estimated' }, maybe: null, places: [bao], possible: [{ ...bao, name: 'FAKE maybe' }] } });
     expect(await list()).toEqual({ saves: [{
       id: expect.any(String), saved_at: '2026-12-17T12:00:00.000Z', category: 'food_place', state: 'read', done: false, url: 'https://www.instagram.com/reel/FAKE/', title: { value: 'Bao', source: 'creator' },
-      places: [{ name: 'Bao', source: 'creator', area: { value: 'Soho', source: 'creator' }, city: { value: 'London', source: 'estimated' } }],
+      places: [{ name: 'Bao', source: 'creator', area: { value: 'Soho', source: 'creator' }, city: { value: 'London', source: 'estimated' } }], tips: [],
     }], link_count: 0 });
+  });
+
+  it("come with what's good to know, in our words and without the quotes", async () => {
+    const tip = { kind: 'get', text: 'The pork bun', place: 'Bao', source: 'creator', from: 'speech' };
+    const details = { line: 'Pork buns by the station', about: 'Buns to eat on the go.', tips: [tip, { ...tip, kind: 'when', text: 'Before noon', place: null }] };
+    await read(await savePost(me), { title: 'Bao', data: { sources: {}, places: null, possible: [], details } });
+    expect((await list()).saves[0]).toMatchObject({ line: details.line, about: details.about, tips: [{ kind: 'get', text: 'The pork bun', place: 'Bao', source: 'creator' }, { kind: 'when', text: 'Before noon', source: 'creator' }] });
+    expect(JSON.stringify(await list())).not.toContain('speech');
+    for (const words of ['station', 'eat on the go', 'pork', 'noon']) expect((await call('POST', '/v1/search', { token, body: { words } })).body.saves).toHaveLength(1);
+  });
+
+  it('say the summary where the post gave no more, or was read before Fond wrote more down', async () => {
+    const tips = [{ kind: 'when', text: 'Before noon', place: null, source: 'creator', from: 'caption' }];
+    const shown = async (details?: object) => {
+      await t.db.delete(extractions); await t.db.delete(saves);
+      await read(await savePost(me), { summary: 'A bun place', data: { sources: {}, places: null, possible: [], details } });
+      const [{ line, about }] = (await list()).saves;
+      return [line, about];
+    };
+    expect(await shown()).toEqual(['A bun place', 'A bun place']);
+    expect(await shown({ line: null, about: null, tips: [] })).toEqual(['A bun place', 'A bun place']);
+    expect(await shown({ line: null, about: null, tips })).toEqual(['Before noon', 'A bun place']);
   });
 
   it('a title is a guess unless we know better', async () => {

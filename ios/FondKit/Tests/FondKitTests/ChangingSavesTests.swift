@@ -73,7 +73,7 @@ import Testing
     @Test func fixingTheCityLeavesTheCreatorsNameAlone() async throws {
         let bao = save("a", #""places":[{"name":"Bao","source":"creator","area":{"value":"Soho","source":"creator"},"city":{"value":"Leeds","source":"estimated"},"country":{"value":"UK","source":"estimated"}}],"state":"read""#)
         let (list, server) = try await list(ok, ok, saves: [bao])
-        #expect(list.saves[0].facts.map(\.canFix) == [false, true, false])
+        #expect(list.saves[0].facts.map(\.canFix) == [false, true]) // the city says which country
         try await list.correctCity(list.saves[0], list.saves[0].places[0], "London")
         #expect(list.saves[0].places[0].source == .creator && list.saves[0].detail == "Soho, London")
         #expect(list.saves[0].facts.map(\.source) == ["The creator said so", "You said so"] && !list.saves[0].facts.contains(where: \.canFix))

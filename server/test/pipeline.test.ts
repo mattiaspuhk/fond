@@ -9,7 +9,7 @@ import { askClaude, searchWeb, type Question, type Usage } from '../src/pipeline
 import { checkPlaces, type ClaimedPlace } from '../src/pipeline/places.ts';
 import { asImages } from '../src/pipeline/post.ts';
 import { postExtractor, type PostData } from '../src/pipeline/postExtractor.ts';
-import { fakeClaude, foodPlace, placeClaim, textOf } from './helpers.ts';
+import { fakeClaude, foodPlace, noDetails, placeClaim, textOf } from './helpers.ts';
 
 let warnings: string[];
 beforeEach(() => { warnings = []; vi.spyOn(console, 'warn').mockImplementation((...a) => { warnings.push(JSON.stringify(a)); }); });
@@ -49,9 +49,10 @@ describe('the two steps', () => {
         city: { value: 'London', source: 'estimated', from: null }, country: { value: 'United Kingdom', source: 'estimated', from: null }, area_hint: { value: 'Soho', source: 'creator', from: 'caption' },
       }],
       possible: [],
+      details: noDetails,
     });
     expect(usage.map((u) => [u.step, u.model, u.inputTokens, u.outputTokens, u.costUsd])).toEqual([
-      ['categorise', 'claude-haiku-5-5', 1000, 200, 0.0002], ['places', 'claude-haiku-5-5', 1000, 200, 0.0002],
+      ['categorise', 'claude-haiku-5-5', 1000, 200, 0.0002], ['places', 'claude-haiku-5-5', 1000, 200, 0.0002], ['details', 'claude-haiku-5-5', 1000, 200, 0.0002],
     ]);
     expect(claude.requests.map((r) => [r.model, r.output_config.effort, r.output_config.format.type])).toEqual([['claude-haiku-5-5', 'low', 'json_schema'], ['claude-haiku-5-5', 'medium', 'json_schema']]);
   });
@@ -190,7 +191,7 @@ describe('when Claude fails', () => {
     const { result, data, usage } = await extract(caption, fakeClaude(foodPlace, { stop: 'refusal', text: '' }));
     expect(result).toMatchObject({ category: 'food_place', title: 'Bao', error: 'Claude stopped early in places: refusal' });
     expect(data!.places).toBeNull();
-    expect(usage).toHaveLength(2);
+    expect(usage.map((u) => u.step)).toEqual(['categorise', 'places', 'details']);
   });
 
   it.each([['not JSON', 'FAKE private caption'], ['the wrong shape', '{"category":"FAKE private caption"}']])('an answer that is %s is never quoted', async (_what, text) => {

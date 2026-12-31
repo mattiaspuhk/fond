@@ -337,6 +337,19 @@ private func spot(_ id: String, _ name: String, city: String? = nil, within: [St
         #expect(map.shown == nil)
     }
 
+    @Test func aSavesOwnPageLooksUpOnlyItsPlaces() async throws {
+        let apple = FakeAppleMap()
+        for name in ["Bao", "Lume"] { apple.results["\(name), Leeds"] = [spot(name, name, city: "Leeds")] }
+        let (map, list) = try await made(apple, [save("a", holding(place("Bao"), place("Nowhere"))), save("b", holding(place("Lume")))])
+        let a = try #require(list.latest("a"))
+        #expect(map.spot(a, a.places[0]) == nil && !map.isMissing(a, a.places[1]))
+        try await map.lookUp(a)
+        #expect(map.spot(a, a.places[0])?.id == "Bao" && map.spot(a, a.places[1]) == nil && map.isMissing(a, a.places[1]) && !map.isMissing(a, a.places[0]))
+        #expect(apple.asked == ["Bao, Leeds", "Nowhere, Leeds"] && map.waiting(.init()) == 1)
+        try await map.lookUp(a)
+        #expect(apple.asked.count == 2) // known now, also on the Map tab
+    }
+
     /// Whether it's this spot is another question than whether it's this place.
     @Test func onlyAGuessedNameSaysProbably() async throws {
         let apple = FakeAppleMap()

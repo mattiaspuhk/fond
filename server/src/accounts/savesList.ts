@@ -3,6 +3,7 @@ import { and, count, desc, eq, isNull, not, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { creatorAccounts, creatorPosts, extractions, placeCorrections, posts, saves } from '../db/schema.ts';
 import { effectiveCategory, type Category } from '../lib/categories.ts';
+import type { TipKind } from '../pipeline/details.ts';
 import type { Source } from '../pipeline/evidence.ts';
 import type { PostData } from '../pipeline/postExtractor.ts';
 import type { Recipe } from '../pipeline/recipes.ts';
@@ -35,11 +36,18 @@ export interface ListedRecipe {
   /** The creator's own page, when something came from it. */
   website_url?: string | undefined;
 }
+export interface ListedTip { kind: TipKind; text: string; source: Source; place?: string | undefined }
 export interface ListedSave {
   id: string;
   savedAt: Date;
   category: Category;
   title?: Detail | undefined;
+  /** Why it's worth coming back to, for its card. */
+  line?: string | undefined;
+  /** What it is, in a few sentences. Both are in Fond's words, and say only what the post says. */
+  about?: string | undefined;
+  /** What to order, when to go and so on, as the post says. place: which one it's about when there are several, by the name it was found by. */
+  tips: ListedTip[];
   /** Only those we're sure enough of to state. data.possible stays on the server. */
   places: ListedPlace[];
   /** Left out when Fond didn't look for one. Its ingredients are [] when it did, and there is none. */
@@ -125,6 +133,9 @@ export function listed({ save, url, waitsUntil, platform, author, found, gaveUp,
     id: save.id, savedAt: save.savedAt, url: url ?? undefined, category: effectiveCategory(save.category, found?.category),
     title: found?.title ? { value: found.title, source: data?.sources.title ?? 'estimated' } : undefined,
     places: corrected(places.map(({ name, source, address, area_hint, city, country }) => ({ name, source, confirmed: (isConfirmed && source === 'estimated' && name === save.confirmedPlace) || undefined, address: detail(address ?? null), area: detail(area_hint), city: detail(city), country: detail(country) })), corrections),
+    // Posts without words have only the summary, and so do those read before Fond wrote the rest down.
+    line: data?.details?.line ?? data?.details?.tips[0]?.text ?? found?.summary ?? undefined, about: data?.details?.about ?? found?.summary ?? undefined,
+    tips: (data?.details?.tips ?? []).map(({ kind, text, source, place }) => ({ kind, text, source, place: place ?? undefined })),
     recipe: data?.recipe && listedRecipe(data.recipe),
     note: save.note ?? undefined, done: save.doneAt !== null,
     author: author ?? undefined, website: platform === 'web' && url ? { site: siteOf(data?.page?.url ?? url), image: data?.page?.image ?? undefined } : undefined,

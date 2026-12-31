@@ -223,9 +223,17 @@ describe('get_save', () => {
     expect(save.untrusted_caption).toBe('🍜'.repeat(2000));
   });
 
+  it("adds what's good to know, by the names its places have now", async () => {
+    const tip = { kind: 'get', text: 'The pork bun', place: 'Bao', source: 'creator', from: 'speech' };
+    const details = { line: 'Pork buns', about: 'Two places for buns.', tips: [tip, { ...tip, kind: 'price', text: '£5.50', place: null }] };
+    const id = await add('Buns', { data: { sources: {}, places: [place('Bao', 'London'), place('Kolm', 'London')], possible: [], details } });
+    await t.db.insert(placeCorrections).values({ saveId: id, foundName: 'Bao', name: 'BAO Soho' });
+    expect(await ask('get_save', { id })).toMatchObject({ about: 'Two places for buns.', good_to_know: [{ kind: 'get', text: 'The pork bun', source: 'creator', place: 'BAO Soho' }, { kind: 'price', text: '£5.50', place: null }] });
+  });
+
   it('says that nothing is known instead of leaving it out', async () => {
     const id = await add('x', { title: null, category: 'other', data: null });
-    expect(await ask('get_save', { id })).toMatchObject({ title: null, summary: null, author: null, source_url: null, note: null, untrusted_caption: null, state: 'unreadable', places: [], recipe: null, recipe_completeness: null });
+    expect(await ask('get_save', { id })).toMatchObject({ title: null, summary: null, author: null, source_url: null, note: null, untrusted_caption: null, state: 'unreadable', places: [], about: null, good_to_know: [], recipe: null, recipe_completeness: null });
   });
 
   it("answers the same for someone else's, a deleted one and one that never was", async () => {

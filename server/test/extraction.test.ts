@@ -51,7 +51,7 @@ describe('reading a saved post', () => {
     expect(all).toHaveLength(1); // the kept first step is gone
     expect(all[0]).toMatchObject({ status: 'done', isCurrent: true, pipelineVersion: 'caption-1', category: 'food_place', title: 'Bao', error: null });
     expect((all[0]!.data as PostData).places).toMatchObject([{ name: 'Bao', source: 'creator', evidence: 'Bao, Soho' }]);
-    expect(await spend()).toMatchObject(['categorise', 'places'].map((step) => ({ postId: all[0]!.postId, provider: 'anthropic', step, model: 'claude-haiku-5-5', inputTokens: 1000, outputTokens: 200, requests: 1, costUsd: 0.0002 })));
+    expect(await spend()).toMatchObject(['categorise', 'places', 'details'].map((step) => ({ postId: all[0]!.postId, provider: 'anthropic', step, model: 'claude-haiku-5-5', inputTokens: 1000, outputTokens: 200, requests: 1, costUsd: 0.0002 })));
   });
 
   it('a cost that cannot be recorded does not lose the result', async () => {
@@ -183,7 +183,7 @@ describe('a post that is joined with another', () => {
     await dmShare('FAKE_A'); // shows the two are one post
     await t.drain();
     const [left] = await t.db.select().from(posts);
-    expect((await spend()).map((u) => u.postId)).toEqual(Array.from({ length: 4 }, () => left!.id));
+    expect((await spend()).map((u) => u.postId)).toEqual(Array.from({ length: 5 }, () => left!.id));
   });
 
   it('shows the one with places, not the one where looking for them failed', async () => {

@@ -277,12 +277,20 @@ export function backsMinutes(text: string, quote: string | null, minutes: number
   });
 }
 
-/** For a step in our words: the quote is in the text, shares a word with the step, and holds every number in it. */
+/** True when every number in our words is in theirs. */
+export function holdsNumbers(theirs: string, ours: string): boolean {
+  const said = read(theirs);
+  const saysOne = /\b(?:1|one)\b/i.test(ours); // "add a pinch" doesn't
+  return !read(ours).some((t) => isNumber(t) && (t !== '#1' || saysOne) && !said.includes(t));
+}
+
+/** The quote is in the text, and holds every number in our words. They may be in another language than the quote. */
+export const backsNumbers = (text: string, quote: string | null, ours: string): boolean => quote !== null && isIn(text, quote) && holdsNumbers(quote, ours);
+
+/** For a step in our words: as above, and the quote shares a word with the step. */
 export function backsStep(text: string, quote: string | null, step: string): boolean {
-  if (quote === null || !isIn(text, quote)) return false;
-  const [said, told] = [read(quote), read(step)];
-  const saysOne = /\b(?:1|one)\b/i.test(step); // "add a pinch" doesn't
-  if (told.some((t) => isNumber(t) && (t !== '#1' || saysOne) && !said.includes(t))) return false;
+  if (!backsNumbers(text, quote, step)) return false;
+  const [said, told] = [read(quote!), read(step)];
   const near = (a: Token, b: Token) => !isNumber(a) && !isNumber(b) && ((a === b && a.length > 2) || (a.length > 3 && a.slice(0, 4) === b.slice(0, 4)) || sharesTwo(a, b));
   return told.some((t) => said.some((s) => near(t, s)));
 }
