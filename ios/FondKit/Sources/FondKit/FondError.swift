@@ -12,6 +12,10 @@ public typealias Category = Components.Schemas.Category
 public typealias Overview = Components.Schemas.Overview
 public typealias CategoryCount = Components.Schemas.CategoryCount
 public typealias CityCount = Components.Schemas.CityCount
+/// An agent that can read their saves.
+public typealias AgentToken = Components.Schemas.AgentToken
+extension AgentToken: Identifiable {}
+public typealias NewAgentToken = Components.Schemas.NewAgentToken
 public typealias LinkPreview = Components.Schemas.LinkPreview
 public typealias Refusal = Components.Schemas.ApiError._ErrorPayload
 

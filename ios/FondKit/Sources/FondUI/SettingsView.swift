@@ -18,6 +18,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 LabeledContent("Instagram") { Text(verbatim: session.me?.instagram.map { $0.username.map { "@\($0)" } ?? "Connected" } ?? "Not connected") }
+                NavigationLink("Connect your agent") { AgentsView() }
                 Button("Sign out", role: .destructive) { isAsking = true }
                     .confirmationDialog("Sign out of Fond on this iPhone?", isPresented: $isAsking, titleVisibility: .visible) {
                         Button("Sign out", role: .destructive) { Task { await session.signOut() } }

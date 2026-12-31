@@ -12,6 +12,7 @@ public final class SampleServer: ClientTransport {
 
     private let isLinked = Mutex(false)
     private let saves = Mutex(SampleServer.made)
+    private let agents = Mutex([AgentToken(id: "sample-agent", name: "Claude Code", createdAt: .now.addingTimeInterval(-9 * 86_400), lastUsedAt: .now.addingTimeInterval(-3 * 3600))])
 
     public func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
         let count = saves.withLock(\.count)
@@ -43,6 +44,17 @@ public final class SampleServer: ClientTransport {
                 changes = [sent.category.map(SaveChange.move), sent.note.map(SaveChange.note), sent.done.map(SaveChange.done), sent.confirmedPlace.map(SaveChange.confirm), sent.place.map { Self.change($0, to: id) }].compactMap(\.self)
             }
             saves.withLock { saves in saves = saves.compactMap { save in save.id == id ? changes.reduce(save) { save, change in save.flatMap(change.applied) } : save } }
+            return (HTTPResponse(status: .noContent), nil)
+        case "listAgentTokens": answer = String(decoding: try JSONEncoder.fond.encode(Components.Schemas.AgentTokens(tokens: agents.withLock(\.self))), as: UTF8.self)
+        case "createAgentToken":
+            guard let body else { return (HTTPResponse(status: .badRequest), nil) }
+            let name = try JSONDecoder().decode(Components.Schemas.AgentName.self, from: try await Data(collecting: body, upTo: 10_000)).name
+            let new = AgentToken(id: "sample-agent-\(UUID())", name: name, createdAt: .now)
+            agents.withLock { $0.insert(new, at: 0) }
+            answer = String(decoding: try JSONEncoder.fond.encode(NewAgentToken(token: "fond_pat_SAMPLE", saved: new)), as: UTF8.self)
+        case "revokeAgentToken":
+            let id = request.path?.split(separator: "/").last.map(String.init)
+            agents.withLock { $0.removeAll { $0.id == id } }
             return (HTTPResponse(status: .noContent), nil)
         case "signOut": return (HTTPResponse(status: .noContent), nil)
         default: return (HTTPResponse(status: .notImplemented), nil)

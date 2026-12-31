@@ -63,6 +63,19 @@ export const sessions = pgTable('sessions', {
   createdAt: at('created_at').notNull().defaultNow(),
 }, (t) => [index('sessions_user_id').on(t.userId)]);
 
+/** What someone's own AI agent signs in with, at /mcp. It can read their saves and change nothing. */
+export const apiTokens = pgTable('api_tokens', {
+  id: uuid('id').primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** What they call it, such as "Claude Code". */
+  name: text('name').notNull(),
+  /** SHA-256 of the token. The token itself is shown once and not kept. */
+  tokenHash: text('token_hash').notNull().unique(),
+  createdAt: at('created_at').notNull().defaultNow(),
+  lastUsedAt: at('last_used_at'),
+  revokedAt: at('revoked_at'),
+}, (t) => [index('api_tokens_user_id').on(t.userId)]);
+
 /** The last code sent to someone's Instagram chat, to link that Instagram account to the app. One each. */
 export const linkCodes = pgTable('link_codes', {
   userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),

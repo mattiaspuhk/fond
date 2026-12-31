@@ -15,14 +15,25 @@ export interface Search {
   words?: string | undefined;
   category?: Category | undefined;
   city?: string | undefined;
+  /** For agents. The app doesn't offer these two. */
+  tag?: string | undefined;
+  done?: boolean | undefined;
   /** The ID of the last save on the page before. */
   after?: string | undefined;
 }
 
-/** Saves that carry the words in their name come first, then the rest, each newest first. Those still being read aren't in it. */
-export async function searchSaves(db: Db, userId: string, { words = '', category, city, after }: Search): Promise<SavesPage> {
+export const searchSaves = async (db: Db, userId: string, search: Search): Promise<SavesPage> => pageOf((await findSaves(db, userId, search)).map((s) => s.save));
+
+/** A save as it's shown, and the row it was made from. */
+export interface FoundSave { row: SaveRow; save: ListedSave }
+
+/**
+ * Every save this search finds, after the one it goes on from. Saves that carry the words in their name come first,
+ * then the rest, each newest first. Those still being read aren't in it.
+ */
+export async function findSaves(db: Db, userId: string, { words = '', category, city, tag, done, after }: Search): Promise<FoundSave[]> {
   const wanted = wordsIn(words);
-  if (!wanted.length && words.trim()) return { saves: [] }; // only punctuation or emoji
+  if (!wanted.length && words.trim()) return []; // only punctuation or emoji
   const all = (await saveRows(db, eq(saves.userId, userId))).map((row) => {
     const save = listed(row);
     const name = wordsIn([save.title?.value, ...save.places.map((p) => p.name)].join(' '));
@@ -31,11 +42,13 @@ export async function searchSaves(db: Db, userId: string, { words = '', category
   const ranked = [...all.filter((s) => s.inName), ...all.filter((s) => !s.inName)];
   // Looked up before anything is left out, so that paging goes on when that save has just been moved or deleted.
   const start = after ? ranked.findIndex((s) => s.save.id === after) + 1 : 0;
-  if (after && !start) return { saves: [] };
-  return pageOf(ranked.slice(start).filter(({ row, save, name, inName }) => isThere(row, save)
+  if (after && !start) return [];
+  return ranked.slice(start).filter(({ row, save, name, inName }) => isThere(row, save)
     && (!category || save.category === category)
     && (!city || save.places.some((p) => p.city && normalise(p.city.value) === normalise(city)))
-    && (inName || holds([...name, ...otherWords(row, save)], wanted))).map((s) => s.save));
+    && (!tag || row.found?.tags.some((t) => normalise(t) === normalise(tag)))
+    && (done === undefined || save.done === done)
+    && (inName || holds([...name, ...otherWords(row, save)], wanted)));
 }
 
 export interface Overview {

@@ -48,7 +48,9 @@ export async function listSaves(db: Db, userId: string, after?: string): Promise
 export interface SavesPage { saves: ListedSave[]; next?: string | undefined }
 
 /** The first page of these. */
-export const pageOf = (all: ListedSave[]): SavesPage => ({ saves: all.slice(0, PAGE_SIZE), next: all.length > PAGE_SIZE ? all[PAGE_SIZE - 1]!.id : undefined });
+export const pageOf = (all: ListedSave[]): SavesPage => ({ saves: all.slice(0, PAGE_SIZE), next: nextAfter(all, PAGE_SIZE) });
+/** What to go on after when there are more than fit on a page. */
+export const nextAfter = (all: ListedSave[], size: number): string | undefined => (all.length > size ? all[size - 1]!.id : undefined);
 
 /** Saves with what was found in their posts, newest first. */
 export function saveRows(db: Db, which: SQL | undefined) {
@@ -56,7 +58,7 @@ export function saveRows(db: Db, which: SQL | undefined) {
   const { foundName, name, city, applePlaceId, saveId, createdAt } = placeCorrections;
   const corrections = sql<Correction[]>`(select coalesce(json_agg(json_build_object('foundName', ${foundName}, 'name', ${name}, 'city', ${city}, 'applePlaceId', ${applePlaceId}) order by ${createdAt}), '[]') from ${placeCorrections} where ${saveId} = ${saves.id})`;
   const { status, category, title, summary, tags, data } = extractions;
-  return db.select({ save: saves, url: posts.url, found: { status, category, title, summary, tags, data }, gaveUp, corrections }).from(saves)
+  return db.select({ save: saves, url: posts.url, platform: posts.platform, author: posts.authorHandle, found: { status, category, title, summary, tags, data }, gaveUp, corrections }).from(saves)
     .innerJoin(posts, eq(posts.id, saves.postId))
     .leftJoin(extractions, and(eq(extractions.postId, posts.id), eq(extractions.isCurrent, true)))
     .where(which).orderBy(desc(saves.savedAt), desc(saves.id));

@@ -11,11 +11,12 @@ public final class Session {
     /// nil until the server has answered for the first time.
     public private(set) var me: Me?
 
+    let server: URL
     private let client: Client
     private let tokens: any TokenStore
 
     public init(server: URL, tokens: any TokenStore = KeychainTokenStore(), transport: any ClientTransport = URLSessionTransport()) {
-        self.tokens = tokens
+        (self.server, self.tokens) = (server, tokens)
         isSignedIn = tokens.read() != nil
         // The server writes milliseconds, which the default format refuses.
         client = Client(serverURL: server, configuration: .init(dateTranscoder: .iso8601WithFractionalSeconds), transport: transport, middlewares: [SessionMiddleware(tokens: tokens)])
@@ -51,6 +52,18 @@ public final class Session {
     public func saves(after: String? = nil) async throws -> (saves: [Save], next: String?) {
         let page = try await signedIn { try await client.listSaves(query: .init(after: after)).ok.body.json }
         return (page.saves, page.next)
+    }
+
+    public func agentTokens() async throws -> [AgentToken] {
+        try await signedIn { try await client.listAgentTokens().ok.body.json }.tokens
+    }
+
+    public func createAgentToken(name: String) async throws -> NewAgentToken {
+        try await signedIn { try await client.createAgentToken(body: .json(.init(name: name))).ok.body.json }
+    }
+
+    public func revokeAgentToken(_ id: AgentToken.ID) async throws {
+        _ = try await signedIn { try await client.revokeAgentToken(path: .init(id: id)).noContent }
     }
 
     func search(_ search: Search, after: String? = nil) async throws -> (saves: [Save], next: String?) {

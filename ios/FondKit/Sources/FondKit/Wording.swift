@@ -94,6 +94,25 @@ extension CityCount {
     public var howMany: String { probably == 0 ? "\(count)" : probably == count ? "\(count), probably" : "\(count), \(probably) of them probably" }
 }
 
+extension Session {
+    /// What to run in Terminal so that Claude Code can read their saves, in any project.
+    public func claudeCodeCommand(for new: NewAgentToken) -> String {
+        "claude mcp add --transport http --scope user fond \(agentAddress) --header \"Authorization: Bearer \(new.token)\""
+    }
+
+    /// Where an agent finds their saves.
+    public var agentAddress: String { server.appending(path: "mcp").absoluteString }
+}
+
+extension AgentToken {
+    public func lastUsed(now: Date = .now) -> String {
+        guard let lastUsedAt else { return "Not used yet" }
+        let when = RelativeDateTimeFormatter()
+        when.dateTimeStyle = .named
+        return "Last used \(when.localizedString(for: min(lastUsedAt, now), relativeTo: now))"
+    }
+}
+
 extension Category {
     public var name: String {
         switch self {
