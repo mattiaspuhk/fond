@@ -8,8 +8,10 @@ struct SavePage: View {
     @Binding var problem: String?
     @State private var isMoving = false
     @State private var isWriting = false
-    @State private var isFinding = false
-    @State private var isFixingCity = false
+    /// The place that is being put right.
+    @State private var finding: OnePlace?
+    @State private var fixingCity: OnePlace?
+    @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -23,7 +25,7 @@ struct SavePage: View {
                 Poster(save: save)
                 Group {
                     if !save.places.isEmpty { actions }
-                    if save.isGuess { isThisThePlace }
+                    if let onlyPlace, onlyPlace.isGuess { isThisThePlace(onlyPlace) }
                     facts
                     filing
                     if let post { Link(destination: post) { Text(isOnInstagram ? "View on Instagram" : "Open the post").frame(maxWidth: .infinity) }.secondButton() }
@@ -37,7 +39,7 @@ struct SavePage: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu("More", systemImage: "ellipsis") {
                     // Also for a place that isn't a guess: the creator or an earlier pick can be wrong too.
-                    if onlyPlace != nil { Button("Find another place", systemImage: "mappin.and.ellipse") { isFinding = true } }
+                    if let onlyPlace { Button("Find another place", systemImage: "mappin.and.ellipse") { finding = OnePlace(onlyPlace) } }
                     Button("Delete", systemImage: "trash", role: .destructive) {
                         dismiss()
                         run { try await list.delete(save) }
@@ -47,12 +49,10 @@ struct SavePage: View {
         }
         .sheet(isPresented: $isMoving) { MoveSheet(current: save.category) { category in run { try await list.move(save, to: category) } } }
         .sheet(isPresented: $isWriting) { NoteSheet(note: save.note ?? "") { note in run { try await list.setNote(save, note) } } }
-        .sheet(isPresented: $isFinding) {
-            if let onlyPlace {
-                FindPlaceSheet(place: onlyPlace) { name, city, id in run { try await list.correctPlace(save, name: name, city: city, applePlaceID: id) } }
-            }
+        .sheet(item: $finding) { item in
+            FindPlaceSheet(place: item.place) { name, city, id in run { try await list.correctPlace(save, item.place, name: name, city: city, applePlaceID: id) } }
         }
-        .sheet(isPresented: $isFixingCity) { CitySheet(city: onlyPlace?.city?.value ?? "") { city in run { try await list.correctCity(save, city) } } }
+        .sheet(item: $fixingCity) { item in CitySheet(city: item.place.city?.value ?? "") { city in run { try await list.correctCity(save, item.place, city) } } }
         .sensoryFeedback(.success, trigger: save.done) { $1 }
     }
 
@@ -61,7 +61,7 @@ struct SavePage: View {
     private var actions: some View {
         SideBySide {
             if let onlyPlace {
-                Button { openURL(onlyPlace.mapsLink) } label: { Label("Open in Maps", systemImage: "arrow.triangle.turn.up.right.diamond.fill").frame(maxWidth: .infinity) }.mainButton()
+                Button { openInMaps(onlyPlace) } label: { Label("Open in Maps", systemImage: "arrow.triangle.turn.up.right.diamond.fill").frame(maxWidth: .infinity) }.mainButton()
             }
             Button { run { try await list.setDone(save, !save.done) } } label: {
                 Label("Been there", systemImage: save.done ? "checkmark.circle.fill" : "circle").frame(maxWidth: .infinity)
@@ -71,34 +71,60 @@ struct SavePage: View {
         }
     }
 
-    private var isThisThePlace: some View {
+    private func isThisThePlace(_ place: Place) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Is this the place?").font(.headline)
                 Text("Fond worked it out. Nobody says it in the post.").font(.subheadline).foregroundStyle(QuietText())
             }
-            SideBySide {
-                Button { run { try await list.confirmPlace(save) } } label: { Text("Yes, it is").frame(maxWidth: .infinity) }.secondButton()
-                Button { isFinding = true } label: { Text("Find another").frame(maxWidth: .infinity) }.secondButton()
-            }
+            yesOrAnother(place)
         }
         .padding(16)
         .background(.fill.quaternary, in: SaveCard.shape)
     }
 
+    private func yesOrAnother(_ place: Place) -> some View {
+        SideBySide {
+            Button { run { try await list.confirmPlace(save, place) } } label: { Text("Yes, it is").frame(maxWidth: .infinity) }.secondButton()
+            Button { finding = OnePlace(place) } label: { Text("Find another").frame(maxWidth: .infinity) }.secondButton()
+        }
+    }
+
+    /// One of several places: a tap opens Maps, and the rest is under the dots. A guess asks right away instead.
+    private func placeRow(_ place: Place) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Button { openInMaps(place) } label: { Row(place.headline, value: place.whereItIs, symbol: "arrow.triangle.turn.up.right.diamond.fill") }
+                    .accessibilityHint("Opens Maps")
+                if !place.isGuess {
+                    Menu {
+                        Button("Find another place", systemImage: "mappin.and.ellipse") { finding = OnePlace(place) }
+                        if place.canFixCity { Button("Fix the city", systemImage: "building.2") { fixingCity = OnePlace(place) } }
+                    } label: {
+                        Image(systemName: "ellipsis").dynamicTypeSize(...DynamicTypeSize.accessibility1).frame(width: 44, height: 50).contentShape(.rect)
+                    }
+                    .accessibilityLabel(Text(verbatim: ["More for \(place.name)", place.whereItIs].compactMap(\.self).joined(separator: ", ")))
+                }
+            }
+            if place.isGuess { yesOrAnother(place).padding([.horizontal, .bottom], 16).padding(.top, 2) }
+        }
+    }
+
+    private func openInMaps(_ place: Place) { openURL(place.mapsLink(in: session.me?.mapsApp ?? .apple)) }
+
     @ViewBuilder private var facts: some View {
         if save.places.count > 1 {
             RowGroup {
-                ForEach(Array(save.places.enumerated()), id: \.offset) { _, place in
-                    Button { openURL(place.mapsLink) } label: { Row(place.headline, value: place.whereItIs, symbol: "arrow.triangle.turn.up.right.diamond.fill") }
-                        .accessibilityHint("Opens Maps")
-                }
+                ForEach(save.places, id: \.foundAs) { placeRow($0) }
+            }
+            if save.places.contains(where: \.isGuess) {
+                Text("Fond worked out the ones that say “Probably”. Nobody says them in the post.").font(.subheadline).foregroundStyle(QuietText())
             }
         } else if !save.facts.isEmpty {
             RowGroup {
                 ForEach(Array(save.facts.enumerated()), id: \.offset) { _, fact in
                     if fact.canFix {
-                        Button { isFixingCity = true } label: { Row(fact.text, value: "\(fact.source) · Fix", symbol: "chevron.right") }
+                        Button { fixingCity = onlyPlace.map(OnePlace.init) } label: { Row(fact.text, value: "\(fact.source) · Fix", symbol: "chevron.right") }
                     } else {
                         Row(fact.text, value: fact.source).accessibilityElement(children: .combine)
                     }
@@ -121,6 +147,13 @@ struct SavePage: View {
     private func run(_ work: @escaping () async throws -> Void) {
         Task { problem = await problemWith(work) ?? problem }
     }
+}
+
+/// For a sheet about one place.
+private struct OnePlace: Identifiable {
+    let place: Place
+    var id: String { place.foundAs }
+    init(_ place: Place) { self.place = place }
 }
 
 /// The name across the whole width, up to the top edge of the screen.
@@ -271,7 +304,7 @@ struct Row: View {
 }
 
 /// Two buttons next to each other, or below each other when their words don't fit.
-private struct SideBySide<Content: View>: View {
+struct SideBySide<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {

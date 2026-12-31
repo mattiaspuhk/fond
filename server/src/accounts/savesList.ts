@@ -18,7 +18,7 @@ export interface ListedPlace {
   area?: Detail | undefined;
   city?: Detail | undefined;
   country?: Detail | undefined;
-  /** The name Fond found. Only there when the person put something right. */
+  /** What a change goes by. Left out when that's just the name. */
   found_name?: string | undefined;
   apple_place_id?: string | undefined;
 }

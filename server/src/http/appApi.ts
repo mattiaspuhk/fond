@@ -1,7 +1,7 @@
 /** What the iPhone app calls, all under /v1. pnpm openapi writes it down in openapi.json. */
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
-import { claimLink, countSaves, previewLink, signedInUser, signIn, signOut, type LinkRefusal } from '../accounts/accounts.ts';
+import { claimLink, countSaves, previewLink, setMapsApp, signedInUser, signIn, signOut, type LinkRefusal } from '../accounts/accounts.ts';
 import { SignInRefused, type CheckSignIn } from '../accounts/apple.ts';
 import { createApiToken, listApiTokens, revokeApiToken, type ApiToken } from '../accounts/apiTokens.ts';
 import { changeSave, deleteSave } from '../accounts/changeSave.ts';
@@ -11,6 +11,7 @@ import type { Db } from '../db/client.ts';
 import type { users } from '../db/schema.ts';
 import { CATEGORIES } from '../lib/categories.ts';
 import { encrypt } from '../lib/encrypt.ts';
+import { MAPS_APPS } from '../lib/mapsLink.ts';
 import { SOURCES } from '../pipeline/evidence.ts';
 import { bearer } from './headers.ts';
 
@@ -25,11 +26,15 @@ type User = typeof users.$inferSelect;
 
 // What we don't know is left out, never null: next to a named schema, the generator drops "or null" from openapi.json,
 // and the app would then fail on it.
+const MapsApp = z.enum(MAPS_APPS).openapi('MapsApp');
 const Me = z.object({
   /** Left out until an Instagram account is linked. Its username is left out when Instagram didn't tell us. */
   instagram: z.object({ username: z.string().optional() }).openapi('InstagramAccount').optional(),
   save_count: z.int(),
+  /** Where "Open in Maps" goes. */
+  maps_app: MapsApp,
 }).openapi('Me');
+const MeChange = z.object({ maps_app: MapsApp }).openapi('MeChange');
 const SignedIn = z.object({ session_token: z.string(), me: Me }).openapi('SignedIn');
 const LinkPreview = z.object({ username: z.string().optional(), save_count: z.int() }).openapi('LinkPreview');
 const LinkCode = z.object({ code: z.string().min(1).max(100) }).openapi('LinkCode');
@@ -41,7 +46,7 @@ const Place = z.object({
   name: z.string(), source: Source, area: Detail.optional(), city: Detail.optional(), country: Detail.optional(),
   /** Left out unless it was a guess and the person said it's right. The source stays "estimated", because the creator still didn't say it. */
   confirmed: z.literal(true).optional(),
-  /** The name Fond found, which a change goes by. Left out unless they put something right. */
+  /** What a change goes by. Left out when that's just the name. */
   found_name: z.string().optional(),
   apple_place_id: z.string().optional(),
 }).openapi('Place');
@@ -95,6 +100,10 @@ const routes = {
   }),
   signOut: createRoute({ method: 'delete', path: '/v1/session', operationId: 'signOut', security, responses: { 204: { description: 'Signed out' }, ...signedOut } }),
   me: createRoute({ method: 'get', path: '/v1/me', operationId: 'getMe', security, responses: { 200: json(Me, 'The signed-in person'), ...signedOut } }),
+  changeMe: createRoute({
+    method: 'patch', path: '/v1/me', operationId: 'changeMe', security, request: body(MeChange),
+    responses: { 200: json(Me, 'Changed'), ...signedOut, ...badRequest },
+  }),
   saves: createRoute({
     method: 'get', path: '/v1/saves', operationId: 'listSaves', security, request: { query: z.object({ after: z.uuid().optional() }) },
     responses: { 200: json(SavesPage, 'Newest first. Pass next as after to get the page below'), ...signedOut, ...badRequest },
@@ -156,7 +165,7 @@ export function appApiRoutes({ db, checkSignIn, encryptionKey }: AppApiDeps) {
     return next();
   });
 
-  const meOf = async (user: User) => ({ instagram: user.igSenderId ? { username: user.igUsername ?? undefined } : undefined, save_count: await countSaves(db, user.id) });
+  const meOf = async (user: User) => ({ instagram: user.igSenderId ? { username: user.igUsername ?? undefined } : undefined, save_count: await countSaves(db, user.id), maps_app: user.mapsApp });
   const refuse = (c: Context, why: LinkRefusal) => c.json({ error: why }, why === 'link_expired' ? 410 : 409);
 
   app.openapi(routes.signIn, async (c) => {
@@ -176,6 +185,7 @@ export function appApiRoutes({ db, checkSignIn, encryptionKey }: AppApiDeps) {
     return c.body(null, 204);
   });
   app.openapi(routes.me, async (c) => c.json(await meOf(c.get('user')), 200));
+  app.openapi(routes.changeMe, async (c) => c.json(await meOf(await setMapsApp(db, c.get('user').id, c.req.valid('json').maps_app)), 200));
   const page = ({ saves, next }: Page) => ({ saves: saves.map(({ savedAt, ...save }) => ({ ...save, saved_at: savedAt.toISOString() })), next });
   app.openapi(routes.saves, async (c) => c.json(page(await listSaves(db, c.get('user').id, c.req.valid('query').after)), 200));
   app.openapi(routes.search, async (c) => c.json(page(await searchSaves(db, c.get('user').id, c.req.valid('json'))), 200));

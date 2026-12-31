@@ -1,0 +1,233 @@
+import CoreLocation
+import Foundation
+import Testing
+@testable import FondKit
+
+private func spot(_ id: String, _ name: String, city: String? = nil, within: [String] = [], country: String? = nil, isFood: Bool = true, at: Double = 0) -> Spot {
+    Spot(id: id, name: name, city: city, within: within, country: country, isFood: isFood, isSight: !isFood, location: CLLocation(latitude: at, longitude: 0), item: nil)
+}
+
+/// Apple Maps, but FAKE. One degree is about 111 km.
+@MainActor private final class FakeAppleMap: AppleMap {
+    var spots: [String: Spot] = [:], results: [String: [Spot]] = [:], cities: [String: Spot] = [:]
+    var fails: (any Error)?
+    /// Which questions, counted from 0, get "no such place" because there were too many.
+    var tooSoon: Range<Int> = 0..<0
+    private(set) var asked: [String] = []
+
+    func spot(_ placeID: String) async throws -> Spot? {
+        try log(placeID)
+        return tooSoon.contains(asked.count - 1) ? nil : spots[placeID]
+    }
+    func search(_ words: String) async throws -> [Spot] { try log(words); return results[words] ?? [] }
+    func city(_ name: String) async throws -> Spot? { try log("city \(name)"); return cities[name] }
+    private func log(_ words: String) throws {
+        asked.append(words)
+        if let fails { self.fails = nil; throw fails }
+    }
+}
+
+@MainActor struct MapMatchTests {
+    private func wanted(_ name: String, area: String? = nil, city: String? = nil, country: String? = nil, _ category: FondKit.Category = .foodPlace) -> Wanted {
+        func detail(_ value: String?) -> Components.Schemas.Detail? { value.map { .init(value: $0, source: .creator) } }
+        return Wanted(Place(name: name, source: .creator, area: detail(area), city: detail(city), country: detail(country)), in: category)
+    }
+    private func match(_ wanted: Wanted, _ spots: Spot..., middle: Spot? = nil) async throws -> String? { try await wanted.match(in: spots) { _ in middle }?.id }
+
+    @Test func needsBothTheNameAndTheCity() async throws {
+        let bao = spot("1", "BAO", city: "London", within: ["London", "England"], country: "GB")
+        #expect(try await match(wanted("Bao", city: "London"), bao) == "1")
+        #expect(try await match(wanted("Bao", city: "london", country: "UK"), bao) == "1")
+        #expect(try await match(wanted("Bao", city: "Leeds"), bao) == nil)
+        #expect(try await match(wanted("Bao", city: "London", country: "Canada"), bao) == nil)
+        #expect(try await match(wanted("Bao"), bao) == nil)
+        #expect(try await match(wanted("Bao", country: "UK"), bao) == nil)
+        #expect(try await match(wanted("Buns", city: "London"), bao) == nil)
+    }
+
+    @Test func aLongerNameCountsOnlyWhenTheRestSaysWhereOrWhatItIs() async throws {
+        func fits(_ mine: String, _ theirs: String, area: String? = nil, isFood: Bool = true) async throws -> Bool {
+            try await match(wanted(mine, area: area, city: "Lisbon"), spot("1", theirs, city: "Lisbon", isFood: isFood)) != nil
+        }
+        #expect(try await fits("Café Lumé", "Cafe Lume"))
+        #expect(try await fits("Ann’s", "Anns Restaurant"))
+        #expect(try await fits("The Lume", "Lume Lisbon"))
+        #expect(try await fits("Lume", "Lume Alfama", area: "Alfama"))
+        #expect(try await !fits("Lume", "Lume Alfama"))
+        #expect(try await !fits("Lume", "Lume Lisbon", isFood: false)) // could be a shop
+        #expect(try await !fits("St. Lume", "St Lume Bakery"))
+        #expect(try await !fits("Lume", "Casa Lume"))
+        #expect(try await !fits("Lume Bar", "Bar Luma"))
+        #expect(try await !fits("Lisbon", "Bar"))
+    }
+
+    /// 0.01 is about 1.1 km.
+    @Test func hasToBeInTheNeighbourhoodWhenAppleKnowsIt() async throws {
+        let city = spot("c", "Leeds", at: 1), lume = spot("1", "Lume", city: "Leeds", at: 1.05), other = spot("2", "Lume", city: "Leeds", at: 1.08)
+        func find(_ found: Spot..., dock: Spot?, first: [Spot] = []) async throws -> String? {
+            let apple = FakeAppleMap()
+            apple.results = ["Lume, Dock, Leeds": first, "Lume, Leeds": found]
+            apple.cities = ["Leeds": city]
+            apple.cities["Dock, Leeds"] = dock
+            return try await wanted("Lume", area: "Dock", city: "Leeds").find(search: apple.search, middle: apple.city)?.id
+        }
+        func dock(at: Double, _ name: String = "The Dock", radius: Double = 0) -> Spot {
+            var dock = spot("d", name, at: at)
+            dock.radius = radius
+            return dock
+        }
+        #expect(try await find(lume, dock: dock(at: 1.055)) == "1")
+        #expect(try await find(lume, other, dock: dock(at: 1.081)) == "2") // tells the branches apart
+        #expect(try await find(lume, dock: dock(at: 1.08)) == nil) // it's elsewhere
+        #expect(try await find(dock: dock(at: 1.08), first: [lume]) == nil)
+        #expect(try await find(lume, dock: dock(at: 1.07, radius: 2500)) == "1") // a big one
+        #expect(try await find(lume, dock: dock(at: 1.08, radius: 9000)) == nil) // half the city
+        // When Apple doesn't know it, it's as if nobody had said it.
+        for unknown in [nil, city, dock(at: 1.08, "Dockstreet"), dock(at: 9)] {
+            #expect(try await find(lume, dock: unknown) == "1")
+            #expect(try await find(lume, other, dock: unknown) == nil)
+            #expect(try await find(lume, spot("3", "Lume Bakery Dock", city: "Leeds", at: 1.08), dock: unknown) == nil) // may be the one that is meant
+        }
+    }
+
+    @Test func asksAgainWithoutTheNeighbourhoodOnlyWhenItHasTo() async throws {
+        func asked(_ wanted: Wanted, finds: [String: [Spot]] = [:]) async throws -> [String] {
+            let apple = FakeAppleMap()
+            apple.results = finds
+            _ = try await wanted.find(search: apple.search, middle: apple.city)
+            return apple.asked.filter { !$0.hasPrefix("city") }
+        }
+        let inDock = wanted("Lume", area: "Dock", city: "Leeds")
+        #expect(try await asked(inDock) == ["Lume, Dock, Leeds", "Lume, Leeds"])
+        #expect(try await asked(inDock, finds: ["Lume, Dock, Leeds": [spot("1", "Lume", city: "Leeds")]]) == ["Lume, Dock, Leeds"])
+        #expect(try await asked(wanted("Lume", city: "Leeds")) == ["Lume, Leeds"])
+        #expect(try await asked(wanted("Lume", area: "Dock")) == ["Lume, Dock"])
+    }
+
+    @Test func severalBranchesAreForThePersonToTellApart() async throws {
+        let (one, two) = (spot("1", "Lumo", city: "Leeds", at: 1), spot("2", "Lumo", city: "Leeds", at: 1.02))
+        #expect(try await match(wanted("Lumo", city: "Leeds"), one, two) == nil)
+        #expect(try await match(wanted("Lumo", city: "Leeds"), one, spot("2", "Lumo", city: "Leeds", at: 1.0001)) == "1") // the same one twice
+        #expect(try await match(wanted("Lumo", city: "Leeds"), spot("3", "Lumo Leeds", city: "Leeds", at: 2), one) == "1") // the exact name wins
+    }
+
+    @Test func aCityCanHaveAnotherNameWhenItIsRightThere() async throws {
+        let lume = spot("1", "Lume", city: "København K", within: ["København K", "Denmark"], country: "DK", at: 55.68)
+        let lookingFor = wanted("Lume", city: "Copenhagen", country: "Denmark")
+        #expect(try await match(lookingFor, lume, middle: spot("c", "Copenhagen", country: "DK", at: 55.67)) == "1")
+        #expect(try await match(lookingFor, lume, middle: spot("c", "Copenhagen", country: "DK", at: 55.5)) == nil)
+        #expect(try await match(lookingFor, lume) == nil)
+        #expect(try await match(wanted("Lume", city: "Tokyo"), spot("1", "Lume", city: "Chuo", within: ["Chuo", "Tokyo", "Japan"], country: "JP")) == "1")
+        #expect(try await match(wanted("Lume", city: "Porto"), spot("1", "Lume", city: "Porto-Vecchio", within: ["Porto-Vecchio", "France"], country: "FR")) == nil)
+    }
+
+    @Test func aSightNeedsNoCityButThenItsExactName() async throws {
+        let lake = spot("1", "Lake Lume, Slovenia", city: "Lume", country: "SI", isFood: false)
+        #expect(try await match(wanted("Lake Lume", country: "Slovenia", .travelSpot), lake) == "1")
+        #expect(try await match(wanted("Lake", country: "Slovenia", .travelSpot), lake) == nil)
+        #expect(try await match(wanted("Lake Lume", country: "Italy", .travelSpot), lake) == nil)
+        #expect(try await match(wanted("Lake Lume", .travelSpot), lake) == nil)
+        #expect(try await match(wanted("Lake Lume", country: "Slovenia", .travelSpot), spot("2", "Lake Lume", country: "SI")) == nil) // a restaurant
+    }
+}
+
+@MainActor struct SavedMapTests {
+    private var clock = Clock()
+    private final class Clock { var now = Date(timeIntervalSince1970: 0), waits: [Int] = [] }
+
+    private func place(_ name: String, city: String? = "Leeds", id: String? = nil) -> String {
+        #"{"name":"\#(name)","source":"creator"\#(city.map { #","city":{"value":"\#($0)","source":"creator"}"# } ?? "")\#(id.map { #","apple_place_id":"\#($0)""# } ?? "")}"#
+    }
+    private func holding(_ places: String..., state: String = "read") -> String { #""places":[\#(places.joined(separator: ","))],"state":"\#(state)""# }
+
+    private func made(_ apple: FakeAppleMap, _ pages: [String]..., more: [FakeServer.Answer] = []) async throws -> (SavedMap, SavesList) {
+        let answers = pages.enumerated().map { i, saves in FakeServer.Answer.ok(#"{"saves":[\#(saves.joined(separator: ","))]\#(i < pages.count - 1 ? #","next":"n\#(i)""# : "")}"#) }
+        let list = SavesList(session: FakeServer(answers + more).session().0)
+        let map = SavedMap(in: list, apple: apple, now: { [clock] in clock.now }, pause: { [clock] seconds in
+            clock.waits.append(Int(seconds))
+            clock.now += seconds
+        })
+        try await map.load()
+        return (map, list)
+    }
+
+    @Test func showsEveryPlaceOfEverySaveByCategoryAndCity() async throws {
+        let apple = FakeAppleMap()
+        for (name, city) in [("Bao", "Leeds"), ("Lume", "Porto")] { apple.results["\(name), \(city)"] = [spot(name, name, city: city)] }
+        let (map, _) = try await made(apple, [save("a", holding(place("Bao"), place("Nowhere"))), save("r", holding(place("Soon"), state: "reading"))], [save("b", holding(place("Lume", city: "Porto")), category: "travel_spot"), save("c", holding(place("Bao", city: "leeds")))])
+        #expect(map.waiting(.init()) == 4 && map.missing(.init()).isEmpty && map.categories == [.foodPlace, .travelSpot] && map.cities == ["Leeds", "Porto"])
+        apple.results["Bao, leeds"] = apple.results["Bao, Leeds"]
+        try await map.lookUp(first: .init())
+        #expect(map.waiting(.init()) == 0 && map.missing(.init()).map(\.place.name) == ["Nowhere"])
+        #expect(map.pins(.init()).map(\.id) == ["Bao", "Lume"])
+        #expect(map.pins(.init())[0].entries.map(\.save.id) == ["a", "c"]) // two saves, one spot
+        #expect(map.pins(.init(category: .travelSpot)).map(\.id) == ["Lume"])
+        #expect(map.pins(.init(city: "Leeds")).map(\.id) == ["Bao"] && map.missing(.init(city: "Porto")).isEmpty)
+        #expect(map.pins(.init()).allSatisfy { !$0.isPicked })
+    }
+
+    @Test func sayingItIsThisOneNeedsNoOtherLookAndCanBeTakenBack() async throws {
+        let apple = FakeAppleMap()
+        apple.results["Bao, Leeds"] = [spot("I1", "Bao", city: "Leeds")]
+        let (map, list) = try await made(apple, [save("a", holding(place("Bao")))], more: [.json(204, ""), .json(204, "")])
+        try await map.lookUp(first: .init())
+        let pin = try #require(map.pins(.init()).first)
+        try await list.confirmPlace(pin.entry.save, pin.entry.place, applePlaceID: pin.id)
+        #expect(map.pins(.init()).first?.isPicked == true && map.waiting(.init()) == 0)
+        try await list.takeBack()
+        #expect(map.pins(.init()).first?.isPicked == false && apple.asked == ["Bao, Leeds"])
+    }
+
+    @Test func pickingOneFromTheListPutsItOnTheMap() async throws {
+        let apple = FakeAppleMap()
+        apple.spots["I2"] = spot("I2", "Bao House")
+        let (map, list) = try await made(apple, [save("a", holding(place("Bao"), place("Lume")))], more: [.json(204, "")])
+        try await map.lookUp(first: .init())
+        let missing = try #require(map.missing(.init()).first)
+        try await list.correctPlace(missing.save, missing.place, name: "Bao", city: "Leeds", applePlaceID: "I2")
+        #expect(map.waiting(.init()) == 1)
+        try await map.lookUp(first: .init())
+        #expect(map.pins(.init()).map(\.id) == ["I2"] && map.missing(.init()).map(\.place.name) == ["Lume"])
+    }
+
+    @Test func goesGentlyAndStartsWithWhatIsOnScreen() async throws {
+        let apple = FakeAppleMap()
+        apple.spots["I1"] = spot("I1", "Picked")
+        let many = (0..<65).map { save("\($0)", holding(place("Place \($0)", city: $0 == 50 ? "Porto" : "Leeds", id: $0 == 40 ? "I1" : nil))) }
+        let (map, _) = try await made(apple, many)
+        try await map.lookUp(first: .init(city: "Porto"))
+        #expect(apple.asked.prefix(3) == ["I1", "Place 50, Porto", "Place 0, Leeds"])
+        #expect(apple.asked.count == 65 && clock.waits == [60, 60] && !map.isWaiting)
+    }
+
+    @Test func theSecondSearchCountsToo() async throws {
+        let apple = FakeAppleMap()
+        let inDock = (0..<20).map { save("\($0)", holding(#"{"name":"Place \#($0)","source":"creator","area":{"value":"Dock","source":"creator"},"city":{"value":"Leeds","source":"creator"}}"#)) }
+        let (map, _) = try await made(apple, inDock)
+        try await map.lookUp(first: .init())
+        #expect(apple.asked.count == 40 && clock.waits == [60] && map.missing(.init()).count == 20)
+    }
+
+    @Test func waitsWhenAppleSaysTooManyAndGoesOnLaterWhenItCannotBeReached() async throws {
+        let apple = FakeAppleMap()
+        apple.results["Bao, Leeds"] = [spot("I1", "Bao", city: "Leeds")]
+        let (map, _) = try await made(apple, [save("a", holding(place("Bao")))])
+        apple.fails = URLError(.notConnectedToInternet)
+        await #expect(throws: URLError.self) { try await map.lookUp(first: .init()) }
+        #expect(map.waiting(.init()) == 1 && map.missing(.init()).isEmpty)
+        apple.fails = AppleMapError.tooMany
+        try await map.lookUp(first: .init())
+        #expect(map.pins(.init()).count == 1 && clock.waits == [60])
+    }
+
+    /// Apple gives the same answer for an ID that is gone and for too many at once.
+    @Test func aPickedPlaceIsOnlyGoneWhenAppleSaysSoTwice() async throws {
+        let apple = FakeAppleMap()
+        for id in ["I1", "I2"] { apple.spots[id] = spot(id, id) }
+        apple.tooSoon = 1..<3
+        let (map, _) = try await made(apple, [save("a", holding(place("One", id: "I1"), place("Two", id: "I2"), place("Gone", id: "I3")))])
+        try await map.lookUp(first: .init())
+        #expect(map.pins(.init()).map(\.id) == ["I1", "I2"] && map.missing(.init()).map(\.place.name) == ["Gone"])
+        #expect(apple.asked == ["I1", "I2", "I3", "I2", "I3"] && clock.waits == [60])
+    }
+}

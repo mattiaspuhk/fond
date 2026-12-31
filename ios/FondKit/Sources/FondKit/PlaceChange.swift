@@ -2,13 +2,18 @@ import Foundation
 
 /// Putting a place right, roughly as the server does it. What someone says is theirs, never the creator's.
 extension Place {
-    /// What the server knows this place by.
-    var foundAs: String { foundName ?? name }
+    /// What the server knows this place by. Different for every place in a save.
+    public var foundAs: String { foundName ?? name }
+
+    private var isPutRight: Bool { source == .user || applePlaceId != nil || city?.source == .user }
 
     func corrected(_ change: PlaceChange) -> Place {
         var place = self
         let hadCity = city
+        var isSameTown = hadCity.flatMap { had in change.city.map(had.value.isSameWord) } ?? false
         if let theirs = change.name {
+            // Only saying that it is this one says nothing new about where.
+            if theirs.isSameWord(as: name), hadCity == nil, change.city == nil { isSameTown = true }
             let saysTheSame = source != .estimated && theirs.isSameWord(as: name)
             if !saysTheSame { (place.name, place.source) = (theirs, .user) }
             place.confirmed = nil
@@ -20,15 +25,14 @@ extension Place {
         }
         if area?.source == .estimated { place.area = nil }
         // A guessed country belongs to the city Fond had in mind.
-        let isSameTown = hadCity.flatMap { had in change.city.map(had.value.isSameWord) } ?? false
         if country?.source == .estimated, !isSameTown { place.country = nil }
         place.foundName = change.foundName
         return place
     }
 
-    /// What to send so that the server shows this place as it is here. Only the found name when nobody has put it right.
+    /// What to send so that the server shows this place as it is here. Only what it goes by when nobody has put it right.
     var asChange: PlaceChange {
-        guard foundName != nil else { return PlaceChange(foundName: name) }
+        guard isPutRight else { return PlaceChange(foundName: foundAs) }
         let isPicked = source == .user || applePlaceId != nil
         return PlaceChange(foundName: foundAs, name: isPicked ? name : nil, city: city?.value, applePlaceId: applePlaceId)
     }

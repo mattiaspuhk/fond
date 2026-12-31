@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { MAPS_APPS } from '../lib/mapsLink.ts';
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -52,8 +53,12 @@ export const users = pgTable('users', {
   welcomedAt: at('welcomed_at'),
   /** Set while they don't want messages. Saving still works. */
   dmOptedOutAt: at('dm_opted_out_at'),
+  /** Where their places open. */
+  mapsApp: text('maps_app', { enum: MAPS_APPS }).notNull().default('apple'),
   createdAt: at('created_at').notNull().defaultNow(),
-});
+}, (t) => [
+  check('users_maps_app_check', sql`${t.mapsApp} in ('apple', 'google')`),
+]);
 
 /** A phone that is signed in. Signing out deletes the row. */
 export const sessions = pgTable('sessions', {
@@ -184,7 +189,7 @@ export const saves = pgTable('saves', {
 /** Places someone put right in one save. The names are their own words: Apple's terms allow keeping the Place ID and nothing else. */
 export const placeCorrections = pgTable('place_corrections', {
   saveId: uuid('save_id').notNull().references(() => saves.id, { onDelete: 'cascade' }),
-  /** The name Fond found, which says which place this is about. */
+  /** The name Fond found, which says which place this is about. With its city when the post has two of that name: see withKeys. */
   foundName: text('found_name').notNull(),
   /** Null when only the city was wrong. */
   name: text('name'),

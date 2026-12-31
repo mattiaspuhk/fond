@@ -9,7 +9,7 @@ import { normalise, type Source } from '../pipeline/evidence.ts';
 import type { ListedPlace } from './savesList.ts';
 
 export interface Correction {
-  /** The name Fond found, which says which place this is about. */
+  /** What the place goes by: see withKeys. */
   foundName: string;
   /** Null when only the city was wrong. */
   name: string | null;
@@ -39,20 +39,38 @@ export async function mergeCorrections(tx: Db, keepId: string, dropId: string, d
 
 /** What was found, with the corrections in place. One outlives a later reading of the post that finds something else. */
 export function corrected(found: ListedPlace[], corrections: Correction[]): ListedPlace[] {
-  const places = found.map((place) => {
-    const right = corrections.find((c) => c.foundName === place.name);
+  const keyed = withKeys(found);
+  const places = keyed.map((place) => {
+    const right = corrections.find((c) => c.foundName === (place.found_name ?? place.name));
     return right ? withCorrection(place, right) : place;
   });
-  const left = corrections.filter((c) => c.name && !found.some((place) => place.name === c.foundName))
+  const left = corrections.filter((c) => c.name && !keyed.some((place) => (place.found_name ?? place.name) === c.foundName))
     .map((c) => withCorrection({ name: c.foundName, source: 'estimated' }, c));
   // The only place there is can't be a second one: it's another idea about the place that was put right.
-  if (left.length && found.length === 1 && places[0] === found[0]) return left;
+  if (left.length && found.length === 1 && places[0] === keyed[0]) return left;
   return [...places, ...left];
+}
+
+/**
+ * A place goes by the name Fond found. Two of the same name in one post, such as a bakery's two branches, also need
+ * their city, and a number if that's the same too. Otherwise putting one right would change both.
+ */
+function withKeys(found: ListedPlace[]): ListedPlace[] {
+  const taken = new Set<string>();
+  return found.map((place) => {
+    if (found.filter((other) => other.name === place.name).length === 1) return place;
+    const key = [place.name, (place.city ?? place.area)?.value].filter(Boolean).join(', ');
+    let unique = key;
+    for (let n = 2; taken.has(unique); n++) unique = `${key} ${n}`;
+    taken.add(unique);
+    return { ...place, found_name: unique };
+  });
 }
 
 function withCorrection(place: ListedPlace, { foundName, name, city, applePlaceId }: Correction): ListedPlace {
   const town = city ? said(city, place.city) : undefined;
-  const sameTown = town !== undefined && place.city !== undefined && normalise(town.value) === normalise(place.city.value);
+  // Only saying that it is this one says nothing new about where.
+  const sameTown = town && place.city ? normalise(town.value) === normalise(place.city.value) : !town && !place.city && name !== null && normalise(name) === normalise(place.name);
   const known = {
     area: place.area?.source === 'estimated' ? undefined : place.area,
     city: town,

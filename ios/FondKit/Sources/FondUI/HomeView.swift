@@ -1,7 +1,7 @@
 import FondKit
 import SwiftUI
 
-/// The tabs, and what both of them share: the saves, Undo and what went wrong.
+/// The tabs, and what they share: the saves, Undo and what went wrong.
 struct HomeView: View {
     @State private var list: SavesList
     @State private var problem: String?
@@ -14,6 +14,7 @@ struct HomeView: View {
     var body: some View {
         TabView {
             Tab("Board", systemImage: "square.grid.2x2.fill") { BoardView(list: list, problem: $problem).undoToast(of: list, takeBack: takeBack) }
+            Tab("Map", systemImage: "map.fill") { SavedMapView(list: list, problem: $problem).undoToast(of: list, takeBack: takeBack) }
             Tab(role: .search) { SearchView(typed: typed, list: list, problem: $problem).undoToast(of: list, takeBack: takeBack) }
         }
         .searchable(text: $typed, prompt: "Name, city or category")

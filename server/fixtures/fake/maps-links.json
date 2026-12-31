@@ -1,0 +1,14 @@
+[
+  { "about": "FAKE. A creator's area counts, and signs in a name survive",
+    "place": { "name": "Tom & Ann's + Co", "source": "creator", "area": { "value": "Soho", "source": "creator" }, "city": { "value": "São Paulo", "source": "estimated" } },
+    "apple": "https://maps.apple.com/?q=Tom%20%26%20Ann's%20%2B%20Co%2C%20Soho%2C%20S%C3%A3o%20Paulo",
+    "google": "https://www.google.com/maps/search/?api=1&query=Tom%20%26%20Ann's%20%2B%20Co%2C%20Soho%2C%20S%C3%A3o%20Paulo" },
+  { "about": "FAKE. A guessed area doesn't count, and a country stands in for a city",
+    "place": { "name": "茶屋", "source": "creator", "area": { "value": "Gion", "source": "estimated" }, "country": { "value": "Japan", "source": "estimated" } },
+    "apple": "https://maps.apple.com/?q=%E8%8C%B6%E5%B1%8B%2C%20Japan",
+    "google": "https://www.google.com/maps/search/?api=1&query=%E8%8C%B6%E5%B1%8B%2C%20Japan" },
+  { "about": "FAKE. Picked on Apple's map: the exact place there, still a search on Google",
+    "place": { "name": "Bao", "source": "user", "city": { "value": "London", "source": "user" }, "found_name": "Casa Lume", "apple_place_id": "IFAKE1" },
+    "apple": "https://maps.apple.com/place?place-id=IFAKE1",
+    "google": "https://www.google.com/maps/search/?api=1&query=Bao%2C%20London" }
+]

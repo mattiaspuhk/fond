@@ -11,15 +11,22 @@ public final class SampleServer: ClientTransport {
     public static let link = URL(string: "https://fond.example/l/SAMPLE")!
 
     private let isLinked = Mutex(false)
+    private let mapsApp = Mutex(MapsApp.apple)
     private let saves = Mutex(SampleServer.made)
     private let agents = Mutex([AgentToken(id: "sample-agent", name: "Claude Code", createdAt: .now.addingTimeInterval(-9 * 86_400), lastUsedAt: .now.addingTimeInterval(-3 * 3600))])
 
     public func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
         let count = saves.withLock(\.count)
-        let linked = #"{"instagram":{"username":"sample_account"},"save_count":\#(count)}"#
+        let maps = mapsApp.withLock(\.rawValue)
+        let linked = #"{"instagram":{"username":"sample_account"},"save_count":\#(count),"maps_app":"\#(maps)"}"#
         let answer: String
         switch operationID {
-        case "getMe": answer = isLinked.withLock(\.self) ? linked : #"{"save_count":0}"#
+        case "getMe": answer = isLinked.withLock(\.self) ? linked : #"{"save_count":0,"maps_app":"\#(maps)"}"#
+        case "changeMe":
+            guard let body else { return (HTTPResponse(status: .badRequest), nil) }
+            let wanted = try JSONDecoder().decode(Components.Schemas.MeChange.self, from: try await Data(collecting: body, upTo: 10_000)).mapsApp
+            mapsApp.withLock { $0 = wanted }
+            answer = linked.replacing(#""maps_app":"\#(maps)""#, with: #""maps_app":"\#(wanted.rawValue)""#)
         case "previewLink": answer = #"{"username":"sample_account","save_count":\#(count)}"#
         case "claimLink":
             isLinked.withLock { $0 = true }
@@ -62,15 +69,16 @@ public final class SampleServer: ClientTransport {
         return (HTTPResponse(status: .ok, headerFields: [.contentType: "application/json"]), HTTPBody(answer))
     }
 
-    /// With only its found name, a place goes back to what was found.
+    /// With only what it goes by, a place goes back to what was found.
     private static func change(_ place: PlaceChange, to id: Save.ID?) -> SaveChange {
-        let found = made.first { $0.id == id }?.places.first { $0.name == place.foundName }
+        let found = made.first { $0.id == id }?.places.first { $0.foundAs == place.foundName }
         return place.name == nil && place.city == nil ? found.map(SaveChange.putBack) ?? .place(place) : .place(place)
     }
 
     private var read: [Save] { saves.withLock(\.self).filter { $0.state != .reading } }
 
-    /// One of each way a save can read, newest first, and then enough others to fill the board.
+    /// One of each way a save can read, newest first, and then enough others to fill the board. The saves are made up.
+    /// Those in Lisbon, Florence, Munich, New York and Copenhagen name real, well-known places, because the map can only show what Apple has.
     private static var made: [Save] {
         [
             save(0.02, "other", state: "reading"),
@@ -84,6 +92,17 @@ public final class SampleServer: ClientTransport {
             save(200, "home_tech", title: "A lamp that clips onto a shelf"),
             save(220, "food_place", places: [#"{"name":"Casa Lume","source":"estimated","city":{"value":"Porto","source":"estimated"}}"#]),
             save(230, "food_place", places: [#"{"name":"The Long Table","source":"creator","area":{"value":"Peckham","source":"creator"},"city":{"value":"London","source":"creator"}}"#], more: #","url":"https://www.instagram.com/","note":"Book the window seat""#),
+            save(231, "travel_spot", title: "A long weekend in Lisbon", places: [
+                #"{"name":"Pastéis de Belém","source":"creator","city":{"value":"Lisbon","source":"creator"},"country":{"value":"Portugal","source":"estimated"}}"#,
+                #"{"name":"Castelo de São Jorge","source":"estimated","city":{"value":"Lisbon","source":"estimated"},"country":{"value":"Portugal","source":"estimated"}}"#,
+                #"{"name":"Lumo Bakery","source":"creator","area":{"value":"Alfama","source":"creator"},"city":{"value":"Lisbon","source":"creator"},"found_name":"Lumo Bakery, Lisbon"}"#,
+                #"{"name":"Lumo Bakery","source":"creator","city":{"value":"Porto","source":"estimated"},"found_name":"Lumo Bakery, Porto"}"#,
+            ]),
+            save(232, "travel_spot", places: [#"{"name":"Uffizi Gallery","source":"creator","city":{"value":"Florence","source":"creator"}}"#]),
+            save(233, "food_place", places: [#"{"name":"Hofbräuhaus","source":"creator","city":{"value":"Munich","source":"creator"},"found_name":"Hofbräuhaus","apple_place_id":"I45243EBBC6AACD41"}"#]),
+            save(234, "food_place", places: [#"{"name":"Katz's Delicatessen","source":"creator","city":{"value":"New York","source":"estimated"}}"#]),
+            save(235, "food_place", title: "The smoked meat sandwich everyone talks about", places: [#"{"name":"Katz's Delicatessen","source":"creator","city":{"value":"New York","source":"creator"}}"#]),
+            save(236, "food_place", places: [#"{"name":"Noma","source":"creator","city":{"value":"Copenhagen","source":"creator"}}"#]),
             save(240, "food_place", title: "Where to eat in Margate", places: (1...4).map { #"{"name":"Table \#($0)","source":"creator"}"# }),
             save(250, "food_place", title: "The tiny bakery behind the station that sells out of cardamom buns before nine every single morning"),
             save(260, "recipe", title: "Crispy chilli eggs"),

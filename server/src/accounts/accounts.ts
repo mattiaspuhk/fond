@@ -7,6 +7,7 @@ import { and, count, eq, gt, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { apiTokens, linkCodes, saves, sessions, users } from '../db/schema.ts';
 import { newId } from '../lib/ids.ts';
+import type { MapsApp } from '../lib/mapsLink.ts';
 import { hashToken, newToken } from '../lib/tokens.ts';
 
 export const LINK_CODE_MINUTES = 15;
@@ -35,6 +36,16 @@ export async function signedInUser(db: Db, token: string): Promise<User | null> 
 
 export async function signOut(db: Db, token: string): Promise<void> {
   await db.delete(sessions).where(eq(sessions.tokenHash, hashToken(token)));
+}
+
+export async function setMapsApp(db: Db, userId: string, mapsApp: MapsApp): Promise<User> {
+  const [user] = await db.update(users).set({ mapsApp }).where(eq(users.id, userId)).returning();
+  return user!;
+}
+
+export async function mapsAppOf(db: Db, userId: string): Promise<MapsApp> {
+  const [user] = await db.select({ mapsApp: users.mapsApp }).from(users).where(eq(users.id, userId));
+  return user!.mapsApp;
 }
 
 export async function countSaves(db: Db, userId: string): Promise<number> {
@@ -86,7 +97,7 @@ export async function claimLink(db: Db, myId: string, code: string): Promise<Use
     await tx.update(sessions).set({ userId: theirs.id }).where(eq(sessions.userId, me.id));
     await tx.update(apiTokens).set({ userId: theirs.id }).where(eq(apiTokens.userId, me.id));
     await tx.delete(users).where(eq(users.id, me.id));
-    const [linked] = await tx.update(users).set({ appleSub: me.appleSub, appleRefreshToken: me.appleRefreshToken }).where(eq(users.id, theirs.id)).returning();
+    const [linked] = await tx.update(users).set({ appleSub: me.appleSub, appleRefreshToken: me.appleRefreshToken, mapsApp: me.mapsApp }).where(eq(users.id, theirs.id)).returning();
     return linked!;
   });
 }

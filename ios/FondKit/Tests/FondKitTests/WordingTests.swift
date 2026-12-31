@@ -55,10 +55,14 @@ struct SavePageWordingTests {
         #expect(try made(#"{"name":"A","source":"creator"},{"name":"B","source":"creator"}"#).facts.isEmpty)
     }
 
-    @Test func mapsGetsTheNameAndTownAndNoGuessedArea() throws {
-        let link = try made(#"{"name":"Tom & Ann's","source":"creator","area":{"value":"Soho","source":"estimated"},"city":{"value":"São Paulo","source":"creator"}}"#).places[0].mapsLink
-        #expect(link.host() == "maps.apple.com")
-        #expect(URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems == [URLQueryItem(name: "q", value: "Tom & Ann's, São Paulo")])
+    /// The server checks its own links against the same file.
+    @Test func mapsLinksAreTheSameAsTheServers() throws {
+        struct Case: Decodable { let about: String, place: Place, apple: String, google: String }
+        let file = URL(filePath: #filePath).appending(path: "../../../../../server/fixtures/fake/maps-links.json").standardized
+        for item in try JSONDecoder().decode([Case].self, from: Data(contentsOf: file)) {
+            #expect(item.place.mapsLink(in: .apple).absoluteString == item.apple, "\(item.about)")
+            #expect(item.place.mapsLink(in: .google).absoluteString == item.google, "\(item.about)")
+        }
     }
 
     @Test func suggestsTheirWordsForTheCardAndNeverAWrongGuessedCity() throws {

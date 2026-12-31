@@ -24,7 +24,7 @@ import Testing
         try await list.move(list.saves[0], to: .travelSpot)
         try await list.move(list.saves[0], to: .travelSpot)
         #expect(list.undo?.message == "Moved to Travel spots")
-        try await list.confirmPlace(list.saves[0])
+        try await list.confirmPlace(list.saves[0], list.saves[0].places[0])
         #expect(list.saves[0].headline == "Casa Lume" && list.saves[0].detail == "Porto")
         #expect(list.saves[0].places[0].source == .estimated)
         #expect(list.saves[0].done && list.saves[0].note == "Window seat" && list.saves[0].category == .travelSpot)
@@ -42,7 +42,7 @@ import Testing
         let (list, server) = try await list(ok, ok, ok, ok)
         try await list.move(list.saves[0], to: .recipe)
         try await list.takeBack()
-        try await list.confirmPlace(list.saves[0])
+        try await list.confirmPlace(list.saves[0], list.saves[0].places[0])
         try await list.takeBack()
         #expect(list.saves[0].category == .foodPlace && list.saves[0].isGuess && list.undo == nil)
         #expect(sent(server).last == #"PATCH /v1/saves/a {"confirmed_place":""}"#)
@@ -51,15 +51,15 @@ import Testing
     @Test func puttingAPlaceRightMakesItTheirsAndCanBeTakenBack() async throws {
         let (list, server) = try await list(ok, ok, ok, ok, ok)
         let before = list.saves[0].places
-        try await list.correctPlace(list.saves[0], name: " Bao ", city: "London", applePlaceID: "IFAKE1")
+        try await list.correctPlace(list.saves[0], list.saves[0].places[0], name: " Bao ", city: "London", applePlaceID: "IFAKE1")
         let place = list.saves[0].places[0]
         #expect(list.saves[0].headline == "Bao" && list.saves[0].detail == "London" && place.source == .user && place.city?.source == .user)
-        #expect(place.mapsLink.absoluteString == "https://maps.apple.com/place?place-id=IFAKE1" && list.undo?.message == "It's Bao")
-        try await list.correctPlace(list.saves[0], name: "Buns", city: "", applePlaceID: nil)
+        #expect(place.mapsLink(in: .apple).absoluteString == "https://maps.apple.com/place?place-id=IFAKE1" && list.undo?.message == "It's Bao")
+        try await list.correctPlace(list.saves[0], list.saves[0].places[0], name: "Buns", city: "", applePlaceID: nil)
         try await list.takeBack()
         #expect(list.saves[0].places == [place])
-        try await list.correctPlace(list.saves[0], name: "Bao", city: "London", applePlaceID: "IFAKE1") // nothing new
-        try await list.correctPlace(list.saves[0], name: "  ", city: "London", applePlaceID: nil)
+        try await list.correctPlace(list.saves[0], list.saves[0].places[0], name: "Bao", city: "London", applePlaceID: "IFAKE1") // nothing new
+        try await list.correctPlace(list.saves[0], list.saves[0].places[0], name: "  ", city: "London", applePlaceID: nil)
         #expect(server.seen.count == 4)
         let sent = try server.seen.dropFirst().map { try JSONDecoder().decode(Components.Schemas.SaveChange.self, from: Data($0.body.utf8)).place }
         #expect(sent == [
@@ -74,12 +74,36 @@ import Testing
         let bao = save("a", #""places":[{"name":"Bao","source":"creator","area":{"value":"Soho","source":"creator"},"city":{"value":"Leeds","source":"estimated"},"country":{"value":"UK","source":"estimated"}}],"state":"read""#)
         let (list, server) = try await list(ok, ok, saves: [bao])
         #expect(list.saves[0].facts.map(\.canFix) == [false, true, false])
-        try await list.correctCity(list.saves[0], "London")
+        try await list.correctCity(list.saves[0], list.saves[0].places[0], "London")
         #expect(list.saves[0].places[0].source == .creator && list.saves[0].detail == "Soho, London")
         #expect(list.saves[0].facts.map(\.source) == ["The creator said so", "You said so"] && !list.saves[0].facts.contains(where: \.canFix))
         try await list.takeBack()
         #expect(list.saves[0].detail == "Soho, probably Leeds")
         #expect(sent(server).last == #"PATCH /v1/saves/a {"place":{"found_name":"Bao"}}"#)
+    }
+
+    @Test func onePlaceOfSeveralCanBeConfirmedOrPutRightAndTakenBack() async throws {
+        let places = #""places":[{"name":"Lumo","source":"creator","city":{"value":"Hamburg","source":"creator"},"found_name":"Lumo, Hamburg"},{"name":"Lumo","source":"estimated","city":{"value":"Berlin","source":"estimated"},"country":{"value":"Germany","source":"estimated"},"found_name":"Lumo, Berlin"},{"name":"Bao","source":"creator"}],"state":"read""#
+        let (list, server) = try await list(ok, ok, ok, ok, ok, saves: [save("a", places)])
+        let before = list.saves[0].places
+        try await list.confirmPlace(list.saves[0], before[1])
+        #expect(!list.saves[0].places[1].isGuess && list.saves[0].places[1].whereItIs == "Berlin" && list.saves[0].places[1].country == before[1].country)
+        #expect([list.saves[0].places[0], list.saves[0].places[2]] == [before[0], before[2]] && list.undo?.message == "It's Lumo")
+        try await list.takeBack()
+        #expect(list.saves[0].places == before)
+        try await list.correctPlace(list.saves[0], before[0], name: "Luma", city: "Hamburg", applePlaceID: "IFAKE1")
+        try await list.confirmPlace(list.saves[0], before[2], applePlaceID: "IFAKE2")
+        #expect(list.saves[0].places.map(\.name) == ["Luma", "Lumo", "Bao"] && list.saves[0].places[2].source == .creator)
+        try await list.takeBack()
+        #expect(list.saves[0].places[2] == before[2])
+        let sent = try server.seen.dropFirst().map { try JSONDecoder().decode(Components.Schemas.SaveChange.self, from: Data($0.body.utf8)).place }
+        #expect(sent == [
+            PlaceChange(foundName: "Lumo, Berlin", name: "Lumo", city: "Berlin"),
+            PlaceChange(foundName: "Lumo, Berlin"),
+            PlaceChange(foundName: "Lumo, Hamburg", name: "Luma", city: "Hamburg", applePlaceId: "IFAKE1"),
+            PlaceChange(foundName: "Bao", name: "Bao", applePlaceId: "IFAKE2"),
+            PlaceChange(foundName: "Bao"),
+        ])
     }
 
     @Test func aDeletionIsSentOnlyOnceItCannotBeTakenBack() async throws {

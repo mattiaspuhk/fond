@@ -1,11 +1,13 @@
 /** What an agent gets to see of someone's saves: the shapes of the answers, and how they are made. */
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
+import { mapsAppOf } from '../accounts/accounts.ts';
 import { listed, nextAfter, saveRows, type Detail, type ListedPlace } from '../accounts/savesList.ts';
 import { findSaves, type FoundSave, type Search } from '../accounts/searchSaves.ts';
 import type { Db } from '../db/client.ts';
 import { posts, saves } from '../db/schema.ts';
 import { CATEGORIES } from '../lib/categories.ts';
+import { mapsLink, type MapsApp } from '../lib/mapsLink.ts';
 import { normalise, SOURCES } from '../pipeline/evidence.ts';
 
 /** Enough for a whole Instagram caption, nearly always. */
@@ -19,11 +21,11 @@ const Place = z.object({
   name: z.string(),
   source: Source,
   is_guess: z.boolean().describe('True when neither the creator nor the user said that it is this place: Fond worked it out, and may have the wrong one.'),
-  user_said: z.enum(['confirmed', 'corrected']).nullable().describe('confirmed: the user said that this guess is right, its city and country included. corrected: the user put the name or the city right; what they changed has the source "user".'),
+  user_said: z.enum(['confirmed', 'corrected']).nullable().describe('confirmed: the user said that this guess is right, its city and country included. corrected: the user picked the place on a map, or put its name or city right; what they changed has the source "user".'),
   area: Sourced.describe('Neighbourhood, street or landmark. Null when unknown.'),
   city: Sourced.describe('Null when unknown.'),
   country: Sourced.describe('Null when unknown.'),
-  maps_url: z.string().describe('A link for the user to open in Apple Maps.'),
+  maps_url: z.string().describe('A link for the user, to the maps app they chose: Apple Maps or Google Maps.'),
   maps_url_is_exact: z.boolean().describe('True when the link opens this exact place. False when it only searches for its name.'),
 });
 
@@ -65,8 +67,8 @@ export const PlacesFound = z.object({
 });
 
 export async function savesFor(db: Db, userId: string, search: Search, limit: number): Promise<z.infer<typeof SavesFound>> {
-  const found = await findSaves(db, userId, search);
-  return { results: found.slice(0, limit).map(saveOf), next_cursor: nextAfter(found.map((s) => s.save), limit) ?? null };
+  const [found, app] = await Promise.all([findSaves(db, userId, search), mapsAppOf(db, userId)]);
+  return { results: found.slice(0, limit).map((one) => saveOf(one, app)), next_cursor: nextAfter(found.map((s) => s.save), limit) ?? null };
 }
 
 /** Null when it isn't theirs, was deleted or never existed. */
@@ -76,7 +78,7 @@ export async function saveFor(db: Db, userId: string, id: string): Promise<z.inf
   const [post] = await db.select({ caption: posts.caption }).from(posts).where(eq(posts.id, row.save.postId));
   const save = listed(row);
   return {
-    ...saveOf({ row, save }), source_url: save.url ?? null, note: save.note ?? null,
+    ...saveOf({ row, save }, await mapsAppOf(db, userId)), source_url: save.url ?? null, note: save.note ?? null,
     untrusted_caption: post?.caption ? [...post.caption].slice(0, MAX_CAPTION).join('') : null,
   };
 }
@@ -85,14 +87,14 @@ export interface PlaceSearch { city?: string | undefined; category?: 'food_place
 
 /** Sorted by city and then area, so that places close to each other are together. */
 export async function placesFor(db: Db, userId: string, { city, category, done, limit, offset }: PlaceSearch): Promise<z.infer<typeof PlacesFound>> {
-  const found = await findSaves(db, userId, { category });
+  const [found, app] = await Promise.all([findSaves(db, userId, { category }), mapsAppOf(db, userId)]);
   const all = found.flatMap(({ save }) => save.places.map((place) => ({ place, save })));
 
   const places = new Map<string, z.infer<typeof PlacesFound>['places'][number]>();
   for (const { place, save } of all) {
     if (city && (!place.city || normalise(place.city.value) !== normalise(city))) continue;
     const key = samePlace(place) ?? `${save.id} ${places.size}`;
-    const known = places.get(key) ?? { ...placeOf(place), category: save.category, done: false, saves: [] };
+    const known = places.get(key) ?? { ...placeOf(place, app), category: save.category, done: false, saves: [] };
     known.done ||= save.done;
     // One post can name the same place twice.
     if (!known.saves.some((s) => s.id === save.id)) known.saves.push({ id: save.id, title: save.title?.value ?? null, note: save.note ?? null });
@@ -118,26 +120,21 @@ function samePlace(place: ListedPlace): string | null {
 
 const byName = (a: Detail | null, b: Detail | null): number => (a && b ? a.value.localeCompare(b.value) : Number(!a) - Number(!b));
 
-function saveOf({ row, save }: FoundSave): z.infer<typeof Save> {
+function saveOf({ row, save }: FoundSave, app: MapsApp): z.infer<typeof Save> {
   return {
     id: save.id, title: save.title?.value ?? null, category: save.category, summary: row.found?.summary ?? null, author: row.author, platform: row.platform,
-    places: save.places.map(placeOf), tags: row.found?.tags ?? [], saved_at: save.savedAt.toISOString(), done: save.done, state: save.state,
+    places: save.places.map((place) => placeOf(place, app)), tags: row.found?.tags ?? [], saved_at: save.savedAt.toISOString(), done: save.done, state: save.state,
   };
 }
 
-function placeOf(place: ListedPlace): z.infer<typeof Place> {
+function placeOf(place: ListedPlace, app: MapsApp): z.infer<typeof Place> {
   return {
-    name: place.name, source: place.source, is_guess: isGuess(place), user_said: place.found_name ? 'corrected' : place.confirmed ? 'confirmed' : null,
+    name: place.name, source: place.source, is_guess: isGuess(place), user_said: isPutRight(place) ? 'corrected' : place.confirmed ? 'confirmed' : null,
     area: place.area ?? null, city: place.city ?? null, country: place.country ?? null,
-    maps_url: mapsUrl(place), maps_url_is_exact: place.apple_place_id !== undefined,
+    maps_url: mapsLink(place, app), maps_url_is_exact: app === 'apple' && place.apple_place_id !== undefined,
   };
 }
 
 const isGuess = (place: ListedPlace): boolean => place.source === 'estimated' && !place.confirmed;
-
-/** The same link as in the app (Wording.swift). A guessed area is left out, because it could keep the place from being found. */
-function mapsUrl({ name, area, city, country, apple_place_id }: ListedPlace): string {
-  if (apple_place_id) return `https://maps.apple.com/place?${new URLSearchParams({ 'place-id': apple_place_id })}`;
-  const where = [name, area?.source === 'estimated' ? undefined : area?.value, (city ?? country)?.value].filter(Boolean).join(', ');
-  return `https://maps.apple.com/?${new URLSearchParams({ q: where })}`;
-}
+/** found_name alone doesn't say so: two places of the same name in one post have one from the start. */
+const isPutRight = ({ source, city, apple_place_id }: ListedPlace): boolean => source === 'user' || city?.source === 'user' || apple_place_id !== undefined;

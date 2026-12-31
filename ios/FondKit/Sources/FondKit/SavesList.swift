@@ -90,28 +90,32 @@ public final class SavesList {
         try await send(.move(category), for: save.id, undo: Undo(message: "Moved to \(category.name)", save: save.id, opposite: .move(save.category)))
     }
 
-    /// "Yes, it is": the only place of this save is the right one.
-    public func confirmPlace(_ save: Save) async throws {
-        guard save.isGuess else { return }
-        try await send(.confirm(save.places[0].name), for: save.id, undo: Undo(message: "It's \(save.name)", save: save.id, opposite: .confirm("")))
+    /// "Yes, it is": the place is the right one. With `applePlaceID` when they said so about a spot on the map.
+    public func confirmPlace(_ save: Save, _ place: Place, applePlaceID: String? = nil) async throws {
+        let message = "It's \(place.name)"
+        // The server keeps one of these for each save. Which of several places is right is a correction that changes nothing else.
+        if save.places.count > 1 || applePlaceID != nil {
+            try await correct(save, place, PlaceChange(foundName: place.foundAs, name: place.name, city: place.city?.value, applePlaceId: applePlaceID ?? place.applePlaceId), saying: message)
+        } else if place.isGuess {
+            try await send(.confirm(place.name), for: save.id, undo: Undo(message: message, save: save.id, opposite: .confirm("")))
+        }
     }
 
-    /// The only place of this save is another one. `applePlaceID` is left out when it isn't on Apple's map.
-    public func correctPlace(_ save: Save, name: String, city: String, applePlaceID: String?) async throws {
-        guard save.places.count == 1, let name = name.kept(upTo: 500) else { return }
-        try await correct(save, PlaceChange(foundName: save.places[0].foundAs, name: name, city: city.kept(upTo: 200), applePlaceId: applePlaceID), saying: "It's \(name)")
+    /// The place is another one. `applePlaceID` is left out when it isn't on Apple's map.
+    public func correctPlace(_ save: Save, _ place: Place, name: String, city: String, applePlaceID: String?) async throws {
+        guard let name = name.kept(upTo: 500) else { return }
+        try await correct(save, place, PlaceChange(foundName: place.foundAs, name: name, city: city.kept(upTo: 200), applePlaceId: applePlaceID), saying: "It's \(name)")
     }
 
     /// The place is right, but it's in another city.
-    public func correctCity(_ save: Save, _ city: String) async throws {
-        guard save.places.count == 1, let city = city.kept(upTo: 200) else { return }
-        var change = save.places[0].asChange
+    public func correctCity(_ save: Save, _ place: Place, _ city: String) async throws {
+        guard let city = city.kept(upTo: 200) else { return }
+        var change = place.asChange
         change.city = city
-        try await correct(save, change, saying: "It's in \(city)")
+        try await correct(save, place, change, saying: "It's in \(city)")
     }
 
-    private func correct(_ save: Save, _ change: PlaceChange, saying message: String) async throws {
-        let before = save.places[0]
+    private func correct(_ save: Save, _ before: Place, _ change: PlaceChange, saying message: String) async throws {
         guard before.corrected(change) != before else { return }
         try await send(.place(change), for: save.id, undo: Undo(message: message, save: save.id, opposite: .putBack(before)))
     }
