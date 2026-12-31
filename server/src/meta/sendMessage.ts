@@ -3,7 +3,8 @@
  *
  * Meta documents this call for Instagram Login (graph.instagram.com). Fond uses Unified login, whose own page on
  * messages was empty on 22 December 2026, so the address below follows the rule for its other calls:
- * graph.facebook.com with the account ID. Not yet tried with a real message.
+ * graph.facebook.com with the account ID. Meta accepted a real message there on 28 December 2026, sent after a save to
+ * the shared collection.
  */
 import { policyFetch } from '../lib/fetchPolicy.ts';
 

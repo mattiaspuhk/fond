@@ -1,0 +1,38 @@
+import Foundation
+import Testing
+@testable import FondKit
+
+@MainActor struct SampleServerTests {
+    @Test func everyScreenHasSomethingToShow() async throws {
+        let session = Session.sample()
+        try await session.refresh()
+        #expect(session.isSignedIn && session.me?.instagram == nil)
+
+        let code = try #require(LinkCode(SampleServer.link))
+        let preview = try await session.preview(code)
+        #expect(session.me?.instagram == nil)
+        try await session.claim(code)
+        try await session.refresh()
+        #expect(session.me?.instagram?.username == preview.username)
+
+        let list = SavesList(session: session)
+        try await list.refresh()
+        #expect(list.saves.count == preview.saveCount && list.saves.count == session.me?.saveCount)
+        #expect(Set(list.saves.map(\.id)).count == list.saves.count)
+        #expect(list.saves.map(\.savedAt) == list.saves.map(\.savedAt).sorted(by: >))
+        #expect(Set(list.saves.map(\.category)) == Set(Category.allCases))
+        #expect(Set(list.saves.map(\.state)) == [.reading, .read, .unreadable])
+        #expect(list.saves[1].headline == "Tiny Noodle Bar" && list.saves[1].detail == "Soho, probably London")
+        #expect(list.saves[3].headline == "Probably Cadini di Misurina")
+
+        await session.signOut()
+        #expect(!session.isSignedIn)
+    }
+
+    @Test func startsOverEveryTime() async throws {
+        try await Session.sample().claim(#require(LinkCode(SampleServer.link)))
+        let again = Session.sample()
+        try await again.refresh()
+        #expect(again.me?.instagram == nil)
+    }
+}
