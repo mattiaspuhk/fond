@@ -9,8 +9,10 @@ import { drizzleStore } from '../src/db/store.ts';
 import { createApp, type AppDeps } from '../src/app.ts';
 import type { CheckSignIn } from '../src/accounts/apple.ts';
 import type { AppApiDeps } from '../src/http/appApi.ts';
+import { creatorQueue, startCreatorWorkers, type CreatorQueue } from '../src/creators/jobs.ts';
+import type { Instagram } from '../src/creators/instagram.ts';
 import { placeholderExtractor, type Extractor } from '../src/jobs/extractPost.ts';
-import { createBoss, ensureQueues, jobQueue } from '../src/jobs/queue.ts';
+import { createBoss, ensureQueues, jobQueue, type JobQueue } from '../src/jobs/queue.ts';
 import { noReplies, type Replies } from '../src/jobs/sendReply.ts';
 import type { Limits } from '../src/jobs/spending.ts';
 import { startWorkers } from '../src/jobs/workers.ts';
@@ -35,7 +37,7 @@ async function migrate(): Promise<Blob> {
 }
 
 /** An in-memory Postgres (PGlite) with the real migrations applied, and the app wired to it. */
-export async function testApp(options: { enqueueWebhook?: (id: string) => Promise<void>; checkSignIn?: CheckSignIn; disconnectApple?: (refreshToken: string) => Promise<void>; queue?: AppApiDeps['queue'] } & Pick<AppDeps, 'publicUrl' | 'appleOnTheWeb' | 'findClient'> & { yourSender?: string } = {}) {
+export async function testApp(options: { enqueueWebhook?: (id: string) => Promise<void>; checkSignIn?: CheckSignIn; disconnectApple?: (refreshToken: string) => Promise<void> } & Pick<AppDeps, 'publicUrl' | 'appleOnTheWeb' | 'findClient' | 'creators'> & { queue?: AppApiDeps['queue']; yourSender?: string } = {}) {
   const client = new PGlite({ loadDataDir: await (migrated ??= migrate()) });
   const db = drizzle(client, { schema });
   const app = createApp({
@@ -50,23 +52,29 @@ export async function testApp(options: { enqueueWebhook?: (id: string) => Promis
     appleOnTheWeb: options.appleOnTheWeb,
     findClient: options.findClient,
     localPrototype: 'yourSender' in options ? { db: db as unknown as Db, yourSender: options.yourSender } : undefined,
+    queue: options.queue,
+    creators: options.creators,
     iphoneApp: options.checkSignIn && { db: db as unknown as Db, queue: options.queue ?? { extractPost: async () => {}, runImport: async () => {} }, checkSignIn: options.checkSignIn, disconnectApple: options.disconnectApple ?? (async () => {}), encryptionKey: TEST_KEY, teamId: 'FAKETEAM01', bundleId: 'example.fake.fond' },
   });
   return { app, client, db, close: () => client.close() };
 }
 
 /** testApp plus the real queue and workers. Nothing runs until drain(). */
-export async function testServer(limits?: Limits) {
+export async function testServer(limits?: Limits, creators?: Instagram) {
   const extractor: Extractor = { ...placeholderExtractor };
   const replies: Replies = { ...noReplies };
   let enqueue = async (_id: string) => {};
-  const t = await testApp({ enqueueWebhook: (id) => enqueue(id) });
+  const access = creators && { instagram: creators, encryptionKey: TEST_KEY, isStandIn: false };
+  // The queue needs the database that testApp makes.
+  const queue = {} as JobQueue & CreatorQueue;
+  const t = await testApp({ enqueueWebhook: (id) => enqueue(id), queue, creators: access && { ...access, queue }, publicUrl: creators && 'https://fond.example' });
   const boss = createBoss({ db: fromPglite(t.client), backend: 'pglite', supervise: false, schedule: false, registerInstance: false });
   await boss.start();
   await ensureQueues(boss);
-  const queue = jobQueue(boss);
+  Object.assign(queue, jobQueue(boss), access && creatorQueue(boss));
   enqueue = queue.processWebhook;
   await startWorkers(boss, t.db as unknown as Db, extractor, replies, limits);
+  await startCreatorWorkers(boss, t.db as unknown as Db, access ?? null);
 
   return {
     ...t,

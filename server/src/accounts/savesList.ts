@@ -1,7 +1,7 @@
 /** What the app shows of someone's saves, newest first. */
 import { and, count, desc, eq, isNull, not, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { extractions, placeCorrections, posts, saves } from '../db/schema.ts';
+import { creatorAccounts, creatorPosts, extractions, placeCorrections, posts, saves } from '../db/schema.ts';
 import { effectiveCategory, type Category } from '../lib/categories.ts';
 import type { Source } from '../pipeline/evidence.ts';
 import type { PostData } from '../pipeline/postExtractor.ts';
@@ -104,9 +104,11 @@ export function saveRows(db: Db, which: SQL | undefined) {
   const { foundName, name, city, applePlaceId, saveId, createdAt } = placeCorrections;
   const corrections = sql<Correction[]>`(select coalesce(json_agg(json_build_object('foundName', ${foundName}, 'name', ${name}, 'city', ${city}, 'applePlaceId', ${applePlaceId}) order by ${createdAt}), '[]') from ${placeCorrections} where ${saveId} = ${saves.id})`;
   const { status, category, title, summary, tags, data } = extractions;
-  return db.select({ save: saves, url: posts.url, waitsUntil: posts.waitsUntil, platform: posts.platform, author: sql<string | null>`coalesce(${posts.authorHandle}, ${saves.authorHandle})`, found: { status, category, title, summary, tags, data }, gaveUp, isLinkOnly, corrections }).from(saves)
+  return db.select({ save: saves, url: sql<string | null>`coalesce(${posts.url}, ${creatorPosts.url})`, waitsUntil: posts.waitsUntil, platform: posts.platform, author: sql<string | null>`coalesce(${posts.authorHandle}, ${creatorAccounts.username}, ${saves.authorHandle})`, found: { status, category, title, summary, tags, data }, gaveUp, isLinkOnly, corrections }).from(saves)
     .innerJoin(posts, eq(posts.id, saves.postId))
     .leftJoin(extractions, and(eq(extractions.postId, posts.id), eq(extractions.isCurrent, true)))
+    // Once the creator has connected, a post from a collection save has a link and a name after all.
+    .leftJoin(creatorPosts, eq(creatorPosts.postId, posts.id)).leftJoin(creatorAccounts, eq(creatorAccounts.id, creatorPosts.creatorAccountId))
     .where(which).orderBy(desc(saves.savedAt), desc(saves.id));
 }
 export type SaveRow = Awaited<ReturnType<typeof saveRows>>[number];

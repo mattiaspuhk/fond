@@ -5,14 +5,19 @@ import { appleDisconnect, appleOnTheWeb, appleSignIn, SignInRefused } from './ac
 import { createApp } from './app.ts';
 import { connect } from './db/client.ts';
 import { drizzleStore } from './db/store.ts';
+import { instagramFor } from './creators/chosen.ts';
+import { creatorQueue, ensureCreatorQueues } from './creators/jobs.ts';
 import { createBoss, ensureQueues, jobQueue } from './jobs/queue.ts';
-import { isLocalPrototype, loadAppConfig, loadErrorConfig, loadIphoneAppConfig, loadVideoConfig, required } from './lib/config.ts';
+import { isLocalPrototype, loadAppConfig, loadCreatorsConfig, loadErrorConfig, loadIphoneAppConfig, loadVideoConfig, required } from './lib/config.ts';
 import { flushErrors, initErrorTracking, reportError } from './lib/errors.ts';
 
 initErrorTracking('web', loadErrorConfig());
 
 const isLocal = isLocalPrototype();
 const config = loadAppConfig();
+const creators = loadCreatorsConfig();
+if (creators?.mode === 'on' && !config.publicUrl) throw new Error('FOND_CREATORS=on needs PUBLIC_BASE_URL, because Meta sends creators back to it.');
+const instagram = instagramFor(creators);
 const url = required('DATABASE_URL');
 const { db, close } = connect(url);
 
@@ -32,7 +37,7 @@ function withApple() {
 const boss = createBoss({ connectionString: url, max: 2, connectionTimeoutMillis: 3000, supervise: false, schedule: false, instanceName: 'web' });
 const queue = jobQueue(boss);
 const app = createApp({
-  store: drizzleStore(db), enqueueWebhook: (id) => queue.processWebhook(id), ...config, publicUrl, agents: { db }, ...withApple(),
+  store: drizzleStore(db), enqueueWebhook: (id) => queue.processWebhook(id), ...config, publicUrl, agents: { db }, ...withApple(), queue, creators: instagram ? { ...instagram, queue: creatorQueue(boss) } : undefined,
   // Whose videos may be read is also whose saves these are: the list may only hold the user's own ID.
   localPrototype: isLocal ? { db, yourSender: loadVideoConfig().videoSenders[0] } : undefined,
 });
@@ -42,7 +47,7 @@ const server = serve({ fetch: app.fetch, port, ...(isLocal && { hostname: '127.0
 });
 
 // Deliveries are stored even while the queue is down. The worker's sweeper picks them up later.
-boss.start({ attempts: 5 }).then(() => ensureQueues(boss)).catch((err) => reportError(err, { source: 'queue start' }));
+boss.start({ attempts: 5 }).then(() => ensureQueues(boss)).then(() => instagram && ensureCreatorQueues(boss)).catch((err) => reportError(err, { source: 'queue start' }));
 
 // A deploy sends SIGTERM. Requests that are being answered get to finish, for a while.
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

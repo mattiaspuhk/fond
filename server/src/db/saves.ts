@@ -8,7 +8,7 @@ import type { Share, SharedPost } from '../instagram/shares.ts';
 import { newId } from '../lib/ids.ts';
 import { identifyLink } from '../lib/postKeys.ts';
 import type { Db } from './client.ts';
-import { extractions, postKeys, posts, saves, usageEvents, users } from './schema.ts';
+import { creatorPosts, extractions, postKeys, posts, saves, usageEvents, users } from './schema.ts';
 
 type Post = typeof posts.$inferSelect;
 
@@ -157,6 +157,10 @@ async function mergePost(tx: Db, keepId: string, dropId: string): Promise<void> 
   const useTheirs = worth(theirs) > worth(ours);
   await tx.update(extractions).set({ isCurrent: false }).where(eq(extractions.postId, useTheirs ? keepId : dropId));
   await tx.update(extractions).set({ postId: keepId, contentVersion: 0 }).where(eq(extractions.postId, dropId));
+  const fromCreator = async (postId: string) => (await tx.select({ id: creatorPosts.id }).from(creatorPosts).where(eq(creatorPosts.postId, postId)))[0];
+  const [kept, dropped] = [await fromCreator(keepId), await fromCreator(dropId)];
+  if (dropped && !kept) await tx.update(creatorPosts).set({ postId: keepId }).where(eq(creatorPosts.id, dropped.id));
+  if (dropped && kept) await tx.update(extractions).set({ creatorPostId: kept.id }).where(eq(extractions.creatorPostId, dropped.id));
   await tx.update(usageEvents).set({ postId: keepId }).where(eq(usageEvents.postId, dropId));
   await tx.update(postKeys).set({ postId: keepId }).where(eq(postKeys.postId, dropId));
   await tx.delete(posts).where(eq(posts.id, dropId));

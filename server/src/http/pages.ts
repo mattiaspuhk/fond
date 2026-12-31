@@ -16,9 +16,9 @@ export function escapeHtml(s: string): string {
 export const contactLink = (email: string | undefined): string => (email ? `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>` : 'the Fond team');
 
 /** Apple and Meta both ask for these addresses. */
-export function pageRoutes(contactEmail?: string) {
+export function pageRoutes(contactEmail?: string, withCreators = false) {
   const app = new Hono();
-  app.get('/privacy', (c) => c.html(page('Fond privacy', privacy(contactLink(contactEmail)))));
+  app.get('/privacy', (c) => c.html(page('Fond privacy', privacy(contactLink(contactEmail), withCreators))));
   app.get('/terms', (c) => c.html(page('Fond terms', terms(contactLink(contactEmail)))));
   return app;
 }

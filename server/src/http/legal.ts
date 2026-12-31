@@ -2,15 +2,17 @@
  * The privacy notice and the terms: drafts, for a lawyer to go over before strangers use Fond. They say what the code
  * does, so change them along with it. Nothing in them may be a promise that no code keeps.
  */
+import { FORGET_DAYS, SESSION_DAYS } from '../creators/accounts.ts';
+import { WHAT_CREATORS_SEE } from '../creators/counts.ts';
 import { KEEP_MESSAGES_DAYS, KEEP_SENDER_HASH_DAYS } from '../jobs/cleanUp.ts';
 import { REFRESH_DAYS } from '../oauth/connections.ts';
 
 const CHANGED = '30 December 2026';
 
 /** contact is HTML. */
-export const privacy = (contact: string): string => `<h1>Fond privacy notice</h1>
+export const privacy = (contact: string, withCreators = false): string => `<h1>Fond privacy notice</h1>
 <p>Last changed ${CHANGED}. Fond is in a private test.</p>
-<p>You save Instagram posts to a collection you share with Fond. In the app you can also add links to web pages, and bring in your old saves from a file you get from Instagram. Fond works out what's in the posts and pages, such as the name and city of a restaurant or the ingredients of a recipe, and keeps that for you in the app. This page says what we keep, for how long, and who else sees it. We don't sell your data or use it for advertising, and neither the app nor our pages have trackers. The only cookies are on the page where you let an AI agent in. They keep you signed in there while you decide, and are gone after ten minutes.</p>
+<p>You save Instagram posts to a collection you share with Fond. In the app you can also add links to web pages, and bring in your old saves from a file you get from Instagram. Fond works out what's in the posts and pages, such as the name and city of a restaurant or the ingredients of a recipe, and keeps that for you in the app. This page says what we keep, for how long, and who else sees it. We don't sell your data or use it for advertising, and neither the app nor our pages have trackers. ${withCreators ? COOKIES_WITH_CREATORS : 'The only cookies are on the page where you let an AI agent in. They keep you signed in there while you decide, and are gone after ten minutes.'}</p>
 
 <h2>What we keep, and for how long</h2>
 <dl>
@@ -43,7 +45,7 @@ export const privacy = (contact: string): string => `<h1>Fond privacy notice</h1
 <p>When you add a link to a web page, our server opens that page to read it. When a caption leaves amounts out and links to a web page, our server may open that page too, to look for the recipe, and send that recipe to Anthropic along with the post. The website sees the address of our server, that it's Fond's bot, and which page it opened. We don't tell it who you are or who saved the page or the post. Fond asks the site first whether bots may read the page, and never opens pages on Instagram, Facebook, Threads or TikTok.</p>
 <p>The picture on a web page you saved comes straight from that website to your iPhone when the app shows it. So the website, or whoever keeps its pictures, sees your internet address and which picture it was, as when you open the page yourself. We don't add anything that says who you are.</p>
 
-<h2>Who else sees it</h2>
+${withCreators ? CREATORS : ''}<h2>Who else sees it</h2>
 <ul>
 <li><strong>Railway</strong>, an American company, runs our server and database, so everything on this page is stored there.</li>
 <li><strong>Meta</strong> runs Instagram. Your messages to Fond, and Fond's to you, go through it.</li>
@@ -64,6 +66,21 @@ export const privacy = (contact: string): string => `<h1>Fond privacy notice</h1
 <p>For about ${KEEP_SENDER_HASH_DAYS} days we keep a scrambled form of your Instagram number, so that a message that was still on its way isn't saved. After that, only the date of the deletion is left. Error reports and server logs from before can still hold the number of a message, but not what it said or who sent it.</p>
 <p>If you save to the shared collection again later, Fond starts a new account for you. To stop that, remove Fond from the collection on Instagram.</p>
 <p>If you don't have the app, or have a question, write to ${contact}.</p>`;
+
+// Both are only on the page while FOND_CREATORS is on.
+const COOKIES_WITH_CREATORS = `Only two parts of our site have cookies. Where you let an AI agent in, they keep you signed in while you decide, and are gone after ten minutes. On the pages for creators, one lasts ten minutes while you connect your Instagram, and one keeps you signed in for ${SESSION_DAYS} days.`;
+const CREATORS = `<h2>If you're a creator and connect your Instagram</h2>
+<p>Creators can connect their own Instagram account to Fond, so that Fond gets a recipe or a place from them and doesn't have to guess.</p>
+<ul>
+<li><strong>What we get from Instagram:</strong> the number and name of your account, an encrypted key that lets Fond read it, and your posts with your captions. For posts that someone saved in Fond, also the comments under them.</li>
+<li><strong>What we keep:</strong> the number, the name and the key. For posts that someone saved: the address, the caption, when you posted it and your own comments. We don't keep your other posts, or what others wrote under yours.</li>
+<li><strong>Who gets it:</strong> Anthropic, as with every post, gets the caption, your comments and your name. People who saved the post see what Fond found in it and a link to it, and their own AI agents also get your name.</li>
+<li><strong>What you see:</strong> what Fond found in your posts, and about how many people saved each one. ${WHAT_CREATORS_SEE}</li>
+<li><strong>Until when:</strong> until you disconnect, on the page for creators or in Meta's settings. We then delete all of this, and what Fond found with it. If your key stops working and you don't connect again, we do the same after ${FORGET_DAYS} days.</li>
+</ul>
+<p><strong>If you save posts:</strong> a creator who connected can see about how many people saved their post, never who. If they showed a post to nobody but you, though, they can guess.</p>
+
+`;
 
 export const terms = (contact: string): string => `<h1>Fond terms</h1>
 <p>Last changed ${CHANGED}. Fond is in a private test, and free.</p>

@@ -2,7 +2,7 @@
 import { and, asc, eq, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { letGoOfPosts, unsavedPosts } from '../accounts/deletePerson.ts';
 import type { Db } from '../db/client.ts';
-import { deletions, webhookEvents } from '../db/schema.ts';
+import { creatorSessions, deletions, webhookEvents } from '../db/schema.ts';
 import { reportError } from '../lib/errors.ts';
 import { forgetOldConnections } from '../oauth/connections.ts';
 import type { JobQueue } from './queue.ts';
@@ -31,6 +31,7 @@ export async function cleanUp(db: Db, now = new Date()): Promise<void> {
   const lost = emptied.filter((event) => !event.handledAt).length;
   if (lost) reportError(new Error('Emptied messages that never got handled'), { count: lost });
   await db.update(deletions).set({ senderHash: null }).where(and(isNotNull(deletions.senderHash), lt(deletions.deletedAt, daysAgo(KEEP_SENDER_HASH_DAYS))));
+  await db.delete(creatorSessions).where(lt(creatorSessions.expiresAt, now));
   await letGoOfPosts(db, await unsavedPosts(db));
   await forgetOldConnections(db, now);
 }

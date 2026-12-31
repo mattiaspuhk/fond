@@ -82,8 +82,7 @@ export const loadReplyConfig = () => {
 export const loadIphoneAppConfig = () => {
   const bundleId = optional('APPLE_BUNDLE_ID');
   if (!bundleId) return null;
-  const encryptionKey = Buffer.from(required('TOKEN_ENCRYPTION_KEY'), 'base64');
-  if (encryptionKey.length !== 32) throw new Error('TOKEN_ENCRYPTION_KEY must be 32 bytes in base64. Make one with: openssl rand -base64 32');
+  const encryptionKey = tokenKey();
   // A .p8 file has several lines. Railway keeps them, a .env file may hold them as \n.
   const privateKey = required('APPLE_SIWA_PRIVATE_KEY').replaceAll('\\n', '\n');
   return {
@@ -91,6 +90,30 @@ export const loadIphoneAppConfig = () => {
     /** Signing in with Apple on Fond's web pages, which is how people let an AI agent in. Off without it. */
     servicesId: optional('APPLE_SERVICES_ID'),
   };
+};
+
+function tokenKey(): Buffer {
+  const key = Buffer.from(required('TOKEN_ENCRYPTION_KEY'), 'base64');
+  if (key.length !== 32) throw new Error('TOKEN_ENCRYPTION_KEY must be 32 bytes in base64. Make one with: openssl rand -base64 32');
+  return key;
+}
+
+/**
+ * Null unless FOND_CREATORS is set. "on" is the real Instagram, which needs Meta's app review. "stand-in" has made-up
+ * creators, and only works where the local prototype does. Read by the web service and the worker.
+ */
+export const loadCreatorsConfig = () => {
+  const mode = optional('FOND_CREATORS');
+  if (!mode) return null;
+  if (mode === 'stand-in') {
+    if (!isLocalPrototype()) throw new Error('FOND_CREATORS=stand-in lets anyone in as a made-up creator, so it needs FOND_LOCAL_PROTOTYPE=on.');
+    return { mode, encryptionKey: Buffer.alloc(32) } as const; // its tokens are made up too
+  }
+  if (mode !== 'on') throw new Error('FOND_CREATORS is on, stand-in or left out.');
+  return {
+    mode, encryptionKey: tokenKey(), appId: required('META_APP_ID'), configId: required('META_LOGIN_CONFIG_ID'), appSecret: required('META_APP_SECRET'),
+    graphVersion: optional('META_GRAPH_VERSION') ?? 'v27.0',
+  } as const;
 };
 
 export const isOnThisMac = (url: string): boolean => URL.canParse(url) && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);

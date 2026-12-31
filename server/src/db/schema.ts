@@ -54,6 +54,8 @@ export const deletions = pgTable('deletions', {
   senderHash: text('sender_hash'),
   /** False when we had nothing about them. */
   found: boolean('found').notNull(),
+  /** True when they had connected their Instagram as a creator, which is gone too. */
+  creator: boolean('creator').notNull().default(false),
   deletedAt: at('deleted_at').notNull(),
 }, (t) => [index('deletions_sender_hash').on(t.senderHash)]);
 
@@ -283,6 +285,56 @@ export const placeCorrections = pgTable('place_corrections', {
   check('place_corrections_not_empty', sql`${t.name} is not null or ${t.city} is not null`),
 ]);
 
+/** A creator who connected their Instagram (piece 9). Deleting the row takes everything Meta gave us for them with it. */
+export const creatorAccounts = pgTable('creator_accounts', {
+  id: uuid('id').primaryKey(),
+  /** The ID of their professional account. */
+  igAccountId: text('ig_account_id').notNull().unique(),
+  /** Who Meta says gave the permission. Its callbacks may name this one or the account. */
+  metaUserId: text('meta_user_id'),
+  username: text('username').notNull(),
+  /** Encrypted. */
+  accessToken: text('access_token').notNull(),
+  /** Null when it doesn't run out. */
+  tokenExpiresAt: at('token_expires_at'),
+  connectedAt: at('connected_at').notNull().defaultNow(),
+  lastSyncedAt: at('last_synced_at'),
+}, (t) => [index('creator_accounts_meta_user_id').on(t.metaUserId)]);
+
+/** A browser that is signed in to the pages for creators, or on its way to Meta and back. */
+export const creatorSessions = pgTable('creator_sessions', {
+  /** SHA-256 of what the browser's cookie holds. */
+  tokenHash: text('token_hash').primaryKey(),
+  /** Null on the way to Meta and back. Then the token is the "state" of that sign-in, and works once. */
+  creatorAccountId: uuid('creator_account_id').references(() => creatorAccounts.id, { onDelete: 'cascade' }),
+  expiresAt: at('expires_at').notNull(),
+}, (t) => [index('creator_sessions_account_id').on(t.creatorAccountId)]);
+
+/**
+ * What a creator's own account says about a post that someone saved. It stays apart from the post itself, so that
+ * disconnecting can take it all back. Their other posts are never kept.
+ */
+export const creatorPosts = pgTable('creator_posts', {
+  id: uuid('id').primaryKey(),
+  creatorAccountId: uuid('creator_account_id').notNull().references(() => creatorAccounts.id, { onDelete: 'cascade' }),
+  postId: uuid('post_id').notNull().unique().references(() => posts.id, { onDelete: 'cascade' }),
+  mediaId: text('media_id').notNull(),
+  url: text('url').notNull(),
+  caption: text('caption'),
+  /** Only the creator's own, never anyone else's. */
+  comments: text('comments').array().notNull().default(sql`'{}'::text[]`),
+  postedAt: at('posted_at').notNull(),
+  /** What showed that it's the same post. Tells us whether Instagram's media IDs match across accounts. */
+  matchedBy: text('matched_by', { enum: ['shortcode', 'media_id'] }).notNull(),
+  /** The step that the number of people who saved it has reached, set once a day: see countSaves(). Null when it isn't on their page. */
+  savedBy: integer('saved_by'),
+  /** How much was known before. See Details in src/creators/details.ts. Null when it hadn't been read yet. */
+  before: jsonb('before'),
+}, (t) => [
+  index('creator_posts_account_id').on(t.creatorAccountId),
+  check('creator_posts_matched_by_check', sql`${t.matchedBy} in ('shortcode', 'media_id')`),
+]);
+
 /**
  * What was found in a post. History is kept; one row per post is current, and that is the one to show.
  * "pending" holds the steps finished so far. A current row can be "failed" when only a later step failed.
@@ -303,12 +355,15 @@ export const extractions = pgTable('extractions', {
   data: jsonb('data'),
   /** What became of the post's video this time. Null when it came without one. */
   video: text('video', { enum: ['read', 'not_allowed', 'expired', 'unusable'] }),
+  /** Set when the creator's own account was read for it. It goes when they disconnect. */
+  creatorPostId: uuid('creator_post_id').references(() => creatorPosts.id, { onDelete: 'cascade' }),
   error: text('error'),
   createdAt: at('created_at').notNull().defaultNow(),
   completedAt: at('completed_at'),
 }, (t) => [
   uniqueIndex('extractions_one_current').on(t.postId).where(sql`${t.isCurrent}`),
   index('extractions_post_id').on(t.postId),
+  index('extractions_creator_post_id').on(t.creatorPostId),
   check('extractions_status_check', sql`${t.status} in ('pending', 'done', 'failed')`),
   check('extractions_video_check', sql`${t.video} in ('read', 'not_allowed', 'expired', 'unusable')`),
 ]);

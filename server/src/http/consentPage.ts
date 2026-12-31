@@ -28,29 +28,37 @@ button.main{background:var(--button);color:var(--on-button)}
 button.link{min-height:2.75rem;padding:0;text-align:left;background:none;font-weight:400;text-decoration:underline}
 :focus-visible{outline:3px solid #2f7bff;outline-offset:2px}`;
 
-/**
- * Nobody may show this page inside their own, where they could lay something over "Allow". Forms are left out of the
- * policy on purpose: browsers hold it against the redirect after "Allow", which has to leave this site.
- *
- * Agents on the web open it in a pop-up, and many wait for a message from that pop-up once it's back at their own
- * address. Any other opener policy here cuts the two apart for good. All that an opener can do to this page is send the
- * window elsewhere or close it: it can't read or press anything.
- */
-export const PAGE_HEADERS = {
-  'content-security-policy': `default-src 'none'; style-src 'sha256-${createHash('sha256').update(STYLE).digest('base64')}'; base-uri 'none'; frame-ancestors 'none'`,
-  'x-frame-options': 'DENY',
-  'x-content-type-options': 'nosniff',
-  'cross-origin-opener-policy': 'unsafe-none',
-  // Not "no-referrer": the form would then come without saying where it's from.
-  'referrer-policy': 'same-origin',
-};
-
-/** body is HTML. */
-const shell = (title: string, body: string): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>
-<style>${STYLE}</style></head><body><main>
+/** The shell of a page in this look, and the headers to send with it. more is CSS that only some pages need. */
+export function pagesInStyle(more = '') {
+  const style = STYLE + more;
+  return {
+    /**
+     * Nobody may show these pages inside their own, where they could lay something over "Allow". Forms are left out of the
+     * policy on purpose: browsers hold it against the redirect after "Allow", which has to leave this site.
+     *
+     * Agents on the web open the consent page in a pop-up, and many wait for a message from that pop-up once it's back at their own
+     * address. Any other opener policy here cuts the two apart for good. All that an opener can do to this page is send the
+     * window elsewhere or close it: it can't read or press anything.
+     */
+    headers: {
+      'content-security-policy': `default-src 'none'; style-src 'sha256-${createHash('sha256').update(style).digest('base64')}'; base-uri 'none'; frame-ancestors 'none'`,
+      'x-frame-options': 'DENY',
+      'x-content-type-options': 'nosniff',
+      'cross-origin-opener-policy': 'unsafe-none',
+      // Not "no-referrer": the form would then come without saying where it's from.
+      'referrer-policy': 'same-origin',
+    },
+    /** body and head are HTML. */
+    shell: (title: string, body: string, head = ''): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${head}<title>${escapeHtml(title)}</title>
+<style>${style}</style></head><body><main>
 <p class="fond">Fond</p>
 ${body}
-</main></body></html>`;
+</main></body></html>`,
+  };
+}
+
+const { headers, shell } = pagesInStyle();
+export const PAGE_HEADERS = headers;
 
 export const messagePage = (title: string, text: string): string => shell(title, `<h1>${escapeHtml(title)}</h1>\n<p>${escapeHtml(text)}</p>`);
 

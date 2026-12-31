@@ -32,6 +32,8 @@ let services: ChildProcess[] = [];
 let startedPostgres = false;
 let isStopping = false;
 let isPaused = false;
+/** Made-up creators, at /creators. The real Instagram is never asked from here. */
+const withCreators = env.optional('FOND_CREATORS') === 'stand-in';
 
 /** What the worker logs for each post that has to wait. sayPaused says once what it means. */
 const PAUSED = /^\[limit\]|^\[error\] Over today's spending limit/;
@@ -68,7 +70,7 @@ Fond is running on this Mac. Leave this window open, and use a second one in the
   To bring in your own saves:   ${command('prototype:pull --watch')}
                                 Then save a reel on Instagram. It shows up on the board by itself, about a minute later.
   To let your agent read them:  Settings > Connect your agent, in the app. Your agent opens a page that asks which saves.
-  To stop:                      Ctrl-C here
+${withCreators ? `  To try it as a creator:       http://localhost:${port}/creators in a browser (made-up creators, not Instagram)\n` : ''}  To stop:                      Ctrl-C here
 
 Reading saves may cost up to ${dollars(limit)} a day, and today it has cost ${dollars(spent)}. A video costs about 1 US cent.
 At the limit, saves are still kept, and reading goes on the next day. The app and this window say so.
@@ -130,7 +132,7 @@ async function startServices(limit: number): Promise<void> {
     META_APP_SECRET: secret, META_VERIFY_TOKEN: env.optional('META_VERIFY_TOKEN') ?? 'local', SHARE_CAPTURE_TOKEN: env.optional('SHARE_CAPTURE_TOKEN') ?? randomBytes(32).toString('hex'),
     FOND_DAILY_LIMIT_USD: String(limit), FOND_DAILY_LIMIT_PER_PERSON_USD: String(limit),
     // Not needed here, and .env may have them. An empty one counts as set, so .env can't bring it back.
-    FOND_REPLY_SENDERS: '', META_ACCESS_TOKEN: '', PUBLIC_BASE_URL: '', SENTRY_DSN: '',
+    FOND_REPLY_SENDERS: '', META_ACCESS_TOKEN: '', PUBLIC_BASE_URL: '', SENTRY_DSN: '', FOND_CREATORS: withCreators ? 'stand-in' : '',
   };
   const start = (name: string, file: string, videoSenders: string) => {
     const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings=ExperimentalWarning', file], { cwd: serverFolder, env: { ...settings, FOND_VIDEO_SENDERS: videoSenders }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });

@@ -15,19 +15,7 @@ import { sweepWebhooks } from './sweepWebhooks.ts';
 export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor, replies: Replies = noReplies, limits: Limits = NO_LIMITS): Promise<void> {
   const queue = jobQueue(boss);
   const waitForTomorrow = waiter(db, queue);
-
-  // Without burstWhenBatchFull, pg-boss waits two seconds after every job, however many are queued.
-  const work = <T extends object>(name: string, atOnce: number, run: (data: T, signal: AbortSignal) => Promise<unknown>) =>
-    boss.work<T>(name, { burstWhenBatchFull: true, localConcurrency: atOnce }, async (jobs) => {
-      for (const job of jobs) {
-        try {
-          await inTime(run(job.data, job.signal), job.signal);
-        } catch (err) {
-          console.warn(`[job failed] ${name}: ${describeError(err)}`);
-          throw new Error(describeError(err)); // pg-boss stores this, so keep it free of captions
-        }
-      }
-    });
+  const work = workOn(boss);
 
   // First, so that nothing can fail before there is something to record it.
   await boss.work<Partial<ProcessWebhookJob & ExtractPostJob & SendReplyJob & RunImportJob>, void, WorkOptions & { includeMetadata: true }>(GAVE_UP, { includeMetadata: true, burstWhenBatchFull: true }, async (jobs) => {
@@ -65,6 +53,20 @@ export async function startWorkers(boss: PgBoss, db: Db, extractor: Extractor, r
   // The limit may be higher now.
   for (const postId of await waitingPosts(db)) await goOn(db, queue, postId);
 }
+
+export const workOn = (boss: PgBoss) =>
+  // Without burstWhenBatchFull, pg-boss waits two seconds after every job, however many are queued.
+  <T extends object>(name: string, atOnce: number, run: (data: T, signal: AbortSignal) => Promise<unknown>) =>
+    boss.work<T>(name, { burstWhenBatchFull: true, localConcurrency: atOnce }, async (jobs) => {
+      for (const job of jobs) {
+        try {
+          await inTime(run(job.data, job.signal), job.signal);
+        } catch (err) {
+          console.warn(`[job failed] ${name}: ${describeError(err)}`);
+          throw new Error(describeError(err)); // pg-boss stores this, so keep it free of captions
+        }
+      }
+    });
 
 /** Puts a post off until there is money again. Reports it once a day when that's because of everyone together. */
 function waiter(db: Db, queue: Pick<JobQueue, 'readLater'>) {

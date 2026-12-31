@@ -4,7 +4,7 @@ import { newLinkCode } from '../src/accounts/accounts.ts';
 import { saveLink, startImport, type Import } from '../src/accounts/addSaves.ts';
 import { createApiToken } from '../src/accounts/apiTokens.ts';
 import { deletePerson, type AppleAccess } from '../src/accounts/deletePerson.ts';
-import { deletions, extractions, imports, inboundMessages, outboundMessages, placeCorrections, posts, saves, sessions, usageEvents, users, webhookEvents } from '../src/db/schema.ts';
+import { creatorAccounts, creatorPosts, deletions, extractions, imports, inboundMessages, outboundMessages, placeCorrections, posts, saves, sessions, usageEvents, users, webhookEvents } from '../src/db/schema.ts';
 import { cleanUp, KEEP_MESSAGES_DAYS, KEEP_SENDER_HASH_DAYS } from '../src/jobs/cleanUp.ts';
 import { CLEAN_UP, PROCESS_WEBHOOK } from '../src/jobs/queue.ts';
 import { encrypt } from '../src/lib/encrypt.ts';
@@ -53,6 +53,14 @@ async function annAndBob() {
   await startImport(t.asDb, t.queue, ann.id, file('OLD_ANN'));
   await t.drain();
   const { id: importId } = await startImport(t.asDb, t.queue, ann.id, file('GOING_ANN')) as Import;
+  // Whoever made both posts has connected their Instagram.
+  const creatorAccountId = newId();
+  await t.db.insert(creatorAccounts).values({ id: creatorAccountId, igAccountId: 'FAKE_CHEF', username: 'fake.chef', accessToken: 'FAKE' });
+  for (const [postId, words] of [[alone!.id, 'FAKE_CHEF_ALONE'], [(await t.db.select({ id: posts.id }).from(posts).where(eq(posts.caption, 'FAKE caption 1')))[0]!.id, 'FAKE_CHEF_BOTH']] as const) {
+    const id = newId();
+    await t.db.insert(creatorPosts).values({ id, creatorAccountId, postId, mediaId: `${words}_ID`, url: 'https://www.instagram.com/reel/FAKE/', caption: words, comments: [`${words}_COMMENT`], postedAt: days(-3), matchedBy: 'media_id' });
+    if (postId === alone!.id) await t.db.insert(extractions).values({ id: newId(), postId, creatorPostId: id, status: 'done', pipelineVersion: 'FAKE', contentVersion: 2, title: 'FAKE_CHEF_ALONE_TITLE', completedAt: new Date() });
+  }
   await createApiToken(t.asDb, ann.id, 'FAKE_AGENT_ANN');
   await connectAgent(t.asDb, ann.id, 'FAKE_CONNECTION_ANN');
   await connectAgent(t.asDb, bob.id, 'FAKE_CONNECTION_BOB');
@@ -68,7 +76,7 @@ describe('deleting someone', () => {
     const { ann, bob, importId } = await annAndBob();
     const [alone] = await t.db.select({ id: posts.id }).from(posts).where(eq(posts.caption, 'FAKE caption 2'));
     const [connection] = await listConnections(t.asDb, ann.id);
-    const traces = [/ann/i, /FAKE_CONNECTION_ANN/, /FAKE_PAGE_ANN/, /OLD_ANN/, /GOING_ANN/, /fakepages/, new RegExp(`${importId}.*saving`), new RegExp(`pgboss.*${importId}`), new RegExp(importId), new RegExp(connection!.id), new RegExp(ann.id), new RegExp(alone!.id), /FAKE_ORZO/, /fakekitchen/, /FAKE caption 2/];
+    const traces = [/ann/i, /FAKE_CONNECTION_ANN/, /FAKE_PAGE_ANN/, /OLD_ANN/, /GOING_ANN/, /fakepages/, new RegExp(`${importId}.*saving`), new RegExp(`pgboss.*${importId}`), new RegExp(importId), new RegExp(connection!.id), new RegExp(ann.id), new RegExp(alone!.id), /FAKE_ORZO/, /fakekitchen/, /FAKE_CHEF_ALONE/, /FAKE caption 2/];
     const before = await everything();
     for (const trace of traces) expect(before).toMatch(trace);
     expect(before).toContain('pgboss.job'); // so that the queue was searched too
@@ -83,6 +91,8 @@ describe('deleting someone', () => {
     expect(await listConnections(t.asDb, bob.id)).toMatchObject([{ name: 'FAKE_CONNECTION_BOB' }]);
     expect(await t.db.select({ caption: posts.caption }).from(posts)).toEqual([{ caption: 'FAKE caption 1' }]);
     expect(await t.db.select({ title: extractions.title }).from(extractions)).toEqual([{ title: 'FAKE caption 1' }]);
+    expect(await t.db.select({ words: creatorPosts.caption }).from(creatorPosts)).toEqual([{ words: 'FAKE_CHEF_BOTH' }]);
+    expect(await t.db.select().from(creatorAccounts)).toHaveLength(1); // the creator is someone else
     expect(await t.db.select({ people: webhookEvents.senderIds, body: webhookEvents.rawBody }).from(webhookEvents)).toEqual([{ people: ['FAKE_BOB'], body: '' }]);
     expect(await t.db.select({ cost: usageEvents.costUsd, user: usageEvents.userId }).from(usageEvents)).toEqual([{ cost: 0.01, user: null }]);
   });
@@ -90,7 +100,7 @@ describe('deleting someone', () => {
   it('the last one to have saved a post takes it along', async () => {
     const { ann, bob } = await annAndBob();
     for (const { id } of [ann, bob]) await deletePerson(t.asDb, { userId: id }, apple());
-    for (const table of [users, posts, saves, imports, extractions, webhookEvents, inboundMessages]) expect(await t.db.select().from(table)).toEqual([]);
+    for (const table of [users, posts, saves, imports, extractions, creatorPosts, webhookEvents, inboundMessages]) expect(await t.db.select().from(table)).toEqual([]);
   });
 
   it('works for someone who only ever wrote and never became a user', async () => {
