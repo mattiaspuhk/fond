@@ -4,6 +4,7 @@ import { createApp } from '../src/app.ts';
 import { shareEvents, webhookEvents } from '../src/db/schema.ts';
 import { KEEP_MESSAGES_DAYS, KEEP_SENDER_HASH_DAYS } from '../src/jobs/cleanUp.ts';
 import { signBody } from '../src/meta/signature.ts';
+import { REFRESH_DAYS } from '../src/oauth/connections.ts';
 import { TEST_SECRET, TEST_SHARE_TOKEN, TEST_VERIFY, testApp } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof testApp>>;
@@ -222,6 +223,11 @@ describe('the privacy and terms pages', () => {
   it('the notice says who sees what because of recipes and the map', async () => {
     const text = await (await t.app.request('/privacy')).text();
     for (const said of ['Fond opens web pages for recipes', 'The website sees the address of our server', 'When you open the Map tab, it sends the names, neighbourhoods and cities', 'if you chose Google Maps']) expect(text).toContain(said);
+  });
+
+  it('the notice says what comes with letting an AI agent in', async () => {
+    const text = await (await t.app.request('/privacy')).text();
+    for (const said of ['The only cookies are on the page where you let an AI agent in', 'the name it gives itself', `hasn't come for about ${REFRESH_DAYS} days`, 'our server may open a page of its maker']) expect(text).toContain(said);
   });
 
   it('the notice names the days that the clean-up keeps to', async () => {

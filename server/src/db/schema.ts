@@ -99,6 +99,43 @@ export const apiTokens = pgTable('api_tokens', {
   revokedAt: at('revoked_at'),
 }, (t) => [index('api_tokens_user_id').on(t.userId)]);
 
+/**
+ * An AI agent someone let in by signing in (OAuth, src/oauth/). It can read their saves and change nothing.
+ * Disconnecting deletes the row, and its tokens go with it.
+ */
+export const agentConnections = pgTable('agent_connections', {
+  id: uuid('id').primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** The https address of the document in which the agent says who it is. */
+  clientId: text('client_id').notNull(),
+  /** What it called itself when they let it in. Its own claim. */
+  clientName: text('client_name').notNull(),
+  /** The address the tokens are for: our /mcp. */
+  resource: text('resource').notNull(),
+  /** SHA-256 of the code the agent swaps for its first tokens. Kept afterwards, to notice when it's used again. */
+  codeHash: text('code_hash').notNull().unique(),
+  codeChallenge: text('code_challenge').notNull(),
+  codeExpiresAt: at('code_expires_at').notNull(),
+  redirectUri: text('redirect_uri').notNull(),
+  /** Null until the code was swapped. */
+  connectedAt: at('connected_at'),
+  createdAt: at('created_at').notNull().defaultNow(),
+  lastUsedAt: at('last_used_at'),
+}, (t) => [index('agent_connections_user_id').on(t.userId)]);
+
+export const agentConnectionTokens = pgTable('agent_connection_tokens', {
+  /** SHA-256 of the token. */
+  tokenHash: text('token_hash').primaryKey(),
+  connectionId: uuid('connection_id').notNull().references(() => agentConnections.id, { onDelete: 'cascade' }),
+  kind: text('kind', { enum: ['access', 'refresh'] }).notNull(),
+  expiresAt: at('expires_at').notNull(),
+  /** When a refresh token was swapped for new ones. Used again after that, it ends the connection. */
+  usedAt: at('used_at'),
+}, (t) => [
+  index('agent_connection_tokens_connection_id').on(t.connectionId),
+  check('agent_connection_tokens_kind_check', sql`${t.kind} in ('access', 'refresh')`),
+]);
+
 /** The last code sent to someone's Instagram chat, to link that Instagram account to the app. One each. */
 export const linkCodes = pgTable('link_codes', {
   userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),

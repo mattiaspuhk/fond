@@ -6,7 +6,8 @@
  *   - a HEAD request, to read its Content-Type
  *   - a GET of the video itself, only from src/video/download.ts, which also checks who saved the post
  *
- * Any other public web page may be read by src/web/fetchPage.ts, which also asks its robots.txt.
+ * Two things may be read from any other public address: a web page by src/web/fetchPage.ts, which also asks its
+ * robots.txt, and the document in which an AI agent says who it is, by src/oauth/clients.ts.
  */
 import type { LookupAddress } from 'node:dns';
 import { lookup } from 'node:dns/promises';
@@ -40,8 +41,12 @@ export type FetchPurpose =
   | { kind: 'official-api-media-head' }
   /** GET of the video behind a signed link from a webhook. redirectedFrom is the URL that sent us on, if any. */
   | { kind: 'webhook-video'; redirectedFrom?: string }
-  /** GET of a public web page, only from src/web/fetchPage.ts. Connect with publicOnly, because a name says nothing about where it leads. */
+  /**
+   * GET of a public web page, only from src/web/fetchPage.ts, or of an AI agent's own description, only from
+   * src/oauth/clients.ts. Connect with publicOnly, because a name says nothing about where it leads.
+   */
   | { kind: 'web-page' }
+  | { kind: 'client-metadata' }
   /** A call to an approved API host, such as a search API. */
   | { kind: 'api'; allowedHosts: string[] };
 
@@ -71,8 +76,8 @@ export function checkFetch(rawUrl: string, method: string, purpose: FetchPurpose
     return isMediaHost(host) ? { allowed: true } : { allowed: false, reason: "not one of Meta's media servers" };
   }
 
-  if (purpose.kind === 'web-page') {
-    if (method.toUpperCase() !== 'GET') return { allowed: false, reason: 'a web page may only be read with GET' };
+  if (purpose.kind === 'web-page' || purpose.kind === 'client-metadata') {
+    if (method.toUpperCase() !== 'GET') return { allowed: false, reason: 'a public page may only be read with GET' };
     if (url.port || url.username || url.password) return { allowed: false, reason: 'a public page has no port or login' };
     const name = host.replace(/\.+$/, ''); // "localhost." is localhost
     if (isBlockedHost(name)) return { allowed: false, reason: 'blocked domain' };

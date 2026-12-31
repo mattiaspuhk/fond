@@ -4,6 +4,7 @@
  *   TEST_DATABASE_URL=postgres://fond:fond@localhost:5433/fond pnpm test realPostgres
  * Makes its own database on that server and removes it afterwards.
  */
+import { createHash } from 'node:crypto';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { claimLink, newLinkCode } from '../src/accounts/accounts.ts';
@@ -17,6 +18,7 @@ import { createBoss, EXTRACT_POST, ensureQueues, jobQueue } from '../src/jobs/qu
 import { startWorkers } from '../src/jobs/workers.ts';
 import { encrypt } from '../src/lib/encrypt.ts';
 import { newId } from '../src/lib/ids.ts';
+import { allowAgent, disconnect, listConnections, swapCode, swapRefreshToken, useAccessToken } from '../src/oauth/connections.ts';
 import { everyRow, TEST_KEY } from './helpers.ts';
 
 const server = process.env.TEST_DATABASE_URL;
@@ -83,6 +85,28 @@ describe.skipIf(!server)('on a real Postgres', () => {
       expect(got.filter((g) => typeof g !== 'string')).toHaveLength(1);
       expect(got).toContain('instagram_taken');
       expect(await sql`select count(*)::int n from users where id in ${sql([instagram, ann, bob])}`).toEqual([{ n: 2 }]);
+    }
+  });
+
+  it('a code or a refresh token that comes twice at the same moment works at most once, and ends the connection', async () => {
+    for (let round = 0; round < 20; round++) {
+      const userId = newId(), clientId = 'https://agent.fakecorp.com/client', verifier = 'FAKE-verifier';
+      await sql`insert into users (id) values (${userId})`;
+      const codeChallenge = createHash('sha256').update(verifier).digest('base64url');
+      const code = () => allowAgent(db, { userId, clientId, clientName: 'FAKE', redirectUri: 'http://localhost/callback', resource: 'https://fond.test/mcp', codeChallenge });
+      const twice = async <T>(work: () => Promise<T | null>) => (await Promise.all([work(), work()])).filter((got) => got !== null);
+      const stolen = await code();
+      expect(await twice(() => swapCode(db, { code: stolen, clientId, verifier }))).toHaveLength(1);
+      expect(await listConnections(db, userId)).toEqual([]);
+      const { refresh, access } = (await swapCode(db, { code: await code(), clientId, verifier }))!;
+      // With the agent reading at the same time, and the person disconnecting it. None of them may get stuck on another.
+      const [connection] = await listConnections(db, userId);
+      const [got] = await Promise.all([
+        twice(() => swapRefreshToken(db, { token: refresh, clientId })), twice(() => useAccessToken(db, access, 'https://fond.test/mcp')),
+        round % 2 ? disconnect(db, userId, connection!.id) : null,
+      ]);
+      expect(got.length).toBeLessThanOrEqual(1);
+      expect(await listConnections(db, userId)).toEqual([]);
     }
   });
 

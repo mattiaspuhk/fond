@@ -91,6 +91,18 @@ public final class Session {
         _ = try await signedIn { try await client.revokeAgentToken(path: .init(id: id)).noContent }
     }
 
+    /// The agents they let in by signing in, and whether the server can let in more that way.
+    public func agentConnections() async throws -> AgentConnections {
+        try await signedIn { try await client.listAgentConnections().ok.body.json }
+    }
+
+    /// One that is gone already, because the agent left by itself, counts as disconnected.
+    public func disconnect(_ id: AgentConnection.ID) async throws {
+        do {
+            _ = try await signedIn { try await client.disconnectAgent(path: .init(id: id)).noContent }
+        } catch FondError.refused(.notFound) {}
+    }
+
     func search(_ search: Search, after: String? = nil) async throws -> (saves: [Save], next: String?) {
         let sent = Components.Schemas.Search(words: search.words.isEmpty ? nil : search.words, category: search.category, city: search.city, after: after)
         let page = try await signedIn { try await client.searchSaves(body: .json(sent)).ok.body.json }

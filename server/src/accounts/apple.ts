@@ -9,6 +9,8 @@ import { hashToken } from '../lib/tokens.ts';
 const APPLE = 'https://appleid.apple.com';
 const ask = (url: string, init: RequestInit & { method: string }) => policyFetch(url, init, { kind: 'api', allowedHosts: ['appleid.apple.com'] });
 
+const keysFromApple = (): JWTVerifyGetKey => createRemoteJWKSet(new URL(`${APPLE}/auth/keys`), { [customFetch]: ask });
+
 export interface AppleKeys {
   teamId: string;
   bundleId: string;
@@ -34,15 +36,39 @@ export interface AppleAccount {
 
 export type CheckSignIn = (request: SignInRequest) => Promise<AppleAccount>;
 
+/** Signing in on a web page: a visit to Apple and back. */
+export interface AppleOnTheWeb {
+  /** Where to send the browser. state comes back with it. */
+  start(state: string, nonce: string): string;
+  /** Who came back. nonce is the one from start. */
+  finish(authorizationCode: string, nonce: string): Promise<{ sub: string }>;
+}
+
 /** Apple says no, or the token wasn't meant for us. Trying the same one again won't help. */
 export class SignInRefused extends Error {}
 
-export function appleSignIn(keys: AppleKeys, applesKeys: JWTVerifyGetKey = createRemoteJWKSet(new URL(`${APPLE}/auth/keys`), { [customFetch]: ask })): CheckSignIn {
+export function appleSignIn(keys: AppleKeys, applesKeys: JWTVerifyGetKey = keysFromApple()): CheckSignIn {
   return async ({ identityToken, authorizationCode, nonce }) => {
     const { sub } = await verify(identityToken, nonce, keys.bundleId, applesKeys);
     const answer = await exchange(authorizationCode, keys);
     if (decodeJwt(answer.id_token).sub !== sub) throw new SignInRefused('The code belongs to someone else'); // straight from Apple, so no need to check who signed it
     return { sub, refreshToken: answer.refresh_token };
+  };
+}
+
+/**
+ * servicesId stands for Fond's web pages at Apple. It has to be grouped with the app, so that a person has the same sub in
+ * both. returnTo has to be registered with it. Rules from Apple's "Request an authorization to the Sign in with Apple
+ * server", read 30 December 2026. We ask for no name or email, so the answer may come back in the address.
+ */
+export function appleOnTheWeb(appKeys: AppleKeys, servicesId: string, returnTo: string, applesKeys: JWTVerifyGetKey = keysFromApple()): AppleOnTheWeb {
+  return {
+    start: (state, nonce) => `${APPLE}/auth/authorize?${new URLSearchParams({ client_id: servicesId, redirect_uri: returnTo, response_type: 'code', response_mode: 'query', state, nonce: hashToken(nonce) })}`,
+    async finish(authorizationCode, nonce) {
+      // Apple gives a refresh token too. Nobody needs it: the app's own is the one that disconnects Fond later.
+      const { id_token } = await exchange(authorizationCode, { ...appKeys, bundleId: servicesId }, returnTo);
+      return verify(id_token, nonce, servicesId, applesKeys);
+    },
   };
 }
 
@@ -61,11 +87,11 @@ async function verify(identityToken: string, nonce: string, bundleId: string, ap
 }
 
 /** A code works once, for five minutes. */
-async function exchange(code: string, keys: AppleKeys): Promise<{ id_token: string; refresh_token: string }> {
+async function exchange(code: string, keys: AppleKeys, returnTo?: string): Promise<{ id_token: string; refresh_token: string }> {
   const response = await ask(`${APPLE}/auth/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: keys.bundleId, client_secret: await clientSecret(keys) }).toString(),
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: keys.bundleId, client_secret: await clientSecret(keys), ...(returnTo && { redirect_uri: returnTo }) }).toString(),
     signal: AbortSignal.timeout(10_000),
   });
   const answer = (await response.json().catch(() => null)) as { id_token?: string; refresh_token?: string; error?: string } | null;

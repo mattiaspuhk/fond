@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate as runMigrations } from 'drizzle-orm/pglite/migrator';
@@ -5,7 +6,7 @@ import { fromPglite } from 'pg-boss';
 import * as schema from '../src/db/schema.ts';
 import { migrationsFolder, type Db } from '../src/db/client.ts';
 import { drizzleStore } from '../src/db/store.ts';
-import { createApp } from '../src/app.ts';
+import { createApp, type AppDeps } from '../src/app.ts';
 import type { CheckSignIn } from '../src/accounts/apple.ts';
 import { placeholderExtractor, type Extractor } from '../src/jobs/extractPost.ts';
 import { createBoss, ensureQueues, jobQueue } from '../src/jobs/queue.ts';
@@ -13,6 +14,7 @@ import { noReplies, type Replies } from '../src/jobs/sendReply.ts';
 import type { Limits } from '../src/jobs/spending.ts';
 import { startWorkers } from '../src/jobs/workers.ts';
 import { signBody } from '../src/meta/signature.ts';
+import { allowAgent, swapCode, type AgentTokens } from '../src/oauth/connections.ts';
 import type { ClaimedPlace } from '../src/pipeline/places.ts';
 import type { ClaimedRecipe } from '../src/pipeline/recipes.ts';
 
@@ -32,7 +34,7 @@ async function migrate(): Promise<Blob> {
 }
 
 /** An in-memory Postgres (PGlite) with the real migrations applied, and the app wired to it. */
-export async function testApp(options: { enqueueWebhook?: (id: string) => Promise<void>; checkSignIn?: CheckSignIn; disconnectApple?: (refreshToken: string) => Promise<void> } = {}) {
+export async function testApp(options: { enqueueWebhook?: (id: string) => Promise<void>; checkSignIn?: CheckSignIn; disconnectApple?: (refreshToken: string) => Promise<void> } & Pick<AppDeps, 'publicUrl' | 'appleOnTheWeb' | 'findClient'> & { yourSender?: string } = {}) {
   const client = new PGlite({ loadDataDir: await (migrated ??= migrate()) });
   const db = drizzle(client, { schema });
   const app = createApp({
@@ -43,6 +45,10 @@ export async function testApp(options: { enqueueWebhook?: (id: string) => Promis
     shareCaptureToken: TEST_SHARE_TOKEN,
     gitCommit: 'testsha',
     agents: { db: db as unknown as Db },
+    publicUrl: options.publicUrl,
+    appleOnTheWeb: options.appleOnTheWeb,
+    findClient: options.findClient,
+    localPrototype: 'yourSender' in options ? { db: db as unknown as Db, yourSender: options.yourSender } : undefined,
     iphoneApp: options.checkSignIn && { db: db as unknown as Db, checkSignIn: options.checkSignIn, disconnectApple: options.disconnectApple ?? (async () => {}), encryptionKey: TEST_KEY, teamId: 'FAKETEAM01', bundleId: 'example.fake.fond' },
   });
   return { app, client, db, close: () => client.close() };
@@ -129,4 +135,12 @@ export async function everyRow(query: (sql: string) => Promise<Record<string, un
   const tables = await query(`select format('%I.%I', schemaname, tablename) as name from pg_tables where schemaname not in ('pg_catalog', 'information_schema') order by 1`);
   const rows = await Promise.all(tables.map(async ({ name }) => (await query(`select t::text as row from ${name} t`)).map(({ row }) => `${name}: ${row}`)));
   return rows.flat().join('\n');
+}
+
+/** An AI agent that someone let in by signing in, as if they had said yes on the page. */
+export async function connectAgent(db: Db, userId: string, clientName: string): Promise<AgentTokens> {
+  const clientId = 'https://agent.fakecorp.com/client', verifier = 'FAKE-verifier';
+  const codeChallenge = createHash('sha256').update(verifier).digest('base64url');
+  const code = await allowAgent(db, { userId, clientId, clientName, redirectUri: 'http://localhost/callback', resource: 'https://fond.test/mcp', codeChallenge });
+  return (await swapCode(db, { code, clientId, verifier }))!;
 }

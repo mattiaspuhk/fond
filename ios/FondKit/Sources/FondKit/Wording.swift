@@ -118,10 +118,11 @@ extension CityCount {
 }
 
 extension Session {
-    /// What to run in Terminal so that Claude Code can read their saves, in any project. It takes away an earlier
-    /// connection first, because Claude Code refuses a second one with the same name.
-    public func claudeCodeCommand(for new: NewAgentToken) -> String {
-        "claude mcp remove --scope user fond >/dev/null 2>&1; claude mcp add --transport http --scope user fond \(agentAddress) --header \"Authorization: Bearer \(new.token)\""
+    /// What to run in Terminal so that Claude Code can read their saves, in any project: with a token, or by signing in
+    /// on a web page. It takes away an earlier connection first, because Claude Code refuses a second one with the same name.
+    public func claudeCodeCommand(for new: NewAgentToken? = nil) -> String {
+        let add = "claude mcp remove --scope user fond >/dev/null 2>&1; claude mcp add --transport http --scope user fond \(agentAddress)"
+        return if let new { "\(add) --header \"Authorization: Bearer \(new.token)\"" } else { "\(add) && claude mcp login fond" }
     }
 
     /// Where an agent finds their saves.
@@ -129,12 +130,19 @@ extension Session {
 }
 
 extension AgentToken {
-    public func lastUsed(now: Date = .now) -> String {
-        guard let lastUsedAt else { return "Not used yet" }
-        let when = RelativeDateTimeFormatter()
-        when.dateTimeStyle = .named
-        return "Last used \(when.localizedString(for: min(lastUsedAt, now), relativeTo: now))"
-    }
+    public func lastUsed(now: Date = .now) -> String { sayLastUsed(lastUsedAt, now) }
+}
+
+extension AgentConnection {
+    /// The site is certain, the name is only what the agent calls itself.
+    public func fromWhere(now: Date = .now) -> String { "From \(site). \(sayLastUsed(lastUsedAt, now))" }
+}
+
+private func sayLastUsed(_ lastUsedAt: Date?, _ now: Date) -> String {
+    guard let lastUsedAt else { return "Not used yet" }
+    let when = RelativeDateTimeFormatter()
+    when.dateTimeStyle = .named
+    return "Last used \(when.localizedString(for: min(lastUsedAt, now), relativeTo: now))"
 }
 
 extension Category {

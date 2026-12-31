@@ -8,7 +8,8 @@ import { cleanUp, KEEP_MESSAGES_DAYS, KEEP_SENDER_HASH_DAYS } from '../src/jobs/
 import { encrypt } from '../src/lib/encrypt.ts';
 import { newId } from '../src/lib/ids.ts';
 import { hashToken } from '../src/lib/tokens.ts';
-import { everyRow, TEST_KEY, testServer } from './helpers.ts';
+import { listConnections } from '../src/oauth/connections.ts';
+import { connectAgent, everyRow, TEST_KEY, testServer } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof testServer>>;
 beforeEach(async () => { t = await testServer(); });
@@ -44,6 +45,8 @@ async function annAndBob() {
   await t.db.insert(extractions).values({ id: newId(), postId: alone!.id, status: 'pending', pipelineVersion: 'FAKE', contentVersion: 1, data });
   await t.queue.readLater(alone!.id, days(1));
   await createApiToken(t.asDb, ann.id, 'FAKE_AGENT_ANN');
+  await connectAgent(t.asDb, ann.id, 'FAKE_CONNECTION_ANN');
+  await connectAgent(t.asDb, bob.id, 'FAKE_CONNECTION_BOB');
   await newLinkCode(t.asDb, ann.id);
   const [message] = await t.db.select().from(inboundMessages).where(eq(inboundMessages.userId, ann.id));
   await t.db.insert(outboundMessages).values({ id: newId(), userId: ann.id, inboundMid: message!.mid, kind: 'welcome', status: 'sent', metaMessageId: 'FAKE_SENT_ANN' });
@@ -55,7 +58,8 @@ describe('deleting someone', () => {
   it('leaves nothing about them in any table, and everything about the others', async () => {
     const { ann, bob } = await annAndBob();
     const [alone] = await t.db.select({ id: posts.id }).from(posts).where(eq(posts.caption, 'FAKE caption 2'));
-    const traces = [/ann/i, new RegExp(ann.id), new RegExp(alone!.id), /FAKE_ORZO/, /fakekitchen/, /FAKE caption 2/];
+    const [connection] = await listConnections(t.asDb, ann.id);
+    const traces = [/ann/i, /FAKE_CONNECTION_ANN/, new RegExp(connection!.id), new RegExp(ann.id), new RegExp(alone!.id), /FAKE_ORZO/, /fakekitchen/, /FAKE caption 2/];
     const before = await everything();
     for (const trace of traces) expect(before).toMatch(trace);
     expect(before).toContain('pgboss.job'); // so that the queue was searched too
@@ -67,6 +71,7 @@ describe('deleting someone', () => {
     const after = await everything();
     for (const trace of traces) expect(after).not.toMatch(trace);
     expect(await t.db.select({ user: saves.userId }).from(saves)).toEqual([{ user: bob.id }]);
+    expect(await listConnections(t.asDb, bob.id)).toMatchObject([{ name: 'FAKE_CONNECTION_BOB' }]);
     expect(await t.db.select({ caption: posts.caption }).from(posts)).toEqual([{ caption: 'FAKE caption 1' }]);
     expect(await t.db.select({ title: extractions.title }).from(extractions)).toEqual([{ title: 'FAKE caption 1' }]);
     expect(await t.db.select({ people: webhookEvents.senderIds, body: webhookEvents.rawBody }).from(webhookEvents)).toEqual([{ people: ['FAKE_BOB'], body: '' }]);

@@ -5,7 +5,7 @@
  */
 import { and, count, eq, gt, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { apiTokens, linkCodes, saves, sessions, users } from '../db/schema.ts';
+import { agentConnections, apiTokens, linkCodes, saves, sessions, users } from '../db/schema.ts';
 import { newId } from '../lib/ids.ts';
 import type { MapsApp } from '../lib/mapsLink.ts';
 import { hashToken, newToken } from '../lib/tokens.ts';
@@ -27,6 +27,12 @@ export async function newSession(db: Db, userId: string): Promise<string> {
   const token = newToken(32);
   await db.insert(sessions).values({ tokenHash: hashToken(token), userId });
   return token;
+}
+
+/** Whoever has signed in to the app with this Apple Account. */
+export async function userWithApple(db: Db, appleSub: string): Promise<User | null> {
+  const [user] = await db.select().from(users).where(eq(users.appleSub, appleSub));
+  return user ?? null;
 }
 
 export async function signedInUser(db: Db, token: string): Promise<User | null> {
@@ -96,6 +102,7 @@ export async function claimLink(db: Db, myId: string, code: string): Promise<Use
 
     await tx.update(sessions).set({ userId: theirs.id }).where(eq(sessions.userId, me.id));
     await tx.update(apiTokens).set({ userId: theirs.id }).where(eq(apiTokens.userId, me.id));
+    await tx.update(agentConnections).set({ userId: theirs.id }).where(eq(agentConnections.userId, me.id));
     await tx.delete(users).where(eq(users.id, me.id));
     const [linked] = await tx.update(users).set({ appleSub: me.appleSub, appleRefreshToken: me.appleRefreshToken, mapsApp: me.mapsApp }).where(eq(users.id, theirs.id)).returning();
     return linked!;

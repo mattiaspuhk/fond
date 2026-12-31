@@ -16,6 +16,10 @@ public typealias CityCount = Components.Schemas.CityCount
 /// An agent that can read their saves.
 public typealias AgentToken = Components.Schemas.AgentToken
 extension AgentToken: Identifiable {}
+/// An agent they let in by signing in, and where it comes from.
+public typealias AgentConnection = Components.Schemas.AgentConnection
+extension AgentConnection: Identifiable {}
+public typealias AgentConnections = Components.Schemas.AgentConnections
 public typealias NewAgentToken = Components.Schemas.NewAgentToken
 public typealias LinkPreview = Components.Schemas.LinkPreview
 public typealias Refusal = Components.Schemas.ApiError._ErrorPayload

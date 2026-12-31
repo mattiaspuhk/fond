@@ -1,18 +1,20 @@
 import { createLocalJWKSet, exportJWK, exportPKCS8, generateKeyPair, jwtVerify, SignJWT, type JWK } from 'jose';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { appleDisconnect, appleSignIn, SignInRefused, type CheckSignIn } from '../src/accounts/apple.ts';
+import { appleDisconnect, appleOnTheWeb, appleSignIn, SignInRefused, type AppleOnTheWeb, type CheckSignIn } from '../src/accounts/apple.ts';
 import { hashToken } from '../src/lib/tokens.ts';
 
 const APPLE = 'https://appleid.apple.com';
 const nonce = 'FAKE_NONCE_0123456789';
-let check: CheckSignIn;
+let check: CheckSignIn, web: AppleOnTheWeb;
 /** Stands in for Apple's own key. ours is the one that signs Fond's client secret. */
 let apples: CryptoKeyPair, ours: CryptoKeyPair, stranger: CryptoKeyPair, publicKey: JWK;
 
 beforeAll(async () => {
   [apples, ours, stranger] = await Promise.all([generateKeyPair('RS256'), generateKeyPair('ES256', { extractable: true }), generateKeyPair('RS256')]);
   publicKey = { ...(await exportJWK(apples.publicKey)), kid: 'FAKE_KID', alg: 'RS256' };
-  check = appleSignIn({ teamId: 'FAKETEAM01', bundleId: 'example.fake.fond', keyId: 'FAKEKEY001', privateKey: await exportPKCS8(ours.privateKey) }, createLocalJWKSet({ keys: [publicKey] }));
+  const keys = { teamId: 'FAKETEAM01', bundleId: 'example.fake.fond', keyId: 'FAKEKEY001', privateKey: await exportPKCS8(ours.privateKey) };
+  check = appleSignIn(keys, createLocalJWKSet({ keys: [publicKey] }));
+  web = appleOnTheWeb(keys, 'example.fake.fond.web', 'https://fond.test/oauth/apple', createLocalJWKSet({ keys: [publicKey] }));
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -74,6 +76,33 @@ describe('the code', () => {
     const failed = await signIn(await token()).catch((err: unknown) => err);
     expect(failed).not.toBeInstanceOf(SignInRefused);
     expect((failed as Error).message).toBe(message);
+  });
+});
+
+describe('on a web page', () => {
+  const forWeb = { aud: 'example.fake.fond.web' };
+  it('sends people to Apple, which gets only the hash of the nonce', () => {
+    const url = new URL(web.start('FAKE_STATE', nonce));
+    expect(url.origin + url.pathname).toBe(`${APPLE}/auth/authorize`);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ client_id: 'example.fake.fond.web', redirect_uri: 'https://fond.test/oauth/apple', response_type: 'code', response_mode: 'query', state: 'FAKE_STATE', nonce: hashToken(nonce) });
+  });
+
+  it('gives the person who came back, and shows Apple which page is asking', async () => {
+    const fetch = apple({ id_token: await token(forWeb), refresh_token: 'FAKE_REFRESH' });
+    expect(await web.finish('FAKE_CODE', nonce)).toEqual({ sub: 'FAKE_SUB' });
+    const sent = new URLSearchParams(String(fetch.mock.calls[0]![1]!.body));
+    expect(Object.fromEntries([...sent].filter(([k]) => k !== 'client_secret'))).toEqual({ grant_type: 'authorization_code', code: 'FAKE_CODE', client_id: 'example.fake.fond.web', redirect_uri: 'https://fond.test/oauth/apple' });
+    await jwtVerify(sent.get('client_secret')!, ours.publicKey, { audience: APPLE, issuer: 'FAKETEAM01', subject: 'example.fake.fond.web' });
+  });
+
+  it.each<[string, object]>([['the app instead', {}], ['another visit', { ...forWeb, nonce: hashToken('FAKE_OTHER_NONCE') }]])('refuses a token for %s', async (_what, over) => {
+    apple({ id_token: await token(over), refresh_token: 'FAKE_REFRESH' });
+    await expect(web.finish('FAKE_CODE', nonce)).rejects.toThrow(SignInRefused);
+  });
+
+  it('refuses a code that was used before', async () => {
+    apple({ error: 'invalid_grant' }, 400);
+    await expect(web.finish('FAKE_CODE', nonce)).rejects.toThrow(SignInRefused);
   });
 });
 

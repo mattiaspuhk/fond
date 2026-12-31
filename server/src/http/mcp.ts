@@ -5,24 +5,28 @@ import { useApiToken } from '../accounts/apiTokens.ts';
 import { agentServer } from '../agents/tools.ts';
 import type { Db } from '../db/client.ts';
 import { reportError } from '../lib/errors.ts';
+import { limiter } from '../lib/limiter.ts';
+import { useAccessToken } from '../oauth/connections.ts';
 import { bearer } from './headers.ts';
+import { mcpAddress, signInFirst } from './oauth.ts';
 
 export const REQUESTS_A_MINUTE = 60;
 
-export function mcpRoutes({ db }: { db: Db }) {
+/** publicUrl: with it, an agent without a token is told where to sign in (http/oauth.ts). */
+export function mcpRoutes({ db, publicUrl }: { db: Db; publicUrl?: string | undefined }) {
   const app = new Hono();
-  const limited = limiter();
+  const limited = limiter(REQUESTS_A_MINUTE);
 
   app.all('/mcp', async (c) => {
     c.header('cache-control', 'no-store');
     // Only web pages send one of these, and no page has business here. The MCP specification asks for this check.
     if (/^https?:/i.test(c.req.header('origin') ?? '')) return c.json({ error: 'forbidden' }, 403);
-    const agent = await agentOf(db, c);
+    const agent = await agentOf(db, c, publicUrl);
     if (!agent) {
-      c.header('www-authenticate', 'Bearer');
+      c.header('www-authenticate', publicUrl ? signInFirst(publicUrl, bearer(c) !== null) : 'Bearer');
       return c.json({ error: 'unauthorized' }, 401);
     }
-    const wait = limited(agent.tokenId);
+    const wait = limited(agent.id);
     if (wait) {
       c.header('retry-after', String(wait));
       return c.json({ error: 'too_many_requests' }, 429);
@@ -37,21 +41,9 @@ export function mcpRoutes({ db }: { db: Db }) {
   return app;
 }
 
-/** Whose saves a request may read. Piece 10 adds OAuth tokens here. */
-async function agentOf(db: Db, c: Context): Promise<{ tokenId: string; userId: string } | null> {
+/** Whose saves a request may read. id is the token someone made, or the connection they allowed by signing in. */
+async function agentOf(db: Db, c: Context, publicUrl: string | undefined): Promise<{ id: string; userId: string } | null> {
   const token = bearer(c);
-  const found = token && (await useApiToken(db, token));
-  return found ? { tokenId: found.id, userId: found.userId } : null;
-}
-
-/** Counts in memory, so a restart starts over. Answers with the seconds to wait, or 0 when there is room. */
-function limiter() {
-  const minutes = new Map<string, { count: number; ends: number }>();
-  return (id: string): number => {
-    const now = Date.now();
-    for (const [key, { ends }] of minutes) if (ends <= now) minutes.delete(key);
-    const minute = minutes.get(id) ?? { count: 0, ends: now + 60_000 };
-    minutes.set(id, { ...minute, count: minute.count + 1 });
-    return minute.count < REQUESTS_A_MINUTE ? 0 : Math.ceil((minute.ends - now) / 1000);
-  };
+  if (!token) return null;
+  return (await useApiToken(db, token)) ?? (publicUrl ? useAccessToken(db, token, mcpAddress(publicUrl)) : null);
 }

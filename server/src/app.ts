@@ -1,6 +1,7 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
+import type { AppleOnTheWeb } from './accounts/apple.ts';
 import type { Db } from './db/client.ts';
 import type { EventStore } from './db/store.ts';
 import { appApiRoutes, type AppApiDeps } from './http/appApi.ts';
@@ -8,10 +9,12 @@ import { appLinkRoutes } from './http/appLinks.ts';
 import { dataDeletionRoutes } from './http/dataDeletion.ts';
 import { localPrototypeRoutes, type LocalPrototypeDeps } from './http/localPrototype.ts';
 import { mcpRoutes } from './http/mcp.ts';
+import { oauthRoutes } from './http/oauth.ts';
 import { metaWebhookRoutes, type WebhookSecret } from './http/metaWebhook.ts';
 import { pageRoutes } from './http/pages.ts';
 import { shareCaptureRoutes } from './http/shareCapture.ts';
 import { reportError } from './lib/errors.ts';
+import type { FindClient } from './oauth/clients.ts';
 
 export interface AppDeps {
   store: EventStore;
@@ -26,10 +29,14 @@ export interface AppDeps {
   contactEmail?: string | undefined;
   /** Lets people's own agents read their saves at /mcp, and Meta ask for someone's data to be deleted. */
   agents?: { db: Db } | undefined;
-  /** The server's public address, without a slash at the end. */
+  /** The server's public address, without a slash at the end. With it, people can sign in to let their agents in. */
   publicUrl?: string | undefined;
   /** The iPhone app's API and links. Left out until there is an app to sign in with. */
-  iphoneApp?: (AppApiDeps & { teamId: string; bundleId: string }) | undefined;
+  iphoneApp?: (Omit<AppApiDeps, 'agentsCanSignIn'> & { teamId: string; bundleId: string }) | undefined;
+  /** Signing in with Apple on a web page. Left out until there is a Services ID. Needs iphoneApp. */
+  appleOnTheWeb?: AppleOnTheWeb | undefined;
+  /** Tells who an AI agent is. Only tests bring their own. */
+  findClient?: FindClient | undefined;
   /** Signing in without Apple. Only ever set by isLocalPrototype(). */
   localPrototype?: LocalPrototypeDeps | undefined;
 }
@@ -71,16 +78,19 @@ export function createApp(deps: AppDeps) {
   app.route('/', pageRoutes(deps.contactEmail));
   app.route('/', shareCaptureRoutes({ store: deps.store, token: deps.shareCaptureToken }));
 
+  const { publicUrl, localPrototype } = deps;
+  const appleWeb = deps.appleOnTheWeb && deps.iphoneApp && { web: deps.appleOnTheWeb, encryptionKey: deps.iphoneApp.encryptionKey };
   if (deps.agents) {
-    app.route('/', mcpRoutes(deps.agents));
+    app.route('/', mcpRoutes({ ...deps.agents, publicUrl }));
+    if (publicUrl) app.route('/', oauthRoutes({ ...deps.agents, publicUrl, apple: appleWeb, localPrototype, findClient: deps.findClient }));
     const apple = deps.iphoneApp ? { disconnect: deps.iphoneApp.disconnectApple, encryptionKey: deps.iphoneApp.encryptionKey } : null;
-    app.route('/', dataDeletionRoutes({ db: deps.agents.db, secrets: secrets.map((s) => s.value), apple, publicUrl: deps.publicUrl, contactEmail: deps.contactEmail }));
+    app.route('/', dataDeletionRoutes({ db: deps.agents.db, secrets: secrets.map((s) => s.value), apple, publicUrl, contactEmail: deps.contactEmail }));
   }
   if (deps.iphoneApp) {
-    app.route('/', appApiRoutes(deps.iphoneApp));
+    app.route('/', appApiRoutes({ ...deps.iphoneApp, agentsCanSignIn: Boolean(publicUrl && (appleWeb || localPrototype)) }));
     app.route('/', appLinkRoutes(deps.iphoneApp));
   }
-  if (deps.localPrototype) app.route('/', localPrototypeRoutes(deps.localPrototype));
+  if (localPrototype) app.route('/', localPrototypeRoutes(localPrototype));
 
   return app;
 }
