@@ -1,6 +1,6 @@
 /** What a web page says about itself: its title, description and picture, its one true address, and the places in its schema.org data. */
 import { checkFetch } from '../lib/fetchPolicy.ts';
-import { dataIn, imageOf, isNode, lines, list, plain, typesOf, type Node } from './recipeData.ts';
+import { dataIn, imageOf, isNode, lines, list, lowerCase, MAX_TAG, plain, typesOf, type Node } from './recipeData.ts';
 
 export interface PageHead {
   title: string | null;
@@ -24,11 +24,10 @@ export interface PagePlace {
 
 const MAX_TITLE = 300;
 const MAX_DESCRIPTION = 1000;
-/** Longer than any real one. Keeps a page full of unclosed tags from taking minutes. */
-const MAX_TAG = 5000;
 const MAX_ADDRESS = 2000;
 /** Each one is held against those before it. */
 const MAX_PLACES = 100;
+const MAX_LOOKED_AT = 1000;
 
 export function headOf(html: string, url: string): PageHead {
   const meta = new Map<string, string>();
@@ -36,7 +35,7 @@ export function headOf(html: string, url: string): PageHead {
   let title: string | null = null;
   for (const { name, tag, end } of headTags(html)) {
     const is = attributes(tag);
-    if (name === 'title') title ??= plain(html.slice(end, Math.min(end + MAX_TAG, after(html, '</title', end)))) || null;
+    if (name === 'title') title ??= plain(html.slice(end, end + MAX_TAG).split(/<\/title/i, 1)[0]!); // only the first
     if (name === 'link' && is.get('rel')?.toLowerCase().split(/\s+/).includes('canonical')) canonical ??= is.get('href') ?? null;
     const key = (is.get('property') ?? is.get('name'))?.toLowerCase();
     const content = is.get('content');
@@ -44,7 +43,7 @@ export function headOf(html: string, url: string): PageHead {
   }
   const first = (...keys: string[]) => keys.map((key) => plain(meta.get(key) ?? '')).find(Boolean) ?? null;
   return {
-    title: (first('og:title', 'twitter:title') ?? title)?.slice(0, MAX_TITLE).toWellFormed() ?? null,
+    title: (first('og:title', 'twitter:title') ?? (title || null))?.slice(0, MAX_TITLE).toWellFormed() ?? null,
     description: first('og:description', 'description', 'twitter:description')?.slice(0, MAX_DESCRIPTION).toWellFormed() ?? null,
     image: pictureAt(first('og:image:secure_url', 'og:image', 'og:image:url', 'twitter:image', 'twitter:image:src'), url),
     canonical: canonical && absolute(plain(canonical), url),
@@ -61,7 +60,7 @@ const absolute = (address: string, page: string): string | null => (URL.canParse
 
 /** <title>, <meta> and <link> up to the body. By hand, for the same reason as in recipeData.ts. */
 function* headTags(html: string): Generator<{ name: string; tag: string; end: number }> {
-  const lower = html.toLowerCase();
+  const lower = lowerCase(html);
   const body = after(lower, '<body', 0);
   for (let at = lower.indexOf('<'); at !== -1 && at < body; ) {
     const name = /^<(title|meta|link|script|style|!--)/.exec(lower.slice(at, at + 8))?.[1];
@@ -107,10 +106,11 @@ const ANY = new Set(['LocalBusiness', 'Store', 'ShoppingCenter', 'BookStore', 'C
 /** Every place on the page that has a name and an address, each once. */
 export function placesIn(html: string): PagePlace[] {
   const found: PagePlace[] = [];
+  let looked = 0;
   for (const node of dataIn(html).flat()) {
-    if (found.length === MAX_PLACES) break;
     const types = typesOf(node);
     if (!types.some((t) => FOOD.has(t) || TRAVEL.has(t) || ANY.has(t))) continue;
+    if (found.length === MAX_PLACES || ++looked > MAX_LOOKED_AT) break;
     const name = lines(node.name)[0]?.split(' | ')[0]; // some put the page's whole title there
     const address = addressOf(node.address);
     if (!name || !address || found.some((p) => p.name.toLowerCase() === name.toLowerCase() && isSame(p.city, address.city) && isSame(p.street, address.street))) continue;

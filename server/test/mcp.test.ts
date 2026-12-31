@@ -1,6 +1,6 @@
 import { inspect } from 'node:util';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claimLink, newLinkCode, setMapsApp, signedInUser, signIn } from '../src/accounts/accounts.ts';
 import { createApiToken, listApiTokens, revokeApiToken } from '../src/accounts/apiTokens.ts';
@@ -413,6 +413,20 @@ describe('saves that are not from the Instagram chat', () => {
     expect(await ask('get_save', { id })).toMatchObject({ source_url: page.url, untrusted_caption: null });
     expect((await ask('list_places')).places).toMatchObject([{ name: 'Bao Example', source: 'website', address: { value: '1 Fake Street' }, maps_url: 'https://maps.apple.com/?q=Bao%20Example%2C%201%20Fake%20Street%2C%20London' }]);
   });
+
+  it('with more old links than one search looks through, what was read is still found, and the rest is not called all', async () => {
+    const old = await add('Umami house', { save: { savedAt: new Date('2019-01-01') } });
+    const other = await add('Ramen', { save: { savedAt: new Date('2019-01-02') } });
+    const links = (from: number, to: number) => t.db.execute(sql`with p as (insert into posts (id, platform, url) select gen_random_uuid(), 'instagram', 'https://www.instagram.com/p/FAKE' || i || '/' from generate_series(${sql.raw(`${from}, ${to}`)}) i returning id)
+      insert into saves (id, user_id, post_id, source, author_handle, saved_at) select gen_random_uuid(), ${me}, id, 'import', 'umami.fake', now() from p`);
+    await links(1, 20_000);
+    expect(await ask('search_saves', { query: 'u', limit: 3 })).toMatchObject({ may_be_missing_links: false, results: [{ id: old }, { state: 'link_only' }, {}], next_cursor: expect.any(String) });
+    await links(20_001, 20_001);
+    for (const input of [{ query: 'u' }, { link_only: true, done: true }]) expect((await ask('search_saves', input)).may_be_missing_links, JSON.stringify(input)).toBe(true);
+    expect((await ask('search_saves', { query: 'u' })).results[0]).toMatchObject({ id: old });
+    expect(await ask('search_saves', { query: 'rame' })).toMatchObject({ results: [{ id: other }], may_be_missing_links: false });
+    expect(await ask('search_saves')).toMatchObject({ results: [{ id: other }, { id: old }], may_be_missing_links: false, next_cursor: null, link_only_count: 20_001 });
+  }, 30_000);
 
   it('old saves with only a link are counted, listed when asked for, and never described', async () => {
     const [postId, id] = [newId(), newId()];

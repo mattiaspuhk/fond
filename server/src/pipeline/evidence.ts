@@ -40,8 +40,9 @@ export function containsWords(text: string, words: string): boolean {
     a !== undefined && b !== undefined && WORD.test(a) && WORD.test(b) && ((!NO_EDGES.test(a) && !NO_EDGES.test(b)) || (KATAKANA.test(a) && KATAKANA.test(b)));
   const [first, last] = [[...find][0], [...find].at(-1)];
   for (let at = inText.indexOf(find); at !== -1; at = inText.indexOf(find, at + 1)) {
-    const before = [...inText.slice(0, at)].at(-1);
-    const after = [...inText.slice(at + find.length)][0];
+    // Only the letters next to it: a letter can be two long.
+    const before = [...inText.slice(Math.max(0, at - 2), at)].at(-1);
+    const after = [...inText.slice(at + find.length, at + find.length + 2)][0];
     if (!joined(before, first) && !joined(last, after)) return true;
   }
   return false;

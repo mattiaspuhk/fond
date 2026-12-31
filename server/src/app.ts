@@ -65,6 +65,9 @@ export function createApp(deps: AppDeps) {
   const small = bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.text('Payload too large', 413) });
   // An import has a limit of its own, which comes after signing in.
   app.use('*', (c, next) => (c.req.path === IMPORTS_PATH ? next() : small(c, next)));
+  // Anyone can send these forms, and one of 1 MB with many short parts would keep the server busy for seconds: see src/lib/address.ts.
+  const form = bodyLimit({ maxSize: 32 * 1024, onError: (c) => c.text('Payload too large', 413) });
+  app.on('POST', ['/oauth/*', '/webhooks/meta/data-deletion'], form);
 
   app.openapi(healthRoute, async (c) => {
     let timer: NodeJS.Timeout | undefined;

@@ -1,8 +1,10 @@
 /** The creator's own page for a recipe, for what the post leaves out. Only a page with schema.org recipe data counts. */
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { MAX_ADDRESS } from '../lib/address.ts';
 import { checkFetch } from '../lib/fetchPolicy.ts';
 import { NoPage, type FetchPage } from '../web/fetchPage.ts';
-import { recipesIn, type PageRecipe } from '../web/recipeData.ts';
+import type { PageRecipe } from '../web/recipeData.ts';
 import type { AskClaude, Question, SearchWeb } from './claude.ts';
 import { normalise } from './evidence.ts';
 import { DATA_RULE, postAsData, type Material } from './post.ts';
@@ -20,6 +22,8 @@ export interface RecipePage {
 }
 
 const MAX_PAGES = 3;
+/** Several times the longest real recipe. What Claude gets to read is paid by the length. */
+const MAX_TEXT = 20_000;
 
 const Compared = z.object({ same_dish: z.boolean(), same_creator: z.boolean() });
 
@@ -27,7 +31,7 @@ const Compared = z.object({ same_dish: z.boolean(), same_creator: z.boolean() })
 export interface Looked {
   /** What the search gave. */
   found?: string[];
-  /** Claude's answer about each page, by address. */
+  /** Claude's answer about each page, by its address and words together: see fingerprint. */
   compared?: Record<string, z.infer<typeof Compared>>;
 }
 const COMPARE = `You compare a social media post with a recipe from a web page. You get the post's words, sometimes its author's handle, and the page's site and recipe inside <website>.
@@ -61,13 +65,14 @@ export async function findRecipePage(
         console.warn(`[recipe page] ${err.message}`);
         return null;
       });
-      const recipe = page && recipesIn(page.html)[0];
-      if (!recipe) continue;
+      if (!page?.recipe) continue;
+      const { recipe } = page;
       const text = asText(recipe);
-      let answer = looked.compared?.[page.url];
+      const about = fingerprint(page.url, text);
+      let answer = looked.compared?.[about];
       if (!answer) {
         answer = await ask({ step: 'same_dish', system: COMPARE, user: postAsData({ ...post, stills: [], page: `Website: ${new URL(page.url).hostname}\n${text}` }), schema: Compared, effort: 'low', ...call });
-        looked.compared = { ...looked.compared, [page.url]: answer };
+        looked.compared = { ...looked.compared, [about]: answer };
         await keep();
       }
       if (answer.same_dish && isTheirs(recipe, page.url, answer.same_creator)) return { url: page.url.replace(/#.*$/, ''), text };
@@ -81,7 +86,7 @@ const LINK = new RegExp(`(?<![@\\p{L}\\p{N}._-])(?:https?://[^\\s<>"]+|(?:www\\.
 
 /** The web addresses in a text, also those written without https. */
 export function linksIn(text: string): string[] {
-  return (text.match(LINK) ?? []).map((link) => `https://${link.replace(/^https?:\/\//i, '').replace(/[.,;:!?)\]}'’”]+$/, '')}`).filter((link) => URL.canParse(link));
+  return (text.match(LINK) ?? []).filter((link) => link.length <= MAX_ADDRESS).map((link) => `https://${link.replace(/^https?:\/\//i, '').replace(/[.,;:!?)\]}'’”]+$/, '')}`).filter((link) => URL.canParse(link));
 }
 
 /** Claude's word isn't enough: the handle has to be the page's author, its site's name or a profile it links to. */
@@ -96,4 +101,7 @@ function isBy(handle: string, { by, links }: PageRecipe, url: string): boolean {
 export const asText = ({ name, by, servings, totalMinutes, ingredients, steps }: PageRecipe): string => [
   name, ...by.map((b) => `By ${b}`), ...servings.map((s) => `Servings: ${s}`), ...(totalMinutes ? [`Total time: ${totalMinutes} minutes`] : []),
   '', 'Ingredients:', ...ingredients, '', 'Steps:', ...steps,
-].join('\n');
+].join('\n').slice(0, MAX_TEXT).toWellFormed();
+
+/** Of a page as it was. A paid answer that is kept belongs to this, because the site can answer with something else the next time. */
+export const fingerprint = (url: string, words: string): string => createHash('sha256').update(`${url}\n${words}`).digest('hex');

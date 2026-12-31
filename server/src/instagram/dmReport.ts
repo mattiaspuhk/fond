@@ -3,6 +3,7 @@
  * Pure functions, so they can be tested with fake payloads. The script in
  * scripts/report-dm.ts does the database reads, HEAD requests and file writing.
  */
+import { parsedAddress } from '../lib/address.ts';
 
 export type Json = Record<string, unknown>;
 
@@ -115,34 +116,27 @@ export function extractItems(rows: DeliveryRow[]): SharedItem[] {
 const INSTAGRAM_PAGE_HOSTS = new Set(['instagram.com', 'www.instagram.com', 'instagr.am', 'm.instagram.com']);
 
 export function shortcodeFrom(raw: string): string | null {
-  try {
-    const u = new URL(raw);
-    if (!INSTAGRAM_PAGE_HOSTS.has(u.hostname.toLowerCase())) return null;
-    // Not posts: /share/reel/<token> hides the real code behind a redirect, /reels/audio/<id> is a sound.
-    if (/^\/(?:share|reels\/audio)\//.test(u.pathname)) return null;
-    const m = /^\/(?:[^/]+\/)?(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/.exec(u.pathname);
-    return m ? m[1]! : null;
-  } catch {
-    return null;
-  }
+  const u = parsedAddress(raw);
+  if (!u || !INSTAGRAM_PAGE_HOSTS.has(u.hostname.toLowerCase())) return null;
+  // Not posts: /share/reel/<token> hides the real code behind a redirect, /reels/audio/<id> is a sound.
+  if (/^\/(?:share|reels\/audio)\//.test(u.pathname)) return null;
+  const m = /^\/(?:[^/]+\/)?(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/.exec(u.pathname);
+  return m ? m[1]! : null;
 }
 
 /** Host and path pattern with IDs replaced, e.g. "www.instagram.com/reel/<shortcode>". */
 export function linkShape(raw: string): string {
-  try {
-    const u = new URL(raw);
-    const host = u.hostname.toLowerCase();
-    const sc = shortcodeFrom(raw);
-    let path = u.pathname;
-    if (sc) path = path.replace(sc, '<shortcode>');
-    path = path
-      .replace(/\d{6,}/g, '<n>')
-      .replace(/[A-Za-z0-9_-]{24,}/g, '<token>');
-    const q = [...new Set([...u.searchParams.keys()])].sort();
-    return `${host}${path}${q.length ? '?' + q.map((k) => `${k}=…`).join('&') : ''}`;
-  } catch {
-    return 'not a URL';
-  }
+  const u = parsedAddress(raw);
+  if (!u) return 'not a URL';
+  const host = u.hostname.toLowerCase();
+  const sc = shortcodeFrom(raw);
+  let path = u.pathname;
+  if (sc) path = path.replace(sc, '<shortcode>');
+  path = path
+    .replace(/\d{6,}/g, '<n>')
+    .replace(/[A-Za-z0-9_-]{24,}/g, '<token>');
+  const q = [...new Set([...u.searchParams.keys()])].sort();
+  return `${host}${path}${q.length ? '?' + q.map((k) => `${k}=…`).join('&') : ''}`;
 }
 
 export type LinkKind = 'page' | 'video' | 'image' | 'other' | 'unknown';

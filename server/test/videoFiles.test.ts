@@ -221,6 +221,15 @@ describe('running another program', () => {
     expect(error).not.toBeInstanceOf(ProgramFailed);
     expect((error as Error).message).toContain('could not start: EACCES');
   });
+  it('a server that has too many files open says so, and goes on', () => {
+    const program = new URL('../src/video/program.ts', import.meta.url).href;
+    const script = `import { openSync } from 'node:fs'; import { runProgram } from '${program}';
+      const run = (input) => runProgram('true', [], { signal: new AbortController().signal, timeoutMs: 5000, input }).then(() => 'ran', (err) => err.message);
+      const out = process.stdout, before = await run(); try { for (;;) openSync('/dev/null'); } catch {}
+      const full = [await run(), await run('FAKE')]; out.write([before, ...full].join('\\n'));`;
+    const { stdout } = spawnSync('sh', ['-c', 'ulimit -n 100; exec "$0" "$@"', process.execPath, '--experimental-strip-types', '--no-warnings=ExperimentalWarning', '--input-type=module', '-e', script], { encoding: 'utf8' });
+    expect(stdout.split('\n')).toEqual(['ran', 'true could not start: EMFILE', 'true could not start: EMFILE']);
+  });
 });
 
 it('what was said never ends up in an error', () => {

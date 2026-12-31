@@ -94,7 +94,10 @@
               "from_instagram",
               "from_tiktok",
               "unknown_file",
-              "collections_file"
+              "collections_file",
+              "too_many_posts",
+              "still_importing",
+              "too_many_old_saves"
             ]
           }
         },
@@ -1562,6 +1565,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many in a minute. retry-after says how many seconds to wait",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }
@@ -1587,6 +1600,16 @@
           },
           "401": {
             "description": "Signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many in a minute. retry-after says how many seconds to wait",
             "content": {
               "application/json": {
                 "schema": {

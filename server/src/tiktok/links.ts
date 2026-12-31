@@ -3,6 +3,7 @@
  * tiktok.com/t/...) hide the video ID behind a redirect, and resolving that redirect
  * would mean requesting a TikTok page, which the fetch policy forbids.
  */
+import { MAX_ADDRESS, parsedAddress } from '../lib/address.ts';
 
 export type TikTokLinkKind =
   | 'video' // tiktok.com/@handle/video/<id>
@@ -28,7 +29,7 @@ export interface TikTokLink {
 const URL_RE = /https?:\/\/[^\s"<>]+/gi;
 
 export function findUrls(text: string): string[] {
-  return (text.match(URL_RE) ?? []).map(trimEnd);
+  return (text.match(URL_RE) ?? []).filter((url) => url.length <= MAX_ADDRESS).map(trimEnd);
 }
 
 /** Drops punctuation that belongs to the sentence, and a closing bracket the link itself never opened. */
@@ -51,10 +52,8 @@ export function isTikTokHost(host: string): boolean {
 }
 
 export function parseTikTokLink(raw: string): TikTokLink {
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
+  const u = parsedAddress(raw);
+  if (!u) {
     return { url: raw, kind: 'not_tiktok', host: '', handle: null, videoId: null, shortCode: null, shape: 'not a URL', queryKeys: [] };
   }
   const host = u.hostname.toLowerCase();

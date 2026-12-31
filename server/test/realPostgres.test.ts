@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { claimLink, newLinkCode } from '../src/accounts/accounts.ts';
 import { startImport, type Import } from '../src/accounts/addSaves.ts';
 import { createApiToken } from '../src/accounts/apiTokens.ts';
+import { searchSaves } from '../src/accounts/searchSaves.ts';
 import { deletePerson } from '../src/accounts/deletePerson.ts';
 import { connect, runMigrations, type Db } from '../src/db/client.ts';
 import { drizzleStore } from '../src/db/store.ts';
@@ -121,6 +122,19 @@ describe.skipIf(!server)('on a real Postgres', () => {
       expect(got.length).toBeLessThanOrEqual(1);
       expect(await listConnections(db, userId)).toEqual([]);
     }
+  });
+
+  it('of two files at the same moment one is taken, and old links are found by Postgres and by us alike', async () => {
+    const id = newId();
+    await sql`insert into users ${sql([{ id, apple_sub: 'FAKE_TWICE' }])}`;
+    const file = JSON.stringify({ saved_saved_media: ['A', 'B'].map((code, i) => ({ title: `fake.cook${i}`, string_map_data: { a: { href: `https://www.instagram.com/p/FAKEtwice${code}/`, timestamp: 1_690_000_000 } } })) });
+    const both = await Promise.all([1, 2].map(() => startImport(db, { runImport: async () => {} }, id, file)));
+    expect(both.filter((one) => one === 'still_importing')).toHaveLength(1);
+    await runImport(db, { extractPost: async () => {} }, (both.find((one) => typeof one === 'object') as Import).id, placeholderExtractor, new AbortController().signal);
+    await sql`update saves set note = ${"Zoë's 寿司"} where user_id = ${id} and author_handle = 'fake.cook1'`;
+    const found = async (words: string) => (await searchSaves(db, id, { words })).saves.map((s) => s.author);
+    expect(await found('fake cook')).toHaveLength(2);
+    expect([await found('cook0'), await found('zoes'), await found('寿司'), await found('ook')]).toEqual([['fake.cook0'], ['fake.cook1'], ['fake.cook1'], []]);
   });
 
   it('linking while an import is going loses none of its saves', async () => {

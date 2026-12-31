@@ -1,6 +1,6 @@
 /** Old saves from Instagram's export: reading the file, and saving what is in it. Every file here is FAKE. */
 import { readFileSync } from 'node:fs';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claimLink, newLinkCode, signIn } from '../src/accounts/accounts.ts';
 import { startImport, type Import } from '../src/accounts/addSaves.ts';
@@ -52,6 +52,8 @@ describe('reading the file', () => {
     expect(readExport('\uFEFF{"saved_saved_media":[]}')).toEqual({ saves: [], skipped: 0 });
     expect(readExport('[]')).toEqual({ saves: [], skipped: 0 });
   });
+
+  it('more posts than anyone saves is refused', () => expect(readExport(JSON.stringify(Array(50_001).fill({})))).toBe('too_many_posts'));
 
   it('a link to another site is never taken', () => {
     const link = (href: string) => JSON.stringify({ saved_saved_media: [{ title: 'x', string_map_data: { a: { href, timestamp: 1_690_000_000 } } }] });
@@ -153,6 +155,27 @@ describe('importing', () => {
     expect(new Set((await theirs()).map((s) => s.postId)).size).toBe(250);
   });
 
+  it('one at a time for each person, also when two arrive together', async () => {
+    const start = (code: string, user = me) => startImport(t.asDb, t.queue, user, older([{ code }]));
+    const both = await Promise.all([start('A'), start('B')]);
+    expect(both.filter((one) => one === 'still_importing')).toHaveLength(1);
+    expect(await start('C')).toBe('still_importing');
+    expect(await start('C', await person('FAKE_BOB'))).toMatchObject({ status: 'saving' });
+    await t.drain();
+    expect(await start('C')).toMatchObject({ status: 'saving' });
+    await t.db.update(imports).set({ createdAt: new Date(Date.now() - 90_000_000) }); // its job got lost
+    expect(await start('D')).toMatchObject({ status: 'saving' });
+  });
+
+  it('someone with 100,000 old saves cannot bring in more, also when they deleted them', async () => {
+    const add = (from: number, to: number) => t.db.execute(sql`with p as (insert into posts (id, platform, url) select gen_random_uuid(), 'instagram', 'https://www.instagram.com/p/FAKE' || i || '/' from generate_series(${sql.raw(`${from}, ${to}`)}) i returning id)
+      insert into saves (id, user_id, post_id, source, saved_at, deleted_at) select gen_random_uuid(), ${me}, id, 'import', now(), now() from p`);
+    await add(1, 99_999);
+    expect(await bring(older([{ code: 'A' }]))).toMatchObject({ added: 1 });
+    expect(await startImport(t.asDb, t.queue, me, older([{ code: 'B' }]))).toBe('too_many_old_saves');
+    expect(await bring(older([{ code: 'B' }]), await person('FAKE_BOB'))).toMatchObject({ added: 1 });
+  }, 60_000);
+
   it('that keeps failing says so, and what was saved stays', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { id } = await startImport(t.asDb, { runImport: async () => {} }, me, older([{ code: 'A' }])) as Import;
@@ -227,6 +250,28 @@ describe('importing', () => {
       expect(await found({ words: 'noodles' })).toBe(1);
       expect(await found({ category: 'recipe' })).toBe(1);
       expect(await listSaves(t.asDb, me)).toMatchObject({ saves: [{ id: one!.id, state: 'link_only' }], link_count: 119 });
+    });
+
+    it('finds the same as when each one was compared here: plurals, accents, other letters and pages', async () => {
+      await bring(older120);
+      const found = async (search: object) => (await searchSaves(t.asDb, me, search)).saves;
+      const [one, two] = await found({ words: 'kitchen' });
+      await changeSave(t.asDb, me, one!.id, { note: "Zoë's crème, 寿司 100%" });
+      await changeSave(t.asDb, me, two!.id, { note: 'a viewpoint\nand more' });
+      for (const words of ['zoes', 'CREME', '寿司', '100', 'Zoë fake']) expect((await found({ words })).map((s) => s.id), words).toEqual([one!.id]);
+      for (const words of ['viewpoints', 'more viewpoint']) expect((await found({ words })).map((s) => s.id), words).toEqual([two!.id]);
+      expect(await found({ words: 'itchen' })).toEqual([]);
+      for (const search of [{ words: 'kitchen' }, { links: true }, { words: 'fake', links: true }]) {
+        const ids: string[] = [];
+        for (let after: string | undefined; ;) {
+          const page = await searchSaves(t.asDb, me, { ...search, after });
+          ids.push(...page.saves.map((s) => s.id));
+          if (!(after = page.next)) break;
+          await changeSave(t.asDb, me, after, { note: 'FAKE changed' }); // while they are looking
+        }
+        expect(new Set(ids).size, JSON.stringify(search)).toBe(ids.length);
+        expect(ids).toHaveLength(search.words === 'kitchen' ? 119 : 120);
+      }
     });
 
     it('is only for the one who brought them in', async () => {

@@ -2,6 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveLink } from '../src/accounts/addSaves.ts';
+import { readPageApart } from '../src/apart/apart.ts';
 import { changeSave, deleteSave } from '../src/accounts/changeSave.ts';
 import { listSaves } from '../src/accounts/savesList.ts';
 import { overview, searchSaves } from '../src/accounts/searchSaves.ts';
@@ -10,6 +11,7 @@ import { newId } from '../src/lib/ids.ts';
 import { askClaude } from '../src/pipeline/claude.ts';
 import { postExtractor } from '../src/pipeline/postExtractor.ts';
 import { NoPage, pageFetcher, type FetchPage } from '../src/web/fetchPage.ts';
+import { factsIn } from '../src/web/pageFacts.ts';
 import { headOf, pictureAt, placesIn } from '../src/web/pageData.ts';
 import { claimedAmount, claimedIngredient, claimedRecipe, fakeClaude, foodPlace, placeClaim, testServer, textOf } from './helpers.ts';
 
@@ -25,13 +27,14 @@ describe('what a page says about itself', () => {
     expect(headOf(`<head><title>Old</title><meta content='Caf&eacute; "Bao" &gt; all' property="og:title"/><META NAME=description CONTENT="Buns &amp; tea"><meta property=og:image content=/bao.jpg><link href="../b" rel="alternate canonical"></head><body><meta property="og:title" content="no"></body>`, at))
       .toEqual({ title: 'Café "Bao" > all', description: 'Buns & tea', image: 'https://example.com/bao.jpg', canonical: 'https://example.com/b' });
     expect(headOf('<title>Only this</title>', at)).toEqual({ title: 'Only this', description: null, image: null, canonical: null });
+    expect(headOf('<title>İİİİ</title><meta name="description" content="İstanbul">', at)).toMatchObject({ title: 'İİİİ', description: 'İstanbul' });
     expect(headOf('<!-- <title>no</title> --><script>"<title>no</title>"</script>', at).title).toBeNull();
   });
   it('is cut when it is long, and a page made to be slow is not', () => {
     expect(headOf(`<title>${'x'.repeat(4000)}</title>`, at).title).toHaveLength(300);
-    const started = Date.now();
+    const before = process.cpuUsage();
     for (const nasty of ['<meta ', '<title>', '<!--', '<meta a="', '<script']) headOf(nasty.repeat(300_000), at);
-    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(process.cpuUsage(before).user / 1e6).toBeLessThan(10);
   });
   it.each([
     ['https://example.com/x.jpg', 'https://example.com/x.jpg'], ['http://cdn.example.com/x.jpg', 'https://cdn.example.com/x.jpg'], ['//cdn.example.com/x.jpg', 'https://cdn.example.com/x.jpg'],
@@ -74,7 +77,7 @@ const fromWeb: FetchPage = async (url) => {
   asked.push(url);
   const page = web[url];
   if (page === undefined) throw new NoPage('status 404');
-  return page.startsWith('-> ') ? fromWeb(page.slice(3), new AbortController().signal) : { url, html: page };
+  return page.startsWith('-> ') ? fromWeb(page.slice(3), new AbortController().signal) : { url, ...factsIn(page, url) };
 };
 /** Saves it, lets the worker read it with these answers from Claude, and gives the save as the app gets it. */
 async function save(link: string, claude = fakeClaude(), { user = me, fetchPage = fromWeb } = {}) {
@@ -168,9 +171,35 @@ describe('a page somebody saved', () => {
     expect(claude.requests.every((r) => r.system.includes('it is a web page and not a post'))).toBe(true);
   });
 
+  it('with a character in it that Postgres refuses is read like any other', async () => {
+    web[URL_] = `<title>FAKE\0 orzo</title><meta name="description" content="a\0b">${data({ ...orzo, name: 'Lemon\0 orzo' }).replaceAll('\\u0000', '\0')}`;
+    expect((await save(URL_, fakeClaude({ ...foodPlace, category: 'recipe' }, claimedRecipe({})))).first).toMatchObject({ state: 'read', title: { value: 'Lemon orzo' } });
+    web[URL_ + '2'] = '<title>FAKE\0page</title>';
+    expect((await save(URL_ + '2', fakeClaude(other))).first).toMatchObject({ state: 'read', title: { value: 'FAKE page' } });
+  });
+
+  it('that asks more than its room is not opened again and again', async () => {
+    let opened = 0;
+    const fetchPage = pageFetcher(async (url) => {
+      if (!url.endsWith('/robots.txt')) opened++;
+      return { status: url.endsWith('/robots.txt') ? 404 : 200, headers: { 'content-type': 'text/html' }, body: (await import('node:stream')).Readable.from([Buffer.from(html({}))]) };
+    }, (text, url, signal) => readPageApart(text, url, signal, { timeoutMs: 5, memoryMb: 256 }));
+    const { first, kept } = await save(URL_, fakeClaude(), { fetchPage });
+    expect(first.state).toBe('unreadable');
+    expect((await kept()).error).toBe('Could not read the page: it takes too much to read');
+    expect(opened).toBe(1);
+  });
+
   it('that Claude cannot sort still has its name', async () => {
     web[URL_] = html({ title: 'FAKE article' });
     expect((await save(URL_, fakeClaude({ stop: 'refusal', text: '' }))).first).toMatchObject({ category: 'other', state: 'read', title: { value: 'FAKE article', source: 'website' } });
+  });
+
+  it('that is too much for one request to Claude keeps what the other steps found', async () => {
+    web[URL_] = html({ title: 'FAKE orzo', body: data(orzo) });
+    const { first, kept } = await save(URL_, fakeClaude({ ...foodPlace, category: 'recipe', summary: 'FAKE summary' }, { status: 413, message: 'FAKE' }));
+    expect(first).toMatchObject({ category: 'recipe', title: { value: 'Lemon orzo' } });
+    expect(await kept()).toMatchObject({ summary: 'FAKE summary', error: 'Too much to send to Claude in recipe' });
   });
 
   // The real reader, with the answers of a made-up site.

@@ -5,16 +5,15 @@
 import type { ExtractionJob, ExtractionResult } from '../jobs/extractPost.ts';
 import type { Category } from '../lib/categories.ts';
 import { identifyLink } from '../lib/postKeys.ts';
-import { NoPage, type FetchPage } from '../web/fetchPage.ts';
-import { headOf, pictureAt, placesIn, type PageHead, type PagePlace } from '../web/pageData.ts';
-import { recipesIn } from '../web/recipeData.ts';
+import { NoPage, type FetchPage, type WebPage } from '../web/fetchPage.ts';
+import { pictureAt, type PagePlace } from '../web/pageData.ts';
 import { categorise } from './categorise.ts';
 import { NoUsableAnswer, type AskClaude } from './claude.ts';
 import { names, normalise, type Source } from './evidence.ts';
 import { extractPlaces, type FoundPlace, type Sourced } from './places.ts';
 import { shorten, type Material } from './post.ts';
 import type { PostData } from './postExtractor.ts';
-import { asText } from './recipePage.ts';
+import { asText, fingerprint } from './recipePage.ts';
 import { extractRecipe } from './recipes.ts';
 
 const HAS_PLACES: readonly (Category | null)[] = ['food_place', 'travel_spot'];
@@ -32,9 +31,8 @@ export async function readWebPage(url: string, job: ExtractionJob, ask: AskClaud
     if (err instanceof NoPage) return unread(err.message);
     throw err;
   }
-  const { html, head, sameAs } = page;
-  const recipe = recipesIn(html)[0];
-  const places = placesIn(html).filter((p) => p.name.length <= MAX_VALUE).slice(0, MAX_PLACES);
+  const { head, recipe, sameAs } = page;
+  const places = page.places.filter((p) => p.name.length <= MAX_VALUE).slice(0, MAX_PLACES);
   const title = recipe?.name ?? head.title ?? places[0]?.name;
   if (!title) return unread('it says nothing about itself');
 
@@ -56,10 +54,14 @@ export async function readWebPage(url: string, job: ExtractionJob, ask: AskClaud
     return { sources: { category: 'estimated', title: titleFrom, summary: 'estimated', tags: 'estimated' }, maybe: null, places: null, possible: [], page: { url: page.url, image }, ...rest };
   };
   const plain: ExtractionResult = { category: recipe ? 'recipe' : 'other', title: shorten(title, 60), summary: null, tags: [], data: dataWith({ titleFrom: 'website' }) };
-  let filed = (job.earlier?.data as PostData | null | undefined)?.filed;
+  // Between two tries the site can put other words here, or send us on to somebody else's page.
+  const about = fingerprint(page.url, caption);
+  const kept = (job.earlier?.data as PostData | null | undefined)?.filed;
+  let filed = kept?.about === about ? kept : undefined;
   if (!filed) {
     await job.keep(plain); // so that it has a name when Claude can't be reached
-    filed = await attempt(categorise(ask, material, job));
+    const answer = await attempt(categorise(ask, material, job));
+    filed = answer && { ...answer, about };
     if (filed) await job.keep({ ...plain, category: recipe ? 'recipe' : filed.sure ? filed.category : 'other', summary: filed.summary, tags: filed.tags, data: { ...plain.data, filed } });
   }
   const done = (result: Partial<ExtractionResult>): ExtractionResult => ({
@@ -75,10 +77,10 @@ export async function readWebPage(url: string, job: ExtractionJob, ask: AskClaud
 
   const titleFrom = !filed.title || names(caption, filed.title) ? 'website' : 'estimated';
   const own = { title: filed.title ?? plain.title };
-  const about = places.filter((p) => isAbout(p, filed.category, filed.sure, caption));
-  if (about.length) {
-    const category = HAS_PLACES.includes(filed.category) ? filed.category : (about.find((p) => p.kind)?.kind ?? 'travel_spot');
-    return done({ ...own, category, data: dataWith({ titleFrom, places: about.map((p) => asFound({ ...p, name: fullName(p.name, own.title ?? '', page.url) })) }) });
+  const itsOwn = places.filter((p) => isAbout(p, filed.category, filed.sure, caption));
+  if (itsOwn.length) {
+    const category = HAS_PLACES.includes(filed.category) ? filed.category : (itsOwn.find((p) => p.kind)?.kind ?? 'travel_spot');
+    return done({ ...own, category, data: dataWith({ titleFrom, places: itsOwn.map((p) => asFound({ ...p, name: fullName(p.name, own.title ?? '', page.url) })) }) });
   }
 
   const [category, maybe] = filed.sure ? [filed.category, null] : ['other' as const, filed.category];
@@ -89,7 +91,7 @@ export async function readWebPage(url: string, job: ExtractionJob, ask: AskClaud
   return done({ ...own, category: settled ? maybe : category, data: dataWith({ titleFrom, maybe: settled ? null : maybe, places: maybe && !settled ? null : named }) });
 }
 
-interface Read { url: string; html: string; head: PageHead; /** Another address that turned out to be this page's own. */ sameAs?: string }
+interface Read extends WebPage { /** Another address that turned out to be this page's own. */ sameAs?: string }
 
 /**
  * The page, from the address the site prefers when there is one. A page can claim any address, and people's saves are
@@ -98,16 +100,14 @@ interface Read { url: string; html: string; head: PageHead; /** Another address 
  */
 async function read(address: string, fetchPage: FetchPage, signal: AbortSignal): Promise<Read> {
   const start = address.replace(/^http:/, 'https:');
-  const { url, html } = await fetchPage(start, signal);
-  const page = { url, html, head: headOf(html, url) };
+  const page = await fetchPage(start, signal);
   const [here, there] = [identifyLink(start), page.head.canonical ? identifyLink(page.head.canonical) : null];
   if (!here || !there || there.platform !== 'web' || there.key === here.key || !page.head.title) return page;
   // Moved to another address, such as a page for signing in. Then this one speaks for that page.
-  if (identifyLink(url)?.key !== here.key || siteOf(there.url) !== siteOf(start) || new URL(there.url).pathname === '/') return page;
+  if (identifyLink(page.url)?.key !== here.key || siteOf(there.url) !== siteOf(start) || new URL(there.url).pathname === '/') return page;
   try {
     const own = await fetchPage(there.url.replace(/^http:/, 'https:'), signal);
-    const head = headOf(own.html, own.url);
-    return identifyLink(own.url)?.key === there.key && head.title === page.head.title ? { ...own, head, sameAs: there.url } : page;
+    return identifyLink(own.url)?.key === there.key && own.head.title === page.head.title ? { ...own, sameAs: there.url } : page;
   } catch (err) {
     if (err instanceof NoPage) return page;
     throw err;

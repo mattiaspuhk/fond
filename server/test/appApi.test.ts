@@ -777,10 +777,18 @@ describe('adding saves in the app', () => {
 
   it('a file that is wrong or too big is refused, and more than 1 MB is fine', async () => {
     expect(await upload('{"likes_media_likes":[]}')).toEqual({ status: 422, body: { error: 'unknown_file' } });
+    expect(await upload(JSON.stringify(Array(50_001).fill({})))).toEqual({ status: 422, body: { error: 'too_many_posts' } });
     expect(await upload('{"saved_saved_collections":[]}')).toEqual({ status: 422, body: { error: 'collections_file' } });
     expect((await upload(`{"saved_saved_media":[]}${' '.repeat(2 * 1024 * 1024)}`)).status).toBe(202);
     expect(await upload(' '.repeat(20 * 1024 * 1024 + 1))).toEqual({ status: 413, body: { error: 'too_big' } });
     expect((await upload(' '.repeat(2 * 1024 * 1024), {})).status).toBe(401); // before any of it is read
+  });
+
+  it('searching has a limit as well', async () => {
+    const search = async () => (await call('POST', '/v1/search', { token, body: { words: 'x' } })).status;
+    const all = await Promise.all(Array.from({ length: 121 }, search));
+    expect(all.filter((status) => status === 429)).toHaveLength(1);
+    expect((await call('GET', '/v1/overview', { token })).status).toBe(200);
   });
 
   it('so many a minute for each person, and then it says how long to wait', async () => {

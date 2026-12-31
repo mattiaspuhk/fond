@@ -11,6 +11,7 @@
 import { createHash } from 'node:crypto';
 import { shortcodeFrom } from '../instagram/dmReport.ts';
 import { isTikTokHost, parseTikTokLink } from '../tiktok/links.ts';
+import { parsedAddress } from './address.ts';
 
 export type Platform = 'instagram' | 'tiktok' | 'web';
 
@@ -33,21 +34,18 @@ const TRACKING = new Set([
   'mc_cid', 'mc_eid', '_hsenc', '_hsmi', '_ga', '_gl',
 ]);
 
-/** The link without tracking parameters. Null if it isn't a web link. */
+/** The link without tracking parameters. Null if it isn't a web link, or is too long for one. */
 export function cleanUrl(raw: string): string | null {
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    return null;
-  }
+  const u = parsedAddress(raw);
+  if (!u) return null;
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
   if (!/^#[/!]/.test(u.hash)) u.hash = ''; // some sites put the page itself after #/
   u.username = '';
   u.password = '';
-  for (const k of [...u.searchParams.keys()]) {
-    if (TRACKING.has(k.toLowerCase()) || k.toLowerCase().startsWith('utm_')) u.searchParams.delete(k);
-  }
+  // All at once: deleting them one by one writes the whole address again each time.
+  const all = [...u.searchParams];
+  const kept = all.filter(([k]) => !TRACKING.has(k.toLowerCase()) && !k.toLowerCase().startsWith('utm_'));
+  if (kept.length < all.length) u.search = new URLSearchParams(kept).toString();
   return u.toString();
 }
 
