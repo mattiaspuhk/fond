@@ -6,22 +6,53 @@ import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { mergeCorrections } from '../accounts/corrections.ts';
 import type { Share, SharedPost } from '../instagram/shares.ts';
 import { newId } from '../lib/ids.ts';
+import { identifyLink } from '../lib/postKeys.ts';
 import type { Db } from './client.ts';
 import { extractions, postKeys, posts, saves, usageEvents, users } from './schema.ts';
 
 type Post = typeof posts.$inferSelect;
 
-export async function recordShare(tx: Db, share: Share, source: 'ig_dm' | 'share_sheet' | 'import'): Promise<{ userId: string; postId: string }> {
+export async function recordShare(tx: Db, share: Share, source: Source): Promise<{ userId: string; postId: string }> {
   const userId = await upsertUser(tx, share.senderId);
-  const postId = await upsertPost(tx, share.post, share.sentAt);
+  return { userId, postId: (await recordSave(tx, userId, share.post, share.sentAt, source)).postId };
+}
 
-  await tx.insert(saves).values({ id: newId(), userId, postId, source, savedAt: share.sentAt }).onConflictDoUpdate({
+type Source = (typeof saves.$inferInsert)['source'];
+
+/** isNew: it wasn't among their saves, or no longer. */
+export async function recordSave(tx: Db, userId: string, post: SharedPost, savedAt: Date, source: Source): Promise<{ postId: string; isNew: boolean }> {
+  const postId = await upsertPost(tx, post, savedAt);
+  const changed = await tx.insert(saves).values({ id: newId(), userId, postId, source, savedAt }).onConflictDoUpdate({
     target: [saves.userId, saves.postId],
-    set: { deletedAt: null, savedAt: share.sentAt },
+    set: { deletedAt: null, savedAt },
     // Saving again after deleting brings it back. Handling an old message again must not.
-    setWhere: lt(saves.deletedAt, share.sentAt),
+    setWhere: lt(saves.deletedAt, savedAt),
+  }).returning({ id: saves.id });
+  return { postId, isNew: changed.length > 0 };
+}
+
+/** An old save from someone's export. One they have already stays as it is, also when they deleted it. */
+export async function recordImported(tx: Db, userId: string, post: SharedPost, savedAt: Date, authorHandle: string | null): Promise<{ postId: string; isNew: boolean }> {
+  const postId = await upsertPost(tx, post, new Date());
+  const added = await tx.insert(saves).values({ id: newId(), userId, postId, source: 'import', savedAt, authorHandle }).onConflictDoNothing().returning({ id: saves.id });
+  return { postId, isNew: added.length > 0 };
+}
+
+/**
+ * A web page has another address, and the site prefers it. From now on both are the same post, which may already be
+ * there. It gets that address, because the one it was saved with can hold something about whoever saved it.
+ */
+export async function joinAddress(db: Db, postId: string, address: string): Promise<string> {
+  const link = identifyLink(address)!;
+  return db.transaction(async (transaction) => {
+    const tx = transaction as unknown as Db;
+    const known = await tx.select({ key: postKeys.key }).from(postKeys).where(eq(postKeys.postId, postId));
+    if (!known.length) return postId; // joined with another one meanwhile
+    const { key, ...rest } = link;
+    const here = await upsertPost(tx, { ...rest, keys: [...new Set([...known.map((k) => k.key), key])], caption: null, mediaUrl: null, payload: null }, new Date());
+    await tx.update(posts).set({ url: link.url }).where(eq(posts.id, here));
+    return here;
   });
-  return { userId, postId };
 }
 
 export async function upsertUser(tx: Db, igSenderId: string): Promise<string> {
@@ -88,32 +119,36 @@ export function worth(e: Pick<typeof extractions.$inferInsert, 'status' | 'title
   return 1 + (e.title ? 1 : 0) + (e.status === 'done' ? 2 : 0) + (e.data ? 4 : 0) + (places?.length || recipe?.ingredients.length ? 8 : 0);
 }
 
+/** Makes a save someone else's, or about another post. When there is one like that, the two become one and nothing they did is lost. */
+export async function moveSave(tx: Db, dup: typeof saves.$inferSelect, to: { userId: string; postId: string }): Promise<void> {
+  const [kept] = await tx.select().from(saves).where(and(eq(saves.postId, to.postId), eq(saves.userId, to.userId))).for('update');
+  if (!kept) {
+    await tx.update(saves).set(to).where(eq(saves.id, dup.id));
+    return;
+  }
+  const [older, newer] = kept.savedAt <= dup.savedAt ? [kept, dup] : [dup, kept];
+  const notes = [...new Set([older.note, newer.note].filter(Boolean))];
+  await tx.update(saves).set({
+    category: newer.category ?? older.category,
+    note: notes.length ? notes.join('\n') : null,
+    doneAt: kept.doneAt ?? dup.doneAt,
+    confirmedPlace: newer.confirmedPlace ?? older.confirmedPlace,
+    savedAt: older.savedAt,
+    replyTo: newer.replyTo ?? older.replyTo,
+    authorHandle: kept.authorHandle ?? dup.authorHandle,
+    // Still saved if either was. Otherwise the later deletion counts, so an old message can't undo it.
+    deletedAt: kept.deletedAt && dup.deletedAt ? new Date(Math.max(+kept.deletedAt, +dup.deletedAt)) : null,
+  }).where(eq(saves.id, kept.id));
+  await mergeCorrections(tx, kept.id, dup.id, newer === dup);
+  await tx.delete(saves).where(eq(saves.id, dup.id));
+}
+
 /**
  * Two rows turned out to be the same post: say a pasted link knew only the shortcode and a collection
  * save only the media ID, until a DM share carried both. Everything moves to the older row.
  */
 async function mergePost(tx: Db, keepId: string, dropId: string): Promise<void> {
-  for (const dup of await tx.select().from(saves).where(eq(saves.postId, dropId))) {
-    const [kept] = await tx.select().from(saves).where(and(eq(saves.postId, keepId), eq(saves.userId, dup.userId)));
-    if (!kept) {
-      await tx.update(saves).set({ postId: keepId }).where(eq(saves.id, dup.id));
-      continue;
-    }
-    const [older, newer] = kept.savedAt <= dup.savedAt ? [kept, dup] : [dup, kept];
-    const notes = [...new Set([older.note, newer.note].filter(Boolean))];
-    await tx.update(saves).set({
-      category: newer.category ?? older.category,
-      note: notes.length ? notes.join('\n') : null,
-      doneAt: kept.doneAt ?? dup.doneAt,
-      confirmedPlace: newer.confirmedPlace ?? older.confirmedPlace,
-      savedAt: older.savedAt,
-      replyTo: newer.replyTo ?? older.replyTo,
-      // Still saved if either was. Otherwise the later deletion counts, so an old message can't undo it.
-      deletedAt: kept.deletedAt && dup.deletedAt ? new Date(Math.max(+kept.deletedAt, +dup.deletedAt)) : null,
-    }).where(eq(saves.id, kept.id));
-    await mergeCorrections(tx, kept.id, dup.id, newer === dup);
-    await tx.delete(saves).where(eq(saves.id, dup.id));
-  }
+  for (const dup of await tx.select().from(saves).where(eq(saves.postId, dropId))) await moveSave(tx, dup, { userId: dup.userId, postId: keepId });
 
   // Show the better of the two results until the joined post has been extracted again. Version 0 asks for that.
   const current = (postId: string) => tx.select().from(extractions).where(and(eq(extractions.postId, postId), eq(extractions.isCurrent, true)));

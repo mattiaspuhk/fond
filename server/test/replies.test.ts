@@ -16,6 +16,11 @@ describe('the answer to a save', () => {
     expect(reply([place('Bao', { area_hint: said('Soho'), city: said('London'), country: guessed('United Kingdom') })])).toBe('🍜 Saved to Food places: Bao, Soho, London');
   });
 
+  it("a web page's own words are no guess either", () => {
+    const by = (value: string) => ({ value, source: 'website' as const });
+    expect(reply([place('Bao', { source: 'website', area_hint: by('1 Fake Street'), city: by('London') })])).toBe('🍜 Saved to Food places: Bao, 1 Fake Street, London');
+  });
+
   it('says which part is a guess', () => {
     expect(reply([place('Bao', { area_hint: said('Soho'), city: guessed('London') })])).toBe('🍜 Saved to Food places: Bao, Soho, probably London\n"Probably" means that part is my guess.');
   });

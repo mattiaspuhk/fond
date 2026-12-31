@@ -4,11 +4,12 @@ import Testing
 @testable import FondKit
 
 /// The matching rule against the real Apple Maps, with real, well-known places. Off by default: it needs a connection,
-/// and Apple allows about 50 searches a minute, so there are six sets to run a minute apart. The rule was made with all
-/// of them. The fourth has the places of the demo saves, the last two are about neighbourhoods.
-/// FOND_REAL_MAP=1 swift test --filter RealAppleMap, then the same with 2 to 6
+/// and Apple allows about 50 searches a minute, so there are seven sets to run a minute apart. The rule was made with all
+/// of them. The fourth has the places of the demo saves, the fifth and sixth are about neighbourhoods, and the last about
+/// addresses, as web pages give them.
+/// FOND_REAL_MAP=1 swift test --filter RealAppleMap, then the same with 2 to 7
 @MainActor @Suite(.enabled(if: ProcessInfo.processInfo.environment["FOND_REAL_MAP"] != nil)) struct RealAppleMapTests {
-    private struct Case { let name: String, city: String?, country: String?, category: FondKit.Category, area: String?, expected: String?, called: String?, at: CLLocation? }
+    private struct Case { let name: String, city: String?, country: String?, category: FondKit.Category, area: String?, expected: String?, called: String?, at: CLLocation?, address: String? }
 
     /// The last word is the country it has to be in, and `called` its name on the map when that's another one.
     private static let there: [Case] = [
@@ -107,6 +108,18 @@ import Testing
         spot("Jardim da Estrela", "Lisbon", "Portugal", nil, area: "Belém"), spot("Tate Modern", "London", "UK", nil, area: "Camden"),
     ]
 
+    private static let there7: [Case] = [
+        food("Dishoom Covent Garden", "London", "United Kingdom", "GB", at: (51.5124, -0.1269), address: "12 Upper St. Martin’s Lane"), food("Dishoom Shoreditch", "London", "United Kingdom", "GB", at: (51.5246, -0.0771), address: "7 Boundary Street"),
+        food("Dishoom", "London", "United Kingdom", "GB", called: "Dishoom Shoreditch", at: (51.5246, -0.0771), address: "7 Boundary Street"), food("Dishoom", "London", "United Kingdom", "GB", called: "Dishoom King's Cross", at: (51.5361, -0.1256), address: "5 Stable Street"),
+        food("Hoppers", "London", "United Kingdom", "GB", called: "Hoppers Soho", at: (51.5131, -0.1312), address: "49 Frith Street"), food("Padella", "London", "United Kingdom", "GB", address: "6 Southwark Street"),
+        food("Russ & Daughters", "New York", "United States", "US", at: (40.7226, -73.9883), address: "179 East Houston Street"), food("Joe's Pizza", "New York", "United States", "US", at: (40.7305, -74.0021), address: "7 Carmine St"),
+        food("Cervejaria Ramiro", "Lisbon", "Portugal", "PT", address: "Av. Almirante Reis 1 H"), food("Septime", "Paris", "France", "FR", address: "80 rue de Charonne"),
+    ]
+    /// Real, but not at that address.
+    private static let notThere7: [Case] = [
+        food("Dishoom", "London", "United Kingdom", nil, address: "99 Made-up Street"), food("Joe's Pizza", "New York", "United States", nil, address: "99 Made-up Avenue"), food("Padella", "London", "United Kingdom", nil, address: "99 Made-up Lane"),
+    ]
+
     @Test func findsWhatIsThereAndNothingElse() async throws {
         let (there, notThere) = switch ProcessInfo.processInfo.environment["FOND_REAL_MAP"] {
         case "2": (Self.there2, Self.notThere2)
@@ -114,6 +127,7 @@ import Testing
         case "4": (Self.there4, [])
         case "6": (Self.there6, Self.notThere6)
         case "5": (Self.there5, Self.notThere5)
+        case "7": (Self.there7, Self.notThere7)
         default: (Self.there, Self.notThere)
         }
         let map = RealAppleMap()
@@ -144,8 +158,8 @@ import Testing
 
     private func place(_ item: Case) throws -> Place {
         func detail(_ value: String?) -> Components.Schemas.Detail? { value.map { .init(value: $0, source: .creator) } }
-        return Place(name: item.name, source: .creator, area: detail(item.area), city: detail(item.city), country: detail(item.country))
+        return Place(name: item.name, source: .creator, address: detail(item.address), area: detail(item.area), city: detail(item.city), country: detail(item.country))
     }
-    private static func food(_ name: String, _ city: String?, _ country: String?, _ expected: String?, area: String? = nil, called: String? = nil, at: (Double, Double)? = nil) -> Case { Case(name: name, city: city, country: country, category: .foodPlace, area: area, expected: expected, called: called, at: at.map { CLLocation(latitude: $0.0, longitude: $0.1) }) }
-    private static func spot(_ name: String, _ city: String?, _ country: String?, _ expected: String?, area: String? = nil, called: String? = nil) -> Case { Case(name: name, city: city, country: country, category: .travelSpot, area: area, expected: expected, called: called, at: nil) }
+    private static func food(_ name: String, _ city: String?, _ country: String?, _ expected: String?, area: String? = nil, called: String? = nil, at: (Double, Double)? = nil, address: String? = nil) -> Case { Case(name: name, city: city, country: country, category: .foodPlace, area: area, expected: expected, called: called, at: at.map { CLLocation(latitude: $0.0, longitude: $0.1) }, address: address) }
+    private static func spot(_ name: String, _ city: String?, _ country: String?, _ expected: String?, area: String? = nil, called: String? = nil) -> Case { Case(name: name, city: city, country: country, category: .travelSpot, area: area, expected: expected, called: called, at: nil, address: nil) }
 }

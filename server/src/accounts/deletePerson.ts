@@ -4,7 +4,7 @@
  */
 import { arrayContains, asc, desc, eq, inArray, notExists, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { deletions, extractions, inboundMessages, posts, saves, users, webhookEvents } from '../db/schema.ts';
+import { deletions, extractions, imports, inboundMessages, posts, saves, users, webhookEvents } from '../db/schema.ts';
 import { peopleIn, withoutMessages } from '../instagram/people.ts';
 import { forgetJobs } from '../jobs/queue.ts';
 import { decrypt } from '../lib/encrypt.ts';
@@ -46,7 +46,8 @@ async function deleteRows(tx: Db, who: Who): Promise<Omit<Deleted, 'leftAtApple'
   if (user) {
     postIds = (await tx.select({ id: saves.postId }).from(saves).where(eq(saves.userId, user.id))).map((save) => save.id);
     await forgetJobs(tx, 'mid', tx.select({ mid: inboundMessages.mid }).from(inboundMessages).where(eq(inboundMessages.userId, user.id)));
-    // Takes the saves, notes, corrections, sessions, agents, link code and records of messages with it.
+    await forgetJobs(tx, 'importId', tx.select({ id: sql`${imports.id}::text` }).from(imports).where(eq(imports.userId, user.id)));
+    // Takes the saves, imports, notes, corrections, sessions, agents, link code and records of messages with it.
     await tx.delete(users).where(eq(users.id, user.id));
   }
   const deliveries = senderId ? await takeOut(tx, senderId) : 0;
@@ -92,27 +93,34 @@ export async function takeDelivery(tx: Db, eventId: string): Promise<typeof webh
   return payload === null ? null : { ...event, payload };
 }
 
+/** Someone who brought in old saves can have thousands. */
+const AT_ONCE = 500;
+
 /** Deletes those of these posts that nobody has saved, with what was found in them and the jobs about them. */
 export async function letGoOfPosts(db: Db, postIds: string[]): Promise<void> {
-  const gone: string[] = [];
-  // One at a time, so that this never holds one post while it waits for another.
-  for (const id of postIds) {
-    const it = eq(posts.id, id);
-    await db.transaction(async (tx) => {
-      // Locked first, because someone may be saving it right now. The next question then sees their save.
-      await tx.select({ id: posts.id }).from(posts).where(it).for('update');
-      const [save] = await tx.select({ id: saves.id }).from(saves).where(eq(saves.postId, id)).limit(1);
-      if (save) {
-        // For debugging only, and it may be a copy of what the deleted person sent.
-        await tx.update(posts).set({ firstPayload: null }).where(it);
-        return;
-      }
-      await tx.delete(extractions).where(eq(extractions.postId, id));
-      await tx.delete(posts).where(it);
-      gone.push(id);
-    });
+  for (let at = 0; at < postIds.length; at += AT_ONCE) {
+    const some = postIds.slice(at, at + AT_ONCE);
+    const free = await letGo(db, (tx) => tx.select({ id: posts.id }).from(posts).where(inArray(posts.id, some)).for('update', { skipLocked: true }));
+    // Those that someone is busy with one at a time, so that this never holds one post while it waits for another.
+    for (const id of some.filter((id) => !free.has(id))) await letGo(db, (tx) => tx.select({ id: posts.id }).from(posts).where(eq(posts.id, id)).for('update'));
   }
+}
+
+/** Locked first, because someone may be saving one right now. The next question then sees their save. */
+async function letGo(db: Db, lock: (tx: Db) => PromiseLike<{ id: string }[]>): Promise<Set<string>> {
+  const [locked, gone] = await db.transaction(async (transaction) => {
+    const tx = transaction as unknown as Db;
+    const ids = (await lock(tx)).map((post) => post.id);
+    const saved = new Set((await tx.select({ id: saves.postId }).from(saves).where(inArray(saves.postId, ids))).map((save) => save.id));
+    // For debugging only, and it may be a copy of what the deleted person sent.
+    await tx.update(posts).set({ firstPayload: null }).where(inArray(posts.id, [...saved]));
+    const unsaved = ids.filter((id) => !saved.has(id));
+    await tx.delete(extractions).where(inArray(extractions.postId, unsaved));
+    await tx.delete(posts).where(inArray(posts.id, unsaved));
+    return [ids, unsaved];
+  });
   if (gone.length) await forgetJobs(db, 'postId', gone);
+  return new Set(locked);
 }
 
 /** When this sender was deleted, if that's less than about two days ago. After that nobody knows. */

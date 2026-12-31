@@ -223,8 +223,10 @@ export const saves = pgTable('saves', {
   id: uuid('id').primaryKey(),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   postId: uuid('post_id').notNull().references(() => posts.id),
-  /** ig_dm covers everything that reaches the Instagram inbox, collection saves included. */
+  /** ig_dm covers everything that reaches the Instagram inbox, collection saves included. share_sheet is a link added in the app. */
   source: text('source', { enum: ['ig_dm', 'share_sheet', 'import'] }).notNull(),
+  /** Who made the post, when this person's own Instagram export says so. Not on the post, because nobody has checked it. */
+  authorHandle: text('author_handle'),
   /** The user's own choice. Null means use the extraction's. */
   category: text('category'),
   note: text('note'),
@@ -241,6 +243,28 @@ export const saves = pgTable('saves', {
   index('saves_post_id').on(t.postId),
   index('saves_reply_to').on(t.replyTo),
   check('saves_source_check', sql`${t.source} in ('ig_dm', 'share_sheet', 'import')`),
+]);
+
+/** Old saves someone brings in with a file from Instagram. The file isn't kept. */
+export const imports = pgTable('imports', {
+  id: uuid('id').primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  status: text('status', { enum: ['saving', 'done', 'failed'] }).notNull(),
+  /** What still has to be saved, in the file's order: see ExportedSave in src/imports/instagram.ts. Emptied when it's over. */
+  links: jsonb('links'),
+  /** How many links to posts there were, and how many of them have been handled. */
+  total: integer('total').notNull(),
+  done: integer('done').notNull().default(0),
+  /** How many weren't there before, and how many of those Fond had read already. */
+  added: integer('added').notNull().default(0),
+  known: integer('known').notNull().default(0),
+  /** What else was in the file, such as saved sounds. */
+  skipped: integer('skipped').notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
+  finishedAt: at('finished_at'),
+}, (t) => [
+  index('imports_user_id').on(t.userId),
+  check('imports_status_check', sql`${t.status} in ('saving', 'done', 'failed')`),
 ]);
 
 /** Places someone put right in one save. The names are their own words: Apple's terms allow keeping the Place ID and nothing else. */

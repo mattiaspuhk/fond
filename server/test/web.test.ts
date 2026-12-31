@@ -94,7 +94,7 @@ describe('the recipe data in a page', () => {
       ...recipe, '@type': ['Recipe', 'NewsArticle'], author: { '@id': '#me' }, recipeYield: ['4', '4 servings'], totalTime: 'PT1H15M',
       recipeInstructions: [{ '@type': 'HowToSection', itemListElement: [{ '@type': 'HowToStep', text: 'Boil.' }] }, { '@type': 'HowToStep', text: 'Eat.' }],
     }] };
-    expect(recipesIn(page(graph))).toEqual([{ name: 'Orzo', by: ['Fake Kitchen'], links: ['https://www.instagram.com/fakekitchen/'], servings: ['4', '4 servings'], totalMinutes: 75, ingredients: ['200g orzo'], steps: ['Boil.', 'Eat.'] }]);
+    expect(recipesIn(page(graph))).toEqual([{ name: 'Orzo', by: ['Fake Kitchen'], links: ['https://www.instagram.com/fakekitchen/'], servings: ['4', '4 servings'], totalMinutes: 75, ingredients: ['200g orzo'], steps: ['Boil.', 'Eat.'], image: null }]);
   });
   it('makes plain text of it', () => {
     const [found] = recipesIn(page({ ...recipe, recipeIngredient: ['&frac12; cup&nbsp;milk', '1&amp;frac14; <b>cups</b> flour', 'cr&#232;me &#x1F35C;'], recipeInstructions: '<p>Boil.</p><p>Eat &amp; enjoy.</p>' }, "type='application/ld+json' class=x"));

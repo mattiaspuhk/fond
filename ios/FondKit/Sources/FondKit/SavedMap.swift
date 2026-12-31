@@ -68,7 +68,7 @@ public final class SavedMap {
         repeat {
             let page = try await list.load { [next] in try await $0.saves(after: next) }
             try Task.checkCancellation()
-            all += page.ids
+            all += page.saves.map(\.id)
             if !hasLoaded { ids = all }
             next = page.next
         } while next != nil

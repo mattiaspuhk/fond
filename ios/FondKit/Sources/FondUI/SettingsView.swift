@@ -2,14 +2,14 @@ import FondKit
 import SwiftUI
 
 struct SettingsButton: View {
-    @State private var isOpen = false
+    @Environment(\.isInSettings) private var isInSettings
 
-    var body: some View {
-        Button("Settings", systemImage: "gearshape") { isOpen = true }.sheet(isPresented: $isOpen) { SettingsView() }
-    }
+    var body: some View { Button("Settings", systemImage: "gearshape") { isInSettings.wrappedValue = true } }
 }
 
 struct SettingsView: View {
+    /// Fond's own chat.
+    let instagram: URL?
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
     @State private var isAsking = false
@@ -21,7 +21,12 @@ struct SettingsView: View {
             Form {
                 // Where the saves come from, and who else reads them.
                 Section {
-                    LabeledContent("Instagram") { Text(verbatim: session.me?.instagram.map { $0.username.map { "@\($0)" } ?? "Connected" } ?? "Not connected") }
+                    if let connected = session.me?.instagram {
+                        LabeledContent("Instagram") { Text(verbatim: connected.username.map { "@\($0)" } ?? "Connected") }
+                    } else {
+                        NavigationLink { ConnectSteps(instagram: instagram).navigationTitle("Connect Instagram").smallTitle() } label: { LabeledContent("Instagram") { Text("Not connected") } }
+                    }
+                    NavigationLink("Import saves") { ImportView() }
                     NavigationLink("Connect your agent") { AgentsView() }
                 }
                 #if DEBUG

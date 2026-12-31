@@ -3,8 +3,8 @@ import Foundation
 import Testing
 @testable import FondKit
 
-private func spot(_ id: String, _ name: String, city: String? = nil, within: [String] = [], country: String? = nil, isFood: Bool = true, at: Double = 0) -> Spot {
-    Spot(id: id, name: name, city: city, within: within, country: country, isFood: isFood, isSight: !isFood, location: CLLocation(latitude: at, longitude: 0), item: nil)
+private func spot(_ id: String, _ name: String, city: String? = nil, within: [String] = [], country: String? = nil, address: String? = nil, isFood: Bool = true, at: Double = 0) -> Spot {
+    Spot(id: id, name: name, city: city, within: within, country: country, address: address, isFood: isFood, isSight: !isFood, location: CLLocation(latitude: at, longitude: 0), item: nil)
 }
 
 /// Apple Maps, but FAKE. One degree is about 111 km.
@@ -102,6 +102,44 @@ private func spot(_ id: String, _ name: String, city: String? = nil, within: [St
         #expect(try await asked(inDock, finds: ["Lume, Dock, Leeds": [spot("1", "Lume", city: "Leeds")]]) == ["Lume, Dock, Leeds"])
         #expect(try await asked(wanted("Lume", city: "Leeds")) == ["Lume, Leeds"])
         #expect(try await asked(wanted("Lume", area: "Dock")) == ["Lume, Dock"])
+    }
+
+    // MARK: With an address
+
+    private func page(_ name: String, at address: String, in city: String? = "Leeds", _ category: FondKit.Category = .foodPlace) -> Wanted {
+        func detail(_ value: String) -> Components.Schemas.Detail { .init(value: value, source: .website) }
+        return Wanted(Place(name: name, source: .website, address: detail(address), city: city.map(detail)), in: category)
+    }
+    private func branch(_ id: String, _ name: String = "Lumo", at address: String?) -> Spot { spot(id, name, city: "Leeds", address: address, at: Double(id)!) }
+
+    @Test func anAddressTellsBranchesApart() async throws {
+        let (mill, dock) = (branch("1", "Lumo Mill", at: "12 Saint Martin's Lane, Leeds"), branch("2", "Lumo Dock", at: "7 Dock Street, Leeds"))
+        #expect(try await match(page("Lumo", at: "12 Upper St. Martin’s Lane"), mill, dock) == "1")
+        #expect(try await match(page("Lumo", at: "7 Dock St"), mill, dock) == "2")
+        #expect(try await match(page("Lumo Dock", at: "Unit 5, 7 Dock Street, Leeds"), mill, dock) == "2")
+        #expect(try await match(page("Lumo", at: "7 Mill Street"), mill, dock) == nil) // the number alone isn't enough
+        #expect(try await match(page("Lumo", at: "9 Dock Street"), mill, dock) == nil) // nor is the street
+        #expect(try await match(page("Other", at: "7 Dock Street"), mill, dock) == nil)
+        #expect(try await match(page("Lumo", at: "7 Dock Street", in: "Porto"), mill, dock) == nil)
+        #expect(try await match(page("Lumo", at: "7 Dock Street", .travelSpot), mill, dock) == nil) // a restaurant
+    }
+
+    @Test func theOnlyBranchOnTheMapMayBeAnotherOne() async throws {
+        #expect(try await match(page("Lumo", at: "7 Dock Street"), branch("1", at: "22 Kingly Road, Leeds")) == nil)
+        #expect(try await match(page("Lumo", at: "7 Dock Street"), branch("1", at: "22 Kingly Road, Leeds"), branch("2", at: "Dock Street, Leeds")) == "2")
+        for unclear in ["Dock Street, Leeds", "7 Quay Road, Leeds", nil] { #expect(try await match(page("Lumo", at: "7 Dock Street"), branch("1", at: unclear)) == "1") }
+    }
+
+    @Test func asksAgainWithoutTheAddress() async throws {
+        let apple = FakeAppleMap(), wanted = page("Lumo", at: "7 Dock Street")
+        func find() async throws -> String? { try await wanted.find(search: apple.search, middle: apple.city)?.id }
+        apple.results = ["Lumo, Leeds": [branch("1", "Lumo Mill", at: "1 Mill Lane"), branch("2", "Lumo Dock", at: "7 Dock Street")]]
+        #expect(try await find() == "2")
+        #expect(apple.asked == ["Lumo, 7 Dock Street, Leeds", "Lumo, Leeds"]) // and never where the street is
+        apple.results = ["Lumo, Leeds": [branch("1", at: nil), branch("2", "Lumo Dock", at: nil)]]
+        #expect(try await find() == nil)
+        apple.results = ["Lumo, Leeds": [branch("1", at: nil), branch("2", "Lumo Mill", at: "1 Mill Lane")]]
+        #expect(try await find() == "1") // the other one is surely elsewhere
     }
 
     @Test func severalBranchesAreForThePersonToTellApart() async throws {

@@ -31,6 +31,11 @@ struct WordingTests {
         #expect(try read(bao + #","country":{"value":"Japan","source":"creator"}}"#) == ["Bao", "Japan"])
     }
 
+    @Test func aPageSaysTheStreet() throws {
+        let made = try decoded(save("a", #""places":[{"name":"Bao","source":"website","address":{"value":"1 Fake Street","source":"website"},"city":{"value":"London","source":"website"}}],"state":"read""#))
+        #expect(made.detail == "1 Fake Street, London" && made.facts.map(\.text) == ["1 Fake Street", "London"] && made.facts[0].source == "From the website")
+    }
+
     @Test func severalPlacesAreCounted() throws {
         #expect(try read("\(bao)},\(bao)}", title: "Buns in Soho") == ["Buns in Soho", "2 places"])
         #expect(try read("\(bao)},\(bao)}") == ["2 places", nil])

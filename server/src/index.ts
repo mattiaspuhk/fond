@@ -21,11 +21,11 @@ const publicUrl = isLocal ? `http://localhost:${port}` : config.publicUrl;
 
 function withApple() {
   // The app's API without Apple's keys. Nobody gets in through Apple, only through localPrototype below.
-  if (isLocal) return { iphoneApp: { db, checkSignIn: async () => { throw new SignInRefused('There is no Sign in with Apple on this Mac'); }, disconnectApple: async () => {}, encryptionKey: randomBytes(32), teamId: 'local', bundleId: 'local' } };
+  if (isLocal) return { iphoneApp: { db, queue, checkSignIn: async () => { throw new SignInRefused('There is no Sign in with Apple on this Mac'); }, disconnectApple: async () => {}, encryptionKey: randomBytes(32), teamId: 'local', bundleId: 'local' } };
   const apple = loadIphoneAppConfig();
   if (!apple) return {};
   const web = apple.servicesId && publicUrl ? appleOnTheWeb(apple, apple.servicesId, `${publicUrl}/oauth/apple`) : undefined;
-  return { iphoneApp: { ...apple, db, checkSignIn: appleSignIn(apple), disconnectApple: appleDisconnect(apple) }, appleOnTheWeb: web };
+  return { iphoneApp: { ...apple, db, queue, checkSignIn: appleSignIn(apple), disconnectApple: appleDisconnect(apple) }, appleOnTheWeb: web };
 }
 
 // This service only adds jobs. src/worker.ts runs them.

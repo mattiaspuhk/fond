@@ -8,10 +8,13 @@ struct NameFit: Hashable {
         /// Whatever doesn't fit in these is cut off.
         var mostLines = 6
         static let card = Sizes(ideal: 40, smallest: 21, largest: 56)
+        static let cardWithPicture = Sizes(ideal: 24, smallest: 17, largest: 34)
         /// One column, for the accessibility text sizes.
         static let wideCard = Sizes(ideal: 64, smallest: 48, largest: 84)
         /// The save page, where the whole name has to be readable. A long one is smaller, so the buttons below stay in view.
         static func poster(for name: String) -> Sizes { Sizes(ideal: min(104, max(48, 3200 / CGFloat(max(name.count, 1)))), smallest: 40, largest: 128, mostLines: 14) }
+        /// The same, under a picture.
+        static let posterWithPicture = Sizes(ideal: 48, smallest: 30, largest: 74, mostLines: 14)
     }
 
     struct Line: Hashable {
@@ -82,9 +85,10 @@ struct NameFit: Hashable {
     private static func split(_ word: String, widest: CGFloat) -> [String] {
         let ems = natural(word)
         guard ems > widest, word.count > 1 else { return [word] }
-        let letters = Array(word), length = max(1, Int((CGFloat(letters.count) / (ems / widest).rounded(.up)).rounded(.down)))
-        return stride(from: 0, to: letters.count, by: length).map { start in
-            let end = min(start + length, letters.count)
+        let letters = Array(word), pieces = min(letters.count, Int((ems / widest).rounded(.up)))
+        // About equally long, so that no letter ends up alone.
+        return (0..<pieces).map { piece in
+            let (start, end) = (piece * letters.count / pieces, (piece + 1) * letters.count / pieces)
             // Hyphens belong to alphabets with capitals. Japanese, for one, just goes on.
             let isHyphenated = end < letters.count && letters[end - 1].isCased && letters[end].isCased
             return String(letters[start..<end]) + (isHyphenated ? "-" : "")

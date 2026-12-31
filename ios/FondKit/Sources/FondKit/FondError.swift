@@ -21,6 +21,10 @@ public typealias AgentConnection = Components.Schemas.AgentConnection
 extension AgentConnection: Identifiable {}
 public typealias AgentConnections = Components.Schemas.AgentConnections
 public typealias NewAgentToken = Components.Schemas.NewAgentToken
+/// Saves, and where the next ones start.
+typealias SavesPage = Components.Schemas.SavesPage
+/// How far bringing in old saves is.
+public typealias Import = Components.Schemas.Import
 public typealias LinkPreview = Components.Schemas.LinkPreview
 public typealias Refusal = Components.Schemas.ApiError._ErrorPayload
 

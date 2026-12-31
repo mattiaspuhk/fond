@@ -28,7 +28,10 @@ export const instagramIdKey = (id: string): string => `ig:id:${id}`;
 export const instagramCodeKey = (code: string): string => `ig:code:${code}`;
 
 /** Query parameters that identify the sharer or the campaign, never the page. */
-const TRACKING = new Set(['igsh', 'igshid', 'si', '_t', '_r', 'fbclid', 'gclid']);
+const TRACKING = new Set([
+  'igsh', 'igshid', 'si', '_t', '_r', 'fbclid', 'gclid', 'gbraid', 'wbraid', 'dclid', 'msclkid', 'yclid', 'twclid', 'ttclid', 'epik', 'srsltid',
+  'mc_cid', 'mc_eid', '_hsenc', '_hsmi', '_ga', '_gl',
+]);
 
 /** The link without tracking parameters. Null if it isn't a web link. */
 export function cleanUrl(raw: string): string | null {
@@ -89,10 +92,11 @@ function readLink(raw: string): PostLink | null {
   return { ...none, platform: isInstagram ? 'instagram' : 'web', key: urlKey(cleaned), url: cleaned, mediaKind: isInstagram ? null : 'page' };
 }
 
-/** http and https, a trailing slash, and the order of parameters don't make a different page. */
+/** http and https, www, a trailing slash, and the order of parameters don't make a different page. */
 function urlKey(cleaned: string): string {
   const u = new URL(cleaned);
   u.protocol = 'https:';
+  u.hostname = u.hostname.replace(/^www\.(?=.+\.)/, '');
   u.searchParams.sort();
   return `url:${u.toString().replace(/\/(?=\?|$)/, '')}`;
 }

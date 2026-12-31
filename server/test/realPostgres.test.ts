@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { claimLink, newLinkCode } from '../src/accounts/accounts.ts';
+import { startImport, type Import } from '../src/accounts/addSaves.ts';
 import { createApiToken } from '../src/accounts/apiTokens.ts';
 import { deletePerson } from '../src/accounts/deletePerson.ts';
 import { connect, runMigrations, type Db } from '../src/db/client.ts';
@@ -15,6 +16,7 @@ import { drizzleStore } from '../src/db/store.ts';
 import { extractPost, placeholderExtractor, type Extractor } from '../src/jobs/extractPost.ts';
 import { processWebhook } from '../src/jobs/processWebhook.ts';
 import { createBoss, EXTRACT_POST, ensureQueues, jobQueue } from '../src/jobs/queue.ts';
+import { runImport } from '../src/jobs/runImport.ts';
 import { startWorkers } from '../src/jobs/workers.ts';
 import { encrypt } from '../src/lib/encrypt.ts';
 import { newId } from '../src/lib/ids.ts';
@@ -64,7 +66,7 @@ describe.skipIf(!server)('on a real Postgres', () => {
     const id = newId();
     await sql`insert into posts (id, platform, media_url) values (${id}, 'instagram', 'https://example.com')`;
     if (extractedBefore) await extractPost(db, id, placeholderExtractor, new AbortController().signal);
-    let job: Promise<void> | undefined;
+    let job: Promise<unknown> | undefined;
     await sql.begin(async (tx) => {
       // What a save does: lock the post, add to it, and skip adding a job because one is waiting. That job starts now.
       await tx`select 1 from posts where id = ${id} for update`;
@@ -108,6 +110,20 @@ describe.skipIf(!server)('on a real Postgres', () => {
       expect(got.length).toBeLessThanOrEqual(1);
       expect(await listConnections(db, userId)).toEqual([]);
     }
+  });
+
+  it('linking while an import is going loses none of its saves', async () => {
+    const [instagram, app] = [newId(), newId()];
+    await sql`insert into users ${sql([{ id: instagram, ig_sender_id: 'FAKE_IMPORTER', apple_sub: null }, { id: app, ig_sender_id: null, apple_sub: 'FAKE_IMPORTER' }])}`;
+    const file = JSON.stringify({ saved_saved_media: Array.from({ length: 1000 }, (_, i) => ({ title: 'fake', string_map_data: { 'Saved on': { href: `https://www.instagram.com/p/FAKEimport${i}/`, timestamp: 1_690_000_000 } } })) });
+    const { id } = await startImport(db, { runImport: async () => {} }, app, file) as Import;
+    const run = () => runImport(db, { extractPost: async () => {} }, id, placeholderExtractor, new AbortController().signal);
+    const importing = run().then(() => 'done', () => 'again'); // the queue tries again
+    await new Promise((r) => setTimeout(r, 100));
+    expect(typeof await claimLink(db, app, await newLinkCode(db, instagram))).toBe('object');
+    if ((await importing) === 'again') await run();
+    expect(await sql`select user_id, status, added from imports where id = ${id}`).toEqual([{ user_id: instagram, status: 'done', added: 1000 }]);
+    expect(await sql`select count(*)::int n from saves where user_id = ${instagram}`).toEqual([{ n: 1000 }]);
   });
 
   it('extractions that never answer do not hold up the next one', async () => {
@@ -216,6 +232,28 @@ describe.skipIf(!server)('on a real Postgres', () => {
         expect(await everything()).not.toContain(ada);
       }
     }, 20_000);
+
+    it('while their old saves are being brought in: none of it comes back', async () => {
+      const boss = createBoss({ connectionString: url, max: 2, supervise: false, schedule: false });
+      await boss.start();
+      await ensureQueues(boss);
+      const queue = jobQueue(boss);
+      for (let round = 0; round < 10; round++) {
+        const id = newId(), signal = new AbortController().signal;
+        await sql`insert into users (id, apple_sub) values (${id}, ${`FAKE_IMPORT_ADA_${round}`})`;
+        const file = JSON.stringify({ saved_saved_media: Array.from({ length: 500 }, (_, i) => ({ title: 'fake', string_map_data: { 'Saved on': { href: `https://www.instagram.com/p/ADAimport${round}x${i}/`, timestamp: 1_690_000_000 } } })) });
+        const { id: importId } = await startImport(db, queue, id, file) as Import;
+        const run = () => runImport(db, queue, importId, placeholderExtractor, signal);
+        const importing = run().catch(() => {}); // the part it was at has nobody to save for
+        await new Promise((r) => setTimeout(r, round * 25));
+        await deletePerson(db, { userId: id }, null);
+        await importing;
+        await run(); // the queue tries again, and there is nothing to do
+        const left = await everything();
+        for (const trace of [id, importId, 'ADAimport']) expect(left).not.toContain(trace);
+      }
+      await boss.stop({ graceful: false });
+    }, 30_000);
 
     it('while the post is being read: the job ends quietly and leaves nothing', async () => {
       await processWebhook(db, noJobs, await store(share('FAKE_READING_ADA', 'READING', 'MID_READING')), placeholderExtractor);

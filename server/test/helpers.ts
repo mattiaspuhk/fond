@@ -8,6 +8,7 @@ import { migrationsFolder, type Db } from '../src/db/client.ts';
 import { drizzleStore } from '../src/db/store.ts';
 import { createApp, type AppDeps } from '../src/app.ts';
 import type { CheckSignIn } from '../src/accounts/apple.ts';
+import type { AppApiDeps } from '../src/http/appApi.ts';
 import { placeholderExtractor, type Extractor } from '../src/jobs/extractPost.ts';
 import { createBoss, ensureQueues, jobQueue } from '../src/jobs/queue.ts';
 import { noReplies, type Replies } from '../src/jobs/sendReply.ts';
@@ -34,7 +35,7 @@ async function migrate(): Promise<Blob> {
 }
 
 /** An in-memory Postgres (PGlite) with the real migrations applied, and the app wired to it. */
-export async function testApp(options: { enqueueWebhook?: (id: string) => Promise<void>; checkSignIn?: CheckSignIn; disconnectApple?: (refreshToken: string) => Promise<void> } & Pick<AppDeps, 'publicUrl' | 'appleOnTheWeb' | 'findClient'> & { yourSender?: string } = {}) {
+export async function testApp(options: { enqueueWebhook?: (id: string) => Promise<void>; checkSignIn?: CheckSignIn; disconnectApple?: (refreshToken: string) => Promise<void>; queue?: AppApiDeps['queue'] } & Pick<AppDeps, 'publicUrl' | 'appleOnTheWeb' | 'findClient'> & { yourSender?: string } = {}) {
   const client = new PGlite({ loadDataDir: await (migrated ??= migrate()) });
   const db = drizzle(client, { schema });
   const app = createApp({
@@ -49,7 +50,7 @@ export async function testApp(options: { enqueueWebhook?: (id: string) => Promis
     appleOnTheWeb: options.appleOnTheWeb,
     findClient: options.findClient,
     localPrototype: 'yourSender' in options ? { db: db as unknown as Db, yourSender: options.yourSender } : undefined,
-    iphoneApp: options.checkSignIn && { db: db as unknown as Db, checkSignIn: options.checkSignIn, disconnectApple: options.disconnectApple ?? (async () => {}), encryptionKey: TEST_KEY, teamId: 'FAKETEAM01', bundleId: 'example.fake.fond' },
+    iphoneApp: options.checkSignIn && { db: db as unknown as Db, queue: options.queue ?? { extractPost: async () => {}, runImport: async () => {} }, checkSignIn: options.checkSignIn, disconnectApple: options.disconnectApple ?? (async () => {}), encryptionKey: TEST_KEY, teamId: 'FAKETEAM01', bundleId: 'example.fake.fond' },
   });
   return { app, client, db, close: () => client.close() };
 }

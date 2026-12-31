@@ -7,6 +7,7 @@ import { reportError } from '../lib/errors.ts';
 export const PROCESS_WEBHOOK = 'process-webhook';
 export const EXTRACT_POST = 'extract-post';
 export const SEND_REPLY = 'send-reply';
+export const RUN_IMPORT = 'run-import';
 export const SWEEP_WEBHOOKS = 'sweep-webhooks';
 /** Posts that wait until there is money to spend again. */
 export const READ_LATER = 'read-later';
@@ -18,6 +19,7 @@ export interface ProcessWebhookJob { eventId: string }
 export interface ExtractPostJob { postId: string }
 /** The message to answer, by Meta's ID. */
 export interface SendReplyJob { mid: string }
+export interface RunImportJob { importId: string }
 
 /** 12 more tries, first after seconds and at the end an hour apart: 3.4 to 4.4 hours in all. Most outages are over by then. */
 const retries = { deadLetter: GAVE_UP, retryLimit: 12, retryDelay: 5, retryBackoff: true, retryDelayMax: 3600 };
@@ -36,6 +38,7 @@ const queues: (Omit<Queue, 'name'> & { name: string })[] = [
   // One per post. A queue of its own, so that a waiting post can still be read today when someone else saves it.
   { name: READ_LATER, policy: 'exclusive', expireInSeconds: 60, ...retries },
   { name: CLEAN_UP, policy: 'exclusive', expireInSeconds: 1800, ...retries },
+  { name: RUN_IMPORT, policy: 'exclusive', expireInSeconds: 900, ...retries },
   { name: SWEEP_WEBHOOKS, policy: 'exclusive', expireInSeconds: 60, retryLimit: 0, deadLetter: GAVE_UP },
 ];
 
@@ -48,6 +51,7 @@ export interface JobQueue {
   readLater(postId: string, at: Date): Promise<void>;
   /** Adds a job that answers this message if everything it needs is known by then. The same goes for tx. */
   sendReply(mid: string, tx: Db): Promise<void>;
+  runImport(importId: string, tx: Db): Promise<void>;
 }
 
 export function createBoss(options: ConstructorOptions): PgBoss {
@@ -81,11 +85,15 @@ export function jobQueue(boss: PgBoss): JobQueue {
       const db = fromDrizzle(tx as unknown as DrizzleTransactionLike, sql);
       await boss.send(SEND_REPLY, { mid } satisfies SendReplyJob, { singletonKey: mid, db });
     },
+    async runImport(importId, tx) {
+      const db = fromDrizzle(tx as unknown as DrizzleTransactionLike, sql);
+      await boss.send(RUN_IMPORT, { importId } satisfies RunImportJob, { singletonKey: importId, db });
+    },
   };
 }
 
-/** Deletes every job about these messages or posts, finished ones too. A message ID belongs to the person who sent it. */
-export async function forgetJobs(db: Db, about: 'mid' | 'postId', ids: SQLWrapper | string[]): Promise<void> {
+/** Deletes every job about these messages, posts or imports, finished ones too. A message ID belongs to the person who sent it. */
+export async function forgetJobs(db: Db, about: 'mid' | 'postId' | 'importId', ids: SQLWrapper | string[]): Promise<void> {
   const [queue] = await db.select({ exists: sql<boolean>`to_regclass('pgboss.job') is not null` }).from(sql`(select 1) one`);
   if (queue!.exists) await db.execute(sql`delete from pgboss.job where ${inArray(sql`data->>${sql.raw(`'${about}'`)}`, ids)}`);
 }

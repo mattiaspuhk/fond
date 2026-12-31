@@ -36,7 +36,7 @@ public final class FoundSaves {
     public func look(for search: Search) async throws {
         let page = try await list.load { try await $0.search(search) }
         try Task.checkCancellation() // someone typed on
-        (self.search, ids, next) = (search, page.ids, page.next)
+        (self.search, ids, next) = (search, page.saves.map(\.id), page.next)
     }
 
     /// Call when a card comes on screen. Does nothing until that's the last one.
@@ -46,7 +46,7 @@ public final class FoundSaves {
         defer { isLoadingMore = false }
         let page = try await list.load { try await $0.search(search, after: after) }
         guard search == self.search, after == next else { return }
-        ids += page.ids
+        ids += page.saves.map(\.id)
         next = page.next
     }
 }

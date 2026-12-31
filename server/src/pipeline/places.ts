@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { AskClaude, Question } from './claude.ts';
 import { isBackedBy, names, type Source } from './evidence.ts';
-import { DATA_RULE, MEDIA, postAsData, SHOWN_TOGETHER, VIDEO_DATA_RULE, type Material, type Medium, type Words } from './post.ts';
+import { DATA_RULE, MEDIA, postAsData, SHOWN_TOGETHER, VIDEO_DATA_RULE, WEB_NOTE, type From, type Material, type Medium, type Words } from './post.ts';
 
 const MAX_PLACES = 20;
 /** The quote shows where a name came from. It isn't a way to keep what someone said. */
@@ -74,27 +74,29 @@ For each place:
 export interface Sourced {
   value: string;
   source: Source;
-  /** Where the creator said it. Null when estimated. */
-  from: Medium | null;
+  /** Where it was said. Null when estimated. */
+  from: From | null;
 }
 
 /** One place in extractions.data. Maps onto a post_places row once places are matched on a map. */
 export interface FoundPlace {
   name: string;
   source: Source;
-  /** The creator's words that name it. Null when estimated. */
+  /** The words that name it. Null when estimated. */
   evidence: string | null;
   /** Where those words are. Null when estimated. */
-  from: Medium | null;
+  from: From | null;
   city: Sourced | null;
   country: Sourced | null;
   area_hint: Sourced | null;
+  /** Street and number. Only a web page's data gives it. */
+  address?: Sourced;
 }
 
 /** `possible` holds places the pictures may show, but that could as well be somewhere else. */
 export async function extractPlaces(ask: AskClaude, post: Material, call: Pick<Question<unknown>, 'signal' | 'mayPay' | 'recordUsage'>): Promise<ReturnType<typeof checkPlaces> & { possible: FoundPlace[] }> {
   const question = { step: 'places', user: postAsData(post), effort: 'medium' as const, ...call };
-  if (!post.stills.length) return { ...checkPlaces(post.words, (await ask({ ...question, system: FROM_CAPTION, schema: ClaimedPlaces })).places), possible: [] };
+  if (!post.stills.length) return { ...checkPlaces(post.words, (await ask({ ...question, system: FROM_CAPTION + (post.platform === 'web' ? WEB_NOTE : ''), schema: ClaimedPlaces })).places), possible: [] };
   const { places } = await ask({ ...question, system: FROM_VIDEO, schema: SeenPlaces });
   const all = places.map((p) => p.name);
   const sure = checkPlaces(post.words, places.filter((p) => p.sure === 'certain'), all);

@@ -93,7 +93,7 @@ function isBy(handle: string, { by, links }: PageRecipe, url: string): boolean {
   return them.length > 2 && [site, ...by, ...profiles].some((name) => squash(name) === them);
 }
 
-const asText = ({ name, by, servings, totalMinutes, ingredients, steps }: PageRecipe): string => [
+export const asText = ({ name, by, servings, totalMinutes, ingredients, steps }: PageRecipe): string => [
   name, ...by.map((b) => `By ${b}`), ...servings.map((s) => `Servings: ${s}`), ...(totalMinutes ? [`Total time: ${totalMinutes} minutes`] : []),
   '', 'Ingredients:', ...ingredients, '', 'Steps:', ...steps,
 ].join('\n');

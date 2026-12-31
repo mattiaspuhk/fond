@@ -11,6 +11,8 @@ public struct Spot: Identifiable {
     let within: [String]
     /// "GB"
     let country: String?
+    /// Street and number, and usually the city.
+    var address: String?
     let isFood: Bool
     /// Something to see, or Apple doesn't say what it is. Never a restaurant, hotel or shop.
     let isSight: Bool
@@ -28,6 +30,8 @@ struct Wanted: Hashable {
     /// Set once someone picked it on the map. Then the rest doesn't matter.
     var placeID: String?
     let name: String
+    /// Street and number, from a web page.
+    let address: String?
     /// Only when the creator or the person said so.
     let area: String?
     let city: String?
@@ -36,30 +40,31 @@ struct Wanted: Hashable {
 
     init(_ place: Place, in category: Category) {
         placeID = place.applePlaceId
-        name = place.name
+        (name, address) = (place.name, place.address?.value)
         area = place.area?.source == .estimated ? nil : place.area?.value
         (city, country) = (place.city?.value, place.country?.value)
         isFood = category == .foodPlace
     }
 
-    var searchWords: String { Self.joined(name, area, city ?? country) }
+    var searchWords: String { Self.joined(name, address ?? area, city ?? country) }
     private static func joined(_ parts: String?...) -> String { parts.compactMap(\.self).joined(separator: ", ") }
 
     // MARK: Looking for it
 
     /// Where it is on Apple's map, or nil when that isn't sure. Apple often finds nothing, or something else, with a neighbourhood
-    /// in the search, so then it's asked again without.
+    /// or an address in the search, so then it's asked again without.
     /// - Parameter middle: of a city or a neighbourhood. Only asked for when a name fits.
     @MainActor func find(search: (String) async throws -> [Spot], middle: (String) async throws -> Spot?) async throws -> Spot? {
         let first = try await search(searchWords)
         if let found = try await match(in: first, middle: middle) { return found }
-        guard area != nil, let city else { return nil }
+        guard address != nil || area != nil, let city else { return nil }
         let second = try await search(Self.joined(name, city))
         guard let found = try await match(in: second, middle: middle) else { return nil }
+        if compare(found) == .same { return found }
         if try await neighbourhood(middle) != nil { return found }
-        // Nothing says that this one is in the right neighbourhood, so there mustn't be another that could be meant.
+        // Nothing says that this one is the right branch, so there mustn't be another that could be meant.
         let name = Set(Self.words(name))
-        return (first + second).contains { name.isSubset(of: Self.words($0.name)) && $0.location.distance(from: found.location) >= Self.samePlace } ? nil : found
+        return (first + second).contains { name.isSubset(of: Self.words($0.name)) && compare($0) != .other && $0.location.distance(from: found.location) >= Self.samePlace } ? nil : found
     }
 
     // MARK: Is it the same place?
@@ -84,10 +89,33 @@ struct Wanted: Hashable {
                 there = named.filter { $0.spot.country == middle.country && $0.spot.location.distance(from: middle.location) <= Self.nearby }
             }
         }
+        let atAddress = there.filter { compare($0.spot) == .same }
+        there = atAddress.isEmpty ? there.filter { compare($0.spot) != .other } : atAddress
         let exact = there.filter { $0.fit == .exact }
         let best = (exact.isEmpty ? there : exact).map(\.spot)
         guard let first = best.first, best.allSatisfy({ $0.location.distance(from: first.location) < Self.samePlace }) else { return nil }
         return first
+    }
+
+    private enum Address { case same, other, unclear }
+
+    /// Never looked up: Apple finds "7 Boundary Street, London" 18 km away in Erith. The one on its map is written in its own
+    /// way, such as "12 Saint Martin's Lane" for "12 Upper St. Martin's Lane", so a number and most of the street are enough.
+    /// other: neither fits. When only one does, that says nothing.
+    private func compare(_ spot: Spot) -> Address {
+        guard let address, let theirs = spot.address else { return .unclear }
+        let place = Set([city, country, spot.city].compactMap(\.self).flatMap(Self.words))
+        func parts(_ address: String) -> (numbers: Set<String>, street: [String]) {
+            let words = Self.words(address).filter { !place.contains($0) }
+            let numbers = words.filter { $0.wholeMatch(of: /[0-9]+[a-z]?/) != nil }
+            return (Set(numbers), words.filter { !numbers.contains($0) })
+        }
+        let (mine, there) = (parts(address), parts(theirs))
+        let (short, long) = mine.street.count < there.street.count ? (mine.street, there.street) : (there.street, mine.street)
+        // "St" is "Street", and "E" is "East".
+        let shared = short.count { word in long.contains { $0.hasPrefix(word) || word.hasPrefix($0) } }
+        let isStreet = shared * 2 > short.count, isNumber = !mine.numbers.isDisjoint(with: there.numbers)
+        return isStreet && isNumber ? .same : isStreet || isNumber ? .unclear : .other
     }
 
     private var town: String { Self.joined(city, country) }
@@ -107,6 +135,7 @@ struct Wanted: Hashable {
 
     /// close: one name is the other plus words that only say where it is, as in "Bao" and "Bao Soho". Only for food, because
     /// "Alhambra Granada" can be a shop. And never a word such as "bakery", which can be another place of the same people.
+    /// At the same address the other words don't matter: "Bao" there is "Bao Borough".
     func nameFit(_ spot: Spot) -> NameFit? {
         let (mine, theirs) = (Self.words(name), Self.words(spot.name))
         guard !mine.isEmpty, !theirs.isEmpty else { return nil }
@@ -118,7 +147,7 @@ struct Wanted: Hashable {
         var extra: [String] = [], rest = short[...]
         for word in long { if word == rest.first { rest.removeFirst() } else { extra.append(word) } }
         let harmless = Set([area, city, country, spot.city].compactMap(\.self).flatMap(Self.words)).union(spot.within.flatMap(Self.words)).union(["restaurant", "restaurante", "ristorante"])
-        return rest.isEmpty && harmless.isSuperset(of: extra) ? .close : nil
+        return rest.isEmpty && (harmless.isSuperset(of: extra) || compare(spot) == .same) ? .close : nil
     }
 
     private func isInTown(_ spot: Spot, _ fit: NameFit) -> Bool {

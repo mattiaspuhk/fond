@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { worth } from '../db/saves.ts';
+import { joinAddress, worth } from '../db/saves.ts';
 import { extractions, posts, saves, usageEvents, users } from '../db/schema.ts';
 import type { Category } from '../lib/categories.ts';
 import { reportError } from '../lib/errors.ts';
@@ -26,6 +26,8 @@ export interface ExtractionResult {
   video?: VideoStatus | null;
   /** Reading the post again could find more, so do that at the next save. That can also bring a link that works. */
   tryAgain?: boolean;
+  /** For a web page: another address of the same page. Whoever saves that one has saved this. */
+  sameAs?: string;
 }
 
 /** What an extractor gets from the job it runs in. */
@@ -99,12 +101,13 @@ export async function recipesNotRead(db: Db, { version }: Pick<Extractor, 'versi
   return left.map(({ postId }) => postId);
 }
 
-export async function extractPost(db: Db, postId: string, extractor: Extractor, signal: AbortSignal, limits: Limits = NO_LIMITS): Promise<void> {
+/** Answers with the post it was in the end, which is another one when this turned out to be the same page. */
+export async function extractPost(db: Db, postId: string, extractor: Extractor, signal: AbortSignal, limits: Limits = NO_LIMITS): Promise<string> {
   // The lock waits for any save that is changing this post right now. That save may have skipped adding
   // a job because this one was still queued, so its change has to be seen here.
   const [post] = await db.select().from(posts).where(eq(posts.id, postId)).for('share');
-  if (!post) return; // merged into another post, which has its own job
-  if (!(await needsExtraction(db, postId, extractor))) return;
+  if (!post) return postId; // merged into another post, which has its own job
+  if (!(await needsExtraction(db, postId, extractor))) return postId;
 
   const made = { pipelineVersion: extractor.version, contentVersion: post.contentVersion };
   const [kept] = await db.select().from(extractions).where(keptFor(postId, made));
@@ -113,7 +116,7 @@ export async function extractPost(db: Db, postId: string, extractor: Extractor, 
   const fromVideo = read.filter((e) => e.data).sort((a, b) => worth(b) - worth(a))[0];
 
   let payer: string | null = null;
-  const { tryAgain, ...result } = await extractor.run(post, {
+  const { tryAgain, sameAs, ...result } = await extractor.run(post, {
     signal,
     mayPay: async () => { payer = await whoPays(db, postId, limits); },
     recordUsage: (usage) => recordUsage(db, postId, payer, usage),
@@ -122,7 +125,10 @@ export async function extractPost(db: Db, postId: string, extractor: Extractor, 
     mayReadVideo: await mayReadVideo(db, postId, extractor),
     keep: (partial) => store(db, postId, { status: 'pending', ...made, ...partial }, signal),
   });
-  await store(db, postId, { status: result.error ? 'failed' : 'done', isCurrent: true, ...made, ...(tryAgain && { contentVersion: 0 }), ...result, completedAt: new Date() }, signal);
+  signal.throwIfAborted();
+  const here = sameAs ? await joinAddress(db, postId, sameAs) : postId;
+  await store(db, here, { status: result.error ? 'failed' : 'done', isCurrent: true, ...made, ...(tryAgain && { contentVersion: 0 }), ...result, completedAt: new Date() }, signal);
+  return here;
 }
 
 const asResult = ({ category, title, summary, tags, data }: typeof extractions.$inferSelect): ExtractionResult =>

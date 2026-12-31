@@ -1,25 +1,37 @@
 /** What the iPhone app calls, all under /v1. pnpm openapi writes it down in openapi.json. */
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import type { Context } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { claimLink, countSaves, previewLink, setMapsApp, signedInUser, signIn, signOut, type LinkRefusal } from '../accounts/accounts.ts';
 import { SignInRefused, type CheckSignIn } from '../accounts/apple.ts';
 import { deletePerson } from '../accounts/deletePerson.ts';
 import { exportAccount } from '../accounts/exportAccount.ts';
 import { createApiToken, listApiTokens, revokeApiToken, type ApiToken } from '../accounts/apiTokens.ts';
+import { importOf, oneSave, saveLink, startImport, type Import, type LinkRefused } from '../accounts/addSaves.ts';
 import { changeSave, deleteSave } from '../accounts/changeSave.ts';
 import { listSaves, type ListedSave, type SavesPage as Page } from '../accounts/savesList.ts';
 import { overview, searchSaves } from '../accounts/searchSaves.ts';
 import type { Db } from '../db/client.ts';
 import type { users } from '../db/schema.ts';
+import type { NotAnExport } from '../imports/instagram.ts';
+import type { JobQueue } from '../jobs/queue.ts';
 import { CATEGORIES } from '../lib/categories.ts';
 import { encrypt } from '../lib/encrypt.ts';
+import { limiter } from '../lib/limiter.ts';
 import { MAPS_APPS } from '../lib/mapsLink.ts';
 import { disconnect, listConnections, type AgentConnection as Connection } from '../oauth/connections.ts';
 import { SOURCES } from '../pipeline/evidence.ts';
 import { bearer } from './headers.ts';
 
+export const IMPORTS_PATH = '/v1/imports';
+const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+/** For each person. More than anyone taps, and few enough that nobody can fill the queue. */
+const LINKS_PER_MINUTE = 30;
+const IMPORTS_PER_MINUTE = 5;
+
 export interface AppApiDeps {
   db: Db;
+  queue: Pick<JobQueue, 'extractPost' | 'runImport'>;
   checkSignIn: CheckSignIn;
   /** Takes Fond out of someone's Apple Account, with the refresh token from when they signed in. */
   disconnectApple: (refreshToken: string) => Promise<void>;
@@ -50,7 +62,9 @@ const LinkCode = z.object({ code: z.string().min(1).max(100) }).openapi('LinkCod
 const Source = z.enum([...SOURCES, 'user']).openapi('Source');
 const Detail = z.object({ value: z.string(), source: Source }).openapi('Detail');
 const Place = z.object({
-  name: z.string(), source: Source, area: Detail.optional(), city: Detail.optional(), country: Detail.optional(),
+  name: z.string(), source: Source,
+  /** Street and number, when a web page gave it. */
+  address: Detail.optional(), area: Detail.optional(), city: Detail.optional(), country: Detail.optional(),
   /** Left out unless it was a guess and the person said it's right. The source stays "estimated", because the creator still didn't say it. */
   confirmed: z.literal(true).optional(),
   /** What a change goes by. Left out when that's just the name. */
@@ -73,9 +87,14 @@ const Save = z.object({
   id: z.uuid(), saved_at: z.iso.datetime(), category: Category, title: Detail.optional(), places: z.array(Place),
   /** Left out when Fond didn't look for one. Without ingredients when it did and found none. */
   recipe: Recipe.optional(),
-  state: z.enum(['reading', 'read', 'unreadable']),
+  /** link_only: an old save from Instagram's export, of which nothing but the link is known. */
+  state: z.enum(['reading', 'read', 'unreadable', 'link_only']),
   /** Only with "reading". Today's spending limit is reached, and Fond goes on reading then. */
   paused_until: z.iso.datetime().optional(), url: z.string().optional(),
+  /** Left out when it isn't known, which is usual. */
+  author: z.string().optional(),
+  /** Left out unless it's a web page. site: "example.com". image: the address of the page's own picture. */
+  website: z.object({ site: z.string(), image: z.string().optional() }).openapi('Website').optional(),
   note: z.string().optional(), done: z.boolean(),
 }).openapi('Save');
 /** Names are the person's own words. Apple's terms allow keeping its Place ID, but not its names, addresses or coordinates. */
@@ -84,7 +103,21 @@ const PlaceChange = z.object({
 }).refine(({ name, apple_place_id }) => name?.trim() || !apple_place_id).openapi('PlaceChange');
 const SaveChange = z.object({ category: Category.optional(), note: z.string().max(2000).optional(), done: z.boolean().optional(), confirmed_place: z.string().max(500).optional(), place: PlaceChange.optional() })
   .refine((change) => Object.values(change).some((value) => value !== undefined)).openapi('SaveChange');
-const SavesPage = z.object({ saves: z.array(Save), next: z.uuid().optional() }).openapi('SavesPage');
+const SavesPage = z.object({
+  saves: z.array(Save), next: z.uuid().optional(),
+  /** How many saves are only a link. They aren't among these. Only on the first page of the board. */
+  link_count: z.int().optional(),
+}).openapi('SavesPage');
+/** What was pasted or shared: a link, or words with one in them. */
+const NewLink = z.object({ link: z.string().max(5000) }).openapi('NewLink');
+/** is_new: false when they had it already. */
+const SavedLink = z.object({ save: Save, is_new: z.boolean() }).openapi('SavedLink');
+const ImportState = z.object({
+  id: z.uuid(), status: z.enum(['saving', 'done', 'failed']), total: z.int(), done: z.int(),
+  /** added: how many weren't there before. known: how many of those Fond had read already. skipped: what else was in the file. */
+  added: z.int(), known: z.int(), skipped: z.int(),
+}).openapi('Import');
+const PastImport = z.object({ ...ImportState.shape, started_at: z.iso.datetime(), finished_at: z.iso.datetime().optional() }).openapi('PastImport');
 const Search = z.object({ words: z.string().max(200).optional(), category: Category.optional(), city: z.string().max(200).optional(), after: z.uuid().optional() })
   .refine(({ words, category, city }) => words?.trim() || category || city).openapi('Search');
 const Overview = z.object({
@@ -112,6 +145,8 @@ const AgentConnection = z.object({
 const Export = z.object({
   exported_at: z.iso.datetime(), account_made_at: z.iso.datetime(), instagram: Me.shape.instagram, maps_app: MapsApp,
   saves: z.array(Save),
+  /** The files of old saves they brought in, newest first. The posts in them are among the saves. */
+  imports: z.array(PastImport),
   /** Those with a token, and those that were let in by signing in. */
   agents: z.array(AgentToken), agent_connections: z.array(AgentConnection),
 }).openapi('Export');
@@ -121,7 +156,9 @@ const Deleted = z.object({ left_at_apple: z.boolean() }).openapi('Deleted');
 const AgentConnections = z.object({ can_sign_in: z.boolean(), connections: z.array(AgentConnection) }).openapi('AgentConnections');
 
 const REFUSALS = ['link_expired', 'already_linked', 'instagram_taken'] as const satisfies readonly LinkRefusal[];
-const ApiError = z.object({ error: z.enum(['bad_request', 'signed_out', 'sign_in_refused', 'not_found', ...REFUSALS]) }).openapi('ApiError');
+const LINKS_REFUSED = ['not_a_link', 'from_instagram', 'from_tiktok'] as const satisfies readonly LinkRefused[];
+const FILES_REFUSED = ['unknown_file', 'collections_file'] as const satisfies readonly NotAnExport[];
+const ApiError = z.object({ error: z.enum(['bad_request', 'signed_out', 'sign_in_refused', 'not_found', 'too_big', 'too_many_requests', ...REFUSALS, ...LINKS_REFUSED, ...FILES_REFUSED]) }).openapi('ApiError');
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({ description, content: { 'application/json': { schema } } });
 const body = <T extends z.ZodType>(schema: T) => ({ body: { required: true, content: { 'application/json': { schema } } } });
@@ -129,6 +166,7 @@ const security = [{ session: [] }];
 const signedOut = { 401: json(ApiError, 'Signed out') };
 const notFound = { 404: json(ApiError, 'Not one of theirs') };
 const byId = z.object({ id: z.uuid() });
+const tooMany = { 429: json(ApiError, 'Too many in a minute. retry-after says how many seconds to wait') };
 const badRequest = { 400: json(ApiError, 'Not a request the app makes') };
 const refusedLink = { 409: json(ApiError, 'One of the two accounts is linked to another one'), 410: json(ApiError, 'The code is unknown or too old') };
 
@@ -150,8 +188,26 @@ const routes = {
     responses: { 200: json(Deleted, 'The account and everything about them is gone, and they are signed out everywhere'), ...signedOut },
   }),
   saves: createRoute({
-    method: 'get', path: '/v1/saves', operationId: 'listSaves', security, request: { query: z.object({ after: z.uuid().optional() }) },
-    responses: { 200: json(SavesPage, 'Newest first. Pass next as after to get the page below'), ...signedOut, ...badRequest },
+    method: 'get', path: '/v1/saves', operationId: 'listSaves', security, request: { query: z.object({ after: z.uuid().optional(), only: z.enum(['links']).optional() }) },
+    responses: { 200: json(SavesPage, 'Newest first. Pass next as after to get the page below. Those that are only a link come with only=links'), ...signedOut, ...badRequest },
+  }),
+  // Sending it twice is fine: a page they have already is only found again.
+  saveLink: createRoute({
+    method: 'post', path: '/v1/saves', operationId: 'saveLink', security, request: body(NewLink),
+    responses: { 200: json(SavedLink, 'Saved. The page is read after this, which the state says'), 422: json(ApiError, 'Not something to save this way'), ...tooMany, ...signedOut, ...badRequest },
+  }),
+  save: createRoute({
+    method: 'get', path: '/v1/saves/{id}', operationId: 'getSave', security, request: { params: byId },
+    responses: { 200: json(Save, 'One save'), ...signedOut, ...notFound, ...badRequest },
+  }),
+  startImport: createRoute({
+    method: 'post', path: IMPORTS_PATH, operationId: 'startImport', security,
+    request: { body: { required: true, content: { 'application/octet-stream': { schema: z.any().openapi({ type: 'string', format: 'binary' }) } } } },
+    responses: { 202: json(ImportState, "Started. The file is Instagram's saved_posts.json, 20 MB at most, and isn't kept"), 413: json(ApiError, 'Too big'), 422: json(ApiError, 'Not a file Fond can read'), ...tooMany, ...signedOut },
+  }),
+  import: createRoute({
+    method: 'get', path: `${IMPORTS_PATH}/{id}`, operationId: 'getImport', security, request: { params: byId },
+    responses: { 200: json(ImportState, 'How far it is'), ...signedOut, ...notFound, ...badRequest },
   }),
   // POST, so that what someone looks for stays out of access logs.
   search: createRoute({
@@ -201,7 +257,7 @@ const routes = {
   }),
 };
 
-export function appApiRoutes({ db, checkSignIn, disconnectApple, encryptionKey, agentsCanSignIn }: AppApiDeps) {
+export function appApiRoutes({ db, queue, checkSignIn, disconnectApple, encryptionKey, agentsCanSignIn }: AppApiDeps) {
   const app = new OpenAPIHono<{ Variables: { user: User } }>({
     // The default answer repeats what was sent.
     defaultHook: (result, c) => (result.success ? undefined : c.json({ error: 'bad_request' as const }, 400)),
@@ -217,6 +273,16 @@ export function appApiRoutes({ db, checkSignIn, disconnectApple, encryptionKey, 
     c.set('user', user);
     return next();
   });
+
+  const atMost = (most: number): MiddlewareHandler<{ Variables: { user: User } }> => {
+    const secondsToWait = limiter(most);
+    return async (c, next) => {
+      const wait = secondsToWait(c.get('user').id);
+      return wait ? c.json({ error: 'too_many_requests' as const }, 429, { 'retry-after': String(wait) }) : next();
+    };
+  };
+  app.on('POST', routes.saveLink.path, atMost(LINKS_PER_MINUTE));
+  app.on('POST', IMPORTS_PATH, atMost(IMPORTS_PER_MINUTE)); // before the body is read
 
   const meOf = async (user: User) => ({ instagram: user.igSenderId ? { username: user.igUsername ?? undefined } : undefined, save_count: await countSaves(db, user.id), maps_app: user.mapsApp });
   const refuse = (c: Context, why: LinkRefusal) => c.json({ error: why }, why === 'link_expired' ? 410 : 409);
@@ -240,8 +306,27 @@ export function appApiRoutes({ db, checkSignIn, disconnectApple, encryptionKey, 
   app.openapi(routes.me, async (c) => c.json(await meOf(c.get('user')), 200));
   app.openapi(routes.changeMe, async (c) => c.json(await meOf(await setMapsApp(db, c.get('user').id, c.req.valid('json').maps_app)), 200));
   const shown = ({ savedAt, pausedUntil, ...save }: ListedSave) => ({ ...save, saved_at: savedAt.toISOString(), paused_until: pausedUntil?.toISOString() });
-  const page = ({ saves, next }: Page) => ({ saves: saves.map(shown), next });
-  app.openapi(routes.saves, async (c) => c.json(page(await listSaves(db, c.get('user').id, c.req.valid('query').after)), 200));
+  const page = ({ saves, ...rest }: Page) => ({ saves: saves.map(shown), ...rest });
+  app.openapi(routes.saves, async (c) => c.json(page(await listSaves(db, c.get('user').id, c.req.valid('query'))), 200));
+  app.openapi(routes.saveLink, async (c) => {
+    const saved = await saveLink(db, queue, c.get('user').id, c.req.valid('json').link);
+    return typeof saved === 'string' ? c.json({ error: saved }, 422) : c.json({ save: shown(saved.save), is_new: saved.isNew }, 200);
+  });
+  app.openapi(routes.save, async (c) => {
+    const save = await oneSave(db, c.get('user').id, c.req.valid('param').id);
+    return save ? c.json(shown(save), 200) : c.json({ error: 'not_found' as const }, 404);
+  });
+  app.use(IMPORTS_PATH, bodyLimit({ maxSize: MAX_IMPORT_BYTES, onError: (c) => c.json({ error: 'too_big' as const }, 413) }));
+  const importOnly = ({ id, status, total, done, added, known, skipped }: Import) => ({ id, status, total, done, added, known, skipped });
+  const pastImport = (one: Import) => ({ ...importOnly(one), started_at: one.createdAt.toISOString(), finished_at: one.finishedAt?.toISOString() });
+  app.openapi(routes.startImport, async (c) => {
+    const started = await startImport(db, queue, c.get('user').id, await c.req.text());
+    return typeof started === 'string' ? c.json({ error: started }, 422) : c.json(importOnly(started), 202);
+  });
+  app.openapi(routes.import, async (c) => {
+    const found = await importOf(db, c.get('user').id, c.req.valid('param').id);
+    return found ? c.json(importOnly(found), 200) : c.json({ error: 'not_found' as const }, 404);
+  });
   app.openapi(routes.search, async (c) => c.json(page(await searchSaves(db, c.get('user').id, c.req.valid('json'))), 200));
   app.openapi(routes.overview, async (c) => c.json(await overview(db, c.get('user').id), 200));
   app.openapi(routes.changeSave, async (c) =>
@@ -252,9 +337,9 @@ export function appApiRoutes({ db, checkSignIn, disconnectApple, encryptionKey, 
   const agentConnection = ({ id, name, clientId, connectedAt, lastUsedAt }: Connection) => ({ id, name, site: new URL(clientId).hostname, created_at: connectedAt.toISOString(), last_used_at: lastUsedAt?.toISOString() });
   app.openapi(routes.export, async (c) => {
     const user = c.get('user');
-    const { saves, agents, connections } = await exportAccount(db, user.id);
+    const { saves, imports, agents, connections } = await exportAccount(db, user.id);
     const { instagram, maps_app } = await meOf(user);
-    return c.json({ exported_at: new Date().toISOString(), account_made_at: user.createdAt.toISOString(), instagram, maps_app, saves: saves.map(shown), agents: agents.map(agentToken), agent_connections: connections.map(agentConnection) }, 200);
+    return c.json({ exported_at: new Date().toISOString(), account_made_at: user.createdAt.toISOString(), instagram, maps_app, saves: saves.map(shown), imports: imports.map(pastImport), agents: agents.map(agentToken), agent_connections: connections.map(agentConnection) }, 200);
   });
   app.openapi(routes.deleteMe, async (c) => {
     const { leftAtApple } = await deletePerson(db, { userId: c.get('user').id }, { disconnect: disconnectApple, encryptionKey });

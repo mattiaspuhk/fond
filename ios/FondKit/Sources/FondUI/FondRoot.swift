@@ -10,6 +10,9 @@ public struct FondRoot: View {
     @State private var local: Session?
     @State private var linkCode: LinkCode?
     @State private var problem: String?
+    @State private var isInSettings = false
+    /// They want to look around before connecting Instagram.
+    @State private var isConnectingLater = false
     private let instagram: URL?
 
     private var session: Session { [sample, local].compactMap(\.self).first(where: \.isSignedIn) ?? real }
@@ -35,21 +38,24 @@ public struct FondRoot: View {
                     .safeAreaInset(edge: .bottom) { WithoutApple(useLocal: { local = $0 }, useSample: { sample = .sample() }) }
                 #endif
             } else if let me = session.me {
-                if me.instagram == nil { ConnectView(instagram: instagramLink) } else { HomeView(session: session).id(ObjectIdentifier(session)) }
+                if me.instagram == nil, me.saveCount == 0, !isConnectingLater { ConnectView(instagram: instagramLink) { isConnectingLater = true } } else { HomeView(session: session).id(ObjectIdentifier(session)) }
             } else if let problem {
                 ContentUnavailableView { Label("Fond isn't answering", systemImage: "wifi.slash") } description: { Text(problem) } actions: { Button("Try again") { Task { await load() } } }
             } else {
                 ProgressView()
             }
         }
+        .environment(\.isInSettings, $isInSettings)
+        // Here and not on the button, because bringing in the first saves changes the screen below it.
+        .sheet(isPresented: Binding { isInSettings && session.isSignedIn } set: { isInSettings = $0 }) { SettingsView(instagram: instagramLink) }
         .environment(session)
         .task(id: session.isSignedIn ? ObjectIdentifier(session) : nil) { await load() }
-        .onOpenURL { linkCode = LinkCode($0) ?? linkCode }
+        .onOpenURL { if let code = LinkCode($0) { ask(about: code) } }
         #if DEBUG
         // Sample data has no Instagram to go to, so "Open Instagram" skips to the link Fond would send back.
         .environment(\.openURL, OpenURLAction { url in
             guard session === sample, let code = LinkCode(url) else { return .systemAction }
-            linkCode = code
+            ask(about: code)
             return .handled
         })
         .environment(\.localSession, session === local ? $local : nil)
@@ -57,6 +63,9 @@ public struct FondRoot: View {
         // Signed out, the code waits until they have signed in.
         .sheet(item: Binding { session.isSignedIn ? linkCode : nil } set: { linkCode = $0 }) { LinkView(code: $0).environment(session) }
     }
+
+    /// Only one sheet at a time, and this is the one they're waiting for.
+    private func ask(about code: LinkCode) { (linkCode, isInSettings) = (code, false) }
 
     private var instagramLink: URL? {
         #if DEBUG
@@ -66,10 +75,15 @@ public struct FondRoot: View {
     }
 
     private func load() async {
-        guard session.isSignedIn else { return }
+        guard session.isSignedIn else { return (isInSettings, isConnectingLater) = (false, false) }
         problem = nil
         problem = await problemWith { try await session.refresh() }
     }
+}
+
+extension EnvironmentValues {
+    /// Whether Settings is open, from any screen.
+    @Entry var isInSettings: Binding<Bool> = .constant(false)
 }
 
 /// Runs something and gives back what to tell the person, or nil when there's nothing to say.
@@ -101,16 +115,24 @@ struct ScrollingPage<Content: View, Action: View>: View {
     }
 }
 
+/// White on black, and black on white in dark mode. The system's `.background` turns grey on a low sheet.
+private struct MainButtonText: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color.Resolved { (environment.colorScheme == .dark ? Color.black : .white).resolve(in: environment) }
+}
+
 extension View {
     /// The one button that matters most on a screen: black, or white in dark mode, so it never competes with a category's colour.
     func mainButton() -> some View {
-        buttonStyle(.borderedProminent).controlSize(.large).fontWeight(.semibold).tint(.primary).foregroundStyle(.background)
+        buttonStyle(.borderedProminent).controlSize(.large).fontWeight(.semibold).tint(.primary).foregroundStyle(MainButtonText())
     }
 
     /// Everything else a screen offers: grey.
     func secondButton() -> some View {
         buttonStyle(.bordered).controlSize(.large).fontWeight(.semibold).tint(.secondary).foregroundStyle(.primary)
     }
+
+    /// A low sheet lets the cards behind it shine through, which makes its text hard to read.
+    func overCards() -> some View { presentationBackground { Rectangle().fill(SolidSheet()) } }
 
     /// A sheet's title, small and in the middle.
     @ViewBuilder func smallTitle() -> some View {

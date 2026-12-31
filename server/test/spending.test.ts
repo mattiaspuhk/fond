@@ -1,6 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { fromPglite } from 'pg-boss';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { claimLink, newLinkCode } from '../src/accounts/accounts.ts';
+import { saveLink } from '../src/accounts/addSaves.ts';
 import { listSaves } from '../src/accounts/savesList.ts';
 import { costsByWeek, extractions, posts, saves, usageEvents, users } from '../src/db/schema.ts';
 import type { ExtractionJob } from '../src/jobs/extractPost.ts';
@@ -12,7 +14,8 @@ import { loadLimits } from '../src/lib/config.ts';
 import { newId } from '../src/lib/ids.ts';
 import { askClaude } from '../src/pipeline/claude.ts';
 import { postExtractor } from '../src/pipeline/postExtractor.ts';
-import { claimedIngredient, claimedRecipe, fakeClaude, foodPlace, placeClaim, testServer } from './helpers.ts';
+import { NoPage } from '../src/web/fetchPage.ts';
+import { claimedAmount, claimedIngredient, claimedRecipe, fakeClaude, foodPlace, placeClaim, testServer } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof testServer>>;
 let errors: ReturnType<typeof vi.spyOn>;
@@ -111,6 +114,54 @@ describe('the limit for everyone together', () => {
     for (const who of ['FAKE_A', 'FAKE_B']) { await t.deliver(share(who)); await t.drain(); }
     expect(await waiting()).toHaveLength(1);
     expect(await t.boss.findJobs(EXTRACT_POST, { queued: true })).toHaveLength(0);
+  });
+});
+
+describe('the limit halfway through a web page', () => {
+  const link = 'https://fakekitchen.com/orzo';
+  const page = (more: string) => `<html><head><title>FAKE page</title><meta name="description" content="Bao at Bao, Soho"></head><body>${more}</body></html>`;
+  const recipe = `<script type="application/ld+json">${JSON.stringify({ '@type': 'Recipe', name: 'Lemon orzo', recipeIngredient: ['200g orzo'] })}</script>`;
+  /** html: what the site answers with. undefined when the page is gone. */
+  async function saved(html: string, ...replies: Parameters<typeof fakeClaude>) {
+    t = await testServer({ everyone: 1, person: CALL });
+    const claude = fakeClaude(...replies), site: { html: string | undefined } = { html };
+    const ask = askClaude({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch: claude.fetch });
+    const fetchPage = async (url: string) => { if (site.html === undefined) throw new NoPage('status 404'); return { url, html: site.html }; };
+    t.setExtractor(postExtractor({ ask, askAboutVideo: ask, pages: { fetchPage } }).run, 'FAKE-1');
+    const [me] = await t.db.insert(users).values({ id: newId(), appleSub: 'FAKE_ANN' }).returning();
+    await saveLink(t.asDb, t.queue, me!.id, link);
+    await t.drain();
+    return { claude, site };
+  }
+
+  it.each([
+    ['a recipe', recipe, claimedRecipe({ ingredients: [claimedIngredient('orzo', claimedAmount('200 g', 200, 'g', '200g orzo'))] }), { category: 'recipe', recipe: { ingredients: [{ name: 'orzo' }] } }],
+    ['places', '', { places: [placeClaim()] }, { category: 'food_place', places: [{ name: 'Bao', source: 'website' }] }],
+  ])('with %s: says it is paused, and the next day pays only for what is left', async (_what, more, answer, found) => {
+    const { claude } = await saved(page(more), foodPlace, answer);
+    expect(claude.requests).toHaveLength(1);
+    expect(await shown()).toMatchObject([{ state: 'reading', pausedUntil: tomorrow(), website: { site: 'fakekitchen.com' } }]);
+    await nextDay();
+    expect(claude.requests).toHaveLength(2);
+    expect((await shown())[0]).toMatchObject({ state: 'read', pausedUntil: undefined, ...found });
+    expect((await current())[0]).toMatchObject({ status: 'done', summary: foodPlace.summary });
+    expect(JSON.stringify(await current())).not.toContain('filed');
+  });
+
+  it('when the page is gone the next day, what was found stays', async () => {
+    const { claude, site } = await saved(page(recipe), foodPlace);
+    site.html = undefined;
+    await nextDay();
+    expect(claude.requests).toHaveLength(1);
+    expect((await shown())[0]).toMatchObject({ state: 'read', category: 'recipe', title: { value: 'Lemon orzo', source: 'website' } });
+  });
+
+  it('linking Instagram does not start the day over', async () => {
+    await saved(page(recipe), foodPlace);
+    const [instagram] = await t.db.insert(users).values({ id: newId(), igSenderId: 'FAKE_A' }).returning();
+    const app = (await t.db.select().from(users)).find((u) => u.appleSub)!;
+    await claimLink(t.asDb, app.id, await newLinkCode(t.asDb, instagram!.id));
+    expect(await t.db.select({ who: usageEvents.userId }).from(usageEvents)).toEqual([{ who: instagram!.id }]);
   });
 });
 

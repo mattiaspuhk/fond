@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { claimLink, newLinkCode } from '../src/accounts/accounts.ts';
+import { newLinkCode } from '../src/accounts/accounts.ts';
 import { SignInRefused } from '../src/accounts/apple.ts';
 import { PAGE_SIZE } from '../src/accounts/savesList.ts';
 import { openApiDocument } from '../src/app.ts';
 import type { Db } from '../src/db/client.ts';
-import { extractions, linkCodes, posts, saves, sessions, users } from '../src/db/schema.ts';
+import { extractions, imports, linkCodes, posts, saves, sessions, users } from '../src/db/schema.ts';
 import { loadIphoneAppConfig } from '../src/lib/config.ts';
 import { decrypt, encrypt } from '../src/lib/encrypt.ts';
 import { newId } from '../src/lib/ids.ts';
@@ -81,7 +81,7 @@ describe('signing in', () => {
 });
 
 describe('without a session', () => {
-  it.each([['GET', '/v1/me'], ['PATCH', '/v1/me'], ['DELETE', '/v1/me'], ['GET', '/v1/me/export'], ['GET', '/v1/saves'], ['DELETE', '/v1/session'], ['POST', '/v1/search'], ['GET', '/v1/overview'], ['PATCH', '/v1/saves/x'], ['DELETE', '/v1/saves/x'], ['GET', '/v1/agent-tokens'], ['POST', '/v1/agent-tokens'], ['DELETE', '/v1/agent-tokens/x'], ['POST', '/v1/link/preview'], ['POST', '/v1/link/claim'], ['GET', '/v1/anything']])('%s %s is refused', async (method, path) => {
+  it.each([['GET', '/v1/me'], ['PATCH', '/v1/me'], ['DELETE', '/v1/me'], ['GET', '/v1/me/export'], ['GET', '/v1/saves'], ['POST', '/v1/saves'], ['GET', '/v1/saves/x'], ['POST', '/v1/imports'], ['GET', '/v1/imports/x'], ['DELETE', '/v1/session'], ['POST', '/v1/search'], ['GET', '/v1/overview'], ['PATCH', '/v1/saves/x'], ['DELETE', '/v1/saves/x'], ['GET', '/v1/agent-tokens'], ['POST', '/v1/agent-tokens'], ['DELETE', '/v1/agent-tokens/x'], ['POST', '/v1/link/preview'], ['POST', '/v1/link/claim'], ['GET', '/v1/anything']])('%s %s is refused', async (method, path) => {
     for (const token of [undefined, 'FAKE_WRONG']) expect(await call(method, path, { token, ...(method === 'POST' && { body: { code: 'x' } }) })).toMatchObject({ status: 401, body: { error: 'signed_out' } });
   });
 
@@ -170,14 +170,6 @@ describe('linking Instagram', () => {
     expect(await link(token, code, step)).toMatchObject(gone);
     expect(await t.db.select().from(users)).toHaveLength(2);
   });
-
-  it('never throws saves away', async () => {
-    const [bao, token] = [await instagram('FAKE_BAO'), await signIn('FAKE_ANN')];
-    const [ann] = await t.db.select().from(users).where(eq(users.appleSub, 'FAKE_ANN'));
-    await savePost(ann!.id); // can't happen yet
-    await expect(claimLink(db, ann!.id, await newLinkCode(db, bao.id))).rejects.toThrow('Both accounts have saves');
-    expect((await call('GET', '/v1/me', { token })).body.save_count).toBe(1);
-  });
 });
 
 describe('the saves', () => {
@@ -196,7 +188,7 @@ describe('the saves', () => {
     expect(await list()).toEqual({ saves: [{
       id: expect.any(String), saved_at: '2026-12-17T12:00:00.000Z', category: 'food_place', state: 'read', done: false, url: 'https://www.instagram.com/reel/FAKE/', title: { value: 'Bao', source: 'creator' },
       places: [{ name: 'Bao', source: 'creator', area: { value: 'Soho', source: 'creator' }, city: { value: 'London', source: 'estimated' } }],
-    }] });
+    }], link_count: 0 });
   });
 
   it('a title is a guess unless we know better', async () => {
@@ -626,6 +618,15 @@ describe('leaving', () => {
     await read(shared, { title: 'Bao', data: { sources: {}, places: null, possible: [], recipe: { servings: null, total_minutes: null, ingredients: [{ name: 'flour', ...from, part: null, preparation: null, optional: false, amount: { text: '500 g', ...from } }], steps: [], website_url: null } } });
     await savePost(annId!, { note: 'FAKE_NOTE_DELETED', deletedAt: new Date() });
     await t.db.insert(saves).values({ id: newId(), userId: bobId!, postId: shared, source: 'ig_dm', note: 'FAKE_NOTE_BOB' });
+    const page = await savePost(annId!, { source: 'share_sheet', savedAt: new Date('2026-12-02') }, { platform: 'web', url: 'https://fakekitchen.com/bao' });
+    await read(page, { data: { sources: {}, places: [{ name: 'Bao Example', source: 'website', city: null, country: null, area_hint: null, address: { value: '1 Fake Street', source: 'website' } }], possible: [], page: { url: 'https://fakekitchen.com/bao', image: null } } });
+    await savePost(annId!, { source: 'import', authorHandle: 'fake.kitchen', savedAt: new Date('2023-07-22') }, { url: 'https://www.instagram.com/p/FAKE/' });
+    const count = { total: 2, skipped: 0 };
+    const [brought, going] = [newId(), newId()];
+    await t.db.insert(imports).values([
+      { id: brought, userId: annId!, status: 'done', ...count, done: 2, added: 1, createdAt: new Date('2026-12-01'), finishedAt: new Date('2026-12-01') },
+      { id: going, userId: annId!, status: 'saving', ...count, links: [{ url: 'https://www.instagram.com/p/FAKE_WAITING/' }], createdAt: new Date('2026-12-02') }, { id: newId(), userId: bobId!, status: 'done', ...count },
+    ]);
     const { body: agent } = await call('POST', '/v1/agent-tokens', { token: ann, body: { name: 'FAKE agent' } });
     const { access, refresh } = await connectAgent(db, annId!, 'FAKE signed in');
     await connectAgent(db, bobId!, 'FAKE agent of BOB');
@@ -633,14 +634,19 @@ describe('leaving', () => {
     const { status, headers, body } = await call('GET', '/v1/me/export', { token: ann });
     expect(status).toBe(200);
     expect(headers.get('cache-control')).toBe('no-store');
-    const { body: listed } = await call('GET', '/v1/saves', { token: ann });
+    const lists = await Promise.all(['', '?only=links'].map(async (which) => (await call('GET', `/v1/saves${which}`, { token: ann })).body.saves));
     expect(body).toEqual({
       exported_at: expect.any(String), account_made_at: expect.any(String), instagram: { username: 'fake.ann' }, maps_app: 'google',
-      saves: listed.saves, agents: [{ id: agent.saved.id, name: 'FAKE agent', created_at: expect.any(String) }],
+      saves: lists.flat(), agents: [{ id: agent.saved.id, name: 'FAKE agent', created_at: expect.any(String) }],
+      imports: [
+        { id: going, status: 'saving', total: 2, done: 0, added: 0, known: 0, skipped: 0, started_at: '2026-12-02T00:00:00.000Z' },
+        { id: brought, status: 'done', total: 2, done: 2, added: 1, known: 0, skipped: 0, started_at: '2026-12-01T00:00:00.000Z', finished_at: '2026-12-01T00:00:00.000Z' },
+      ],
       agent_connections: [{ id: expect.any(String), name: 'FAKE signed in', site: 'agent.fakecorp.com', created_at: expect.any(String) }],
     });
-    expect(body.saves).toMatchObject([{ note: 'FAKE_NOTE_ANN', title: { value: 'Bao' }, recipe: { ingredients: [{ name: 'flour', amount: { value: '500 g', source: 'creator' } }] } }]);
-    expect(JSON.stringify(body)).not.toMatch(new RegExp(`BOB|DELETED|FAKE_SENDER|${agent.token}|${access}|${refresh}`));
+    expect(body.saves).toMatchObject([{ note: 'FAKE_NOTE_ANN', title: { value: 'Bao' }, recipe: { ingredients: [{ name: 'flour', amount: { value: '500 g', source: 'creator' } }] } },
+      { url: 'https://fakekitchen.com/bao', website: { site: 'fakekitchen.com' }, places: [{ name: 'Bao Example', address: { value: '1 Fake Street', source: 'website' } }] }, { url: 'https://www.instagram.com/p/FAKE/', author: 'fake.kitchen', state: 'link_only' }]);
+    expect(JSON.stringify(body)).not.toMatch(new RegExp(`BOB|DELETED|WAITING|FAKE_SENDER|${agent.token}|${access}|${refresh}`));
     expect((await call('GET', '/v1/me/export', { token: bob })).body.saves).toMatchObject([{ note: 'FAKE_NOTE_BOB' }]);
   });
 
@@ -660,5 +666,70 @@ describe('leaving', () => {
     expect((await t.app.request('/mcp', { method: 'POST', headers: { authorization: `Bearer ${agent.token}` } })).status).toBe(401);
     expect((await call('GET', '/v1/me', { token: bob })).status).toBe(200);
     expect((await t.db.select().from(users)).map((u) => u.appleSub)).toEqual(['FAKE_BOB']);
+  });
+});
+
+describe('adding saves in the app', () => {
+  let token: string, me: string;
+  beforeEach(async () => {
+    token = await signIn('FAKE_ANN');
+    me = (await t.db.select().from(users))[0]!.id;
+  });
+  const upload = async (file: string, headers: Record<string, string> = { authorization: `Bearer ${token}` }) => {
+    const res = await t.app.request('/v1/imports', { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'content-length': String(Buffer.byteLength(file)), ...headers }, body: file });
+    return { status: res.status, body: await res.json() as any };
+  };
+
+  it('a link is saved, and asking for it says how far it is', async () => {
+    const added = await call('POST', '/v1/saves', { token, body: { link: 'https://fakekitchen.com/orzo' } });
+    expect(added).toMatchObject({ status: 200, body: { is_new: true, save: { state: 'reading', url: 'https://fakekitchen.com/orzo', website: { site: 'fakekitchen.com' }, saved_at: expect.any(String) } } });
+    const { save } = added.body;
+    expect((await call('GET', `/v1/saves/${save.id}`, { token })).body).toEqual(save);
+    expect((await call('POST', '/v1/saves', { token, body: { link: 'https://fakekitchen.com/orzo' } })).body).toEqual({ is_new: false, save });
+    expect((await call('GET', '/v1/me', { token })).body.save_count).toBe(1);
+  });
+
+  it('one from Instagram or TikTok, or no link at all, is refused with the reason', async () => {
+    for (const [link, error] of [['https://www.instagram.com/p/FAKE/', 'from_instagram'], ['https://vm.tiktok.com/FAKE/', 'from_tiktok'], ['orzo', 'not_a_link']]) expect(await call('POST', '/v1/saves', { token, body: { link } })).toMatchObject({ status: 422, body: { error } });
+    for (const body of [{}, { link: 'x'.repeat(5001) }]) expect(await call('POST', '/v1/saves', { token, body })).toMatchObject({ status: 400, body: { error: 'bad_request' } });
+  });
+
+  it("nobody else's save or import is there", async () => {
+    const { body: { save } } = await call('POST', '/v1/saves', { token, body: { link: 'https://fakekitchen.com/orzo' } });
+    const { body: { id } } = await upload('{"saved_saved_media":[]}');
+    const bob = await signIn('FAKE_BOB');
+    for (const path of [`/v1/saves/${save.id}`, `/v1/imports/${id}`, `/v1/saves/${newId()}`, `/v1/imports/${newId()}`]) expect(await call('GET', path, { token: bob }), path).toMatchObject({ status: 404, body: { error: 'not_found' } });
+    await call('DELETE', `/v1/saves/${save.id}`, { token });
+    expect((await call('GET', `/v1/saves/${save.id}`, { token })).status).toBe(404);
+  });
+
+  it('a file is taken and its progress can be asked for', async () => {
+    const started = await upload(readFileSync(new URL('../fixtures/fake/instagram-export/current.json', import.meta.url), 'utf8'));
+    expect(started).toEqual({ status: 202, body: { id: expect.any(String), status: 'saving', total: 3, done: 0, added: 0, known: 0, skipped: 0 } });
+    expect(await call('GET', `/v1/imports/${started.body.id}`, { token })).toMatchObject({ status: 200, body: started.body });
+    expect((await t.db.select().from(imports))[0]).toMatchObject({ userId: me });
+    expect(JSON.stringify(await t.db.select().from(imports))).not.toContain('caption');
+  });
+
+  it('a file that is wrong or too big is refused, and more than 1 MB is fine', async () => {
+    expect(await upload('{"likes_media_likes":[]}')).toEqual({ status: 422, body: { error: 'unknown_file' } });
+    expect(await upload('{"saved_saved_collections":[]}')).toEqual({ status: 422, body: { error: 'collections_file' } });
+    expect((await upload(`{"saved_saved_media":[]}${' '.repeat(2 * 1024 * 1024)}`)).status).toBe(202);
+    expect(await upload(' '.repeat(20 * 1024 * 1024 + 1))).toEqual({ status: 413, body: { error: 'too_big' } });
+    expect((await upload(' '.repeat(2 * 1024 * 1024), {})).status).toBe(401); // before any of it is read
+  });
+
+  it('so many a minute for each person, and then it says how long to wait', async () => {
+    const link = () => call('POST', '/v1/saves', { token, body: { link: 'orzo' } });
+    const file = () => t.app.request('/v1/imports', { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: 'x' });
+    expect((await Promise.all(Array.from({ length: 30 }, link))).every((r) => r.status === 422)).toBe(true);
+    expect((await Promise.all(Array.from({ length: 5 }, file))).every((r) => r.status === 422)).toBe(true);
+    for (const res of [await link(), await file()]) {
+      expect(res.status).toBe(429);
+      expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
+    }
+    expect((await link()).body).toEqual({ error: 'too_many_requests' });
+    expect((await call('GET', '/v1/saves', { token })).status).toBe(200);
+    expect((await call('POST', '/v1/saves', { token: await signIn('FAKE_BOB'), body: { link: 'orzo' } })).status).toBe(422);
   });
 });

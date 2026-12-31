@@ -23,6 +23,9 @@ public final class SavesList {
     /// How many changes the server has accepted. Anything counted before the last one is out of date.
     public private(set) var accepted = 0
 
+    /// How many old saves there are of which only the link is known. They have a page of their own: see `OlderSaves`.
+    public private(set) var linkCount = 0
+
     /// Every save seen so far, on the board or in a search, as the server last told us, plus every change it has accepted since.
     private var known: [Save.ID: Save] = [:]
     /// What the board has loaded, in the server's order.
@@ -37,7 +40,7 @@ public final class SavesList {
 
     public init(session: Session) { self.session = session }
 
-    public var saves: [Save] { board.compactMap(latest) }
+    public var saves: [Save] { board.compactMap(latest).filter { !$0.isOnlyALink } }
 
     /// The save as it is now, wherever it was found. nil when it's gone.
     public func latest(_ id: Save.ID) -> Save? {
@@ -47,7 +50,8 @@ public final class SavesList {
     // MARK: Loading
 
     public func refresh() async throws {
-        (board, next) = try await load { try await $0.saves() }
+        let page = try await load { try await $0.saves() }
+        (board, next, linkCount) = (page.saves.map(\.id), page.next, page.linkCount ?? 0)
         hasLoaded = true
     }
 
@@ -58,23 +62,53 @@ public final class SavesList {
         defer { isLoadingMore = false }
         let page = try await load { try await $0.saves(after: after) }
         guard after == next else { return } // refreshed meanwhile
-        board += page.ids
+        board += page.saves.map(\.id)
         next = page.next
     }
 
     /// Asks for a page of saves and remembers them. Asks again when a change was accepted meanwhile, because an answer
     /// from before it would undo it on screen.
-    func load(_ page: (Session) async throws -> (saves: [Save], next: String?)) async throws -> (ids: [Save.ID], next: String?) {
+    func load(_ page: (Session) async throws -> SavesPage) async throws -> SavesPage {
         while true {
             let before = accepted
-            let (saves, next) = try await page(session)
+            let page = try await page(session)
             guard before == accepted else { continue }
-            for save in saves { known[save.id] = save }
-            return (saves.map(\.id), next)
+            for save in page.saves { known[save.id] = save }
+            return page
         }
     }
 
     public func overview() async throws -> Overview { try await session.overview() }
+
+    // MARK: Adding
+
+    /// Saves the web page that these words link to. `isNew` is false when they had it already.
+    public func add(linkIn words: String) async throws -> (save: Save, isNew: Bool) {
+        let added = try await session.saveLink(in: words)
+        accepted += 1 // a list that is on its way doesn't have it
+        known[added.save.id] = added.save
+        if !board.contains(added.save.id) { putOnBoard(added.save) }
+        return added
+    }
+
+    /// Asks how far Fond is with a save, until it has been read or a minute has passed.
+    public func follow(_ save: Save, askingEvery pause: Duration = .seconds(2)) async {
+        // One that couldn't be read before is tried again, so then it's done once that changes.
+        for _ in 0..<30 where save.state != .read && latest(save.id)?.state == save.state {
+            guard (try? await Task.sleep(for: pause)) != nil else { return }
+            do {
+                _ = try await load { SavesPage(saves: [try await $0.save(save.id)]) }
+            } catch FondError.refused(.notFound) {
+                try? await refresh() // it turned out to be a page they had
+                return
+            } catch {} // the next time may work
+        }
+    }
+
+    /// Where it belongs by its date. Below what has been loaded it comes with a later page.
+    private func putOnBoard(_ save: Save) {
+        if let place = board.firstIndex(where: { known[$0].map { $0.savedAt < save.savedAt } ?? false }) { board.insert(save.id, at: place) } else if next == nil { board.append(save.id) }
+    }
 
     // MARK: Changing
 
@@ -180,8 +214,12 @@ public final class SavesList {
                 if waiting.change == .delete { return }
                 throw FondError.refused(.notFound)
             }
-            known[waiting.save] = known[waiting.save].flatMap(waiting.change.applied)
+            let before = known[waiting.save], after = before.flatMap(waiting.change.applied)
+            known[waiting.save] = after
             accepted += 1
+            // An old save that gets a category moves to the board, and the other way round.
+            linkCount += (after?.isOnlyALink == true ? 1 : 0) - (before?.isOnlyALink == true ? 1 : 0)
+            if let after, !after.isOnlyALink, !board.contains(after.id), before?.isOnlyALink == true { putOnBoard(after) }
         }
         sending = task
         return task

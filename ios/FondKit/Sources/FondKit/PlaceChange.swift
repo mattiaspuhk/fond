@@ -16,6 +16,7 @@ extension Place {
             if theirs.isSameWord(as: name), hadCity == nil, change.city == nil { isSameTown = true }
             let saysTheSame = source != .estimated && theirs.isSameWord(as: name)
             if !saysTheSame { (place.name, place.source) = (theirs, .user) }
+            if !theirs.isSameWord(as: name) { place.address = nil } // another place is somewhere else
             place.confirmed = nil
             place.applePlaceId = change.applePlaceId
         }

@@ -56,7 +56,7 @@ private extension Spot {
         self.init(
             id: id, name: item.name ?? "", city: address?.cityName,
             within: address?.cityWithContext?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? [],
-            country: address?.region?.identifier, isFood: item.pointOfInterestCategory.map(food.contains) ?? false, isSight: item.pointOfInterestCategory.map(sights.contains) ?? true,
+            country: address?.region?.identifier, address: item.address?.shortAddress, isFood: item.pointOfInterestCategory.map(food.contains) ?? false, isSight: item.pointOfInterestCategory.map(sights.contains) ?? true,
             location: item.location, item: item
         )
     }
