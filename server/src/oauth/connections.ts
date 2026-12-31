@@ -32,6 +32,11 @@ export async function allowAgent(db: Db, who: { userId: string; clientId: string
   return code;
 }
 
+/** Whether anyone let this agent in, and it came for its tokens. */
+export async function isLetIn(db: Db, clientId: string): Promise<boolean> {
+  return (await db.select({ id: connections.id }).from(connections).where(and(eq(connections.clientId, clientId), isNotNull(connections.connectedAt))).limit(1)).length > 0;
+}
+
 /** The code for the first tokens. redirectUri and resource may be left out, because the code is tied to them already. */
 export async function swapCode(db: Db, sent: { code: string; clientId: string; verifier: string; redirectUri?: string | undefined; resource?: string | undefined }): Refusable<AgentTokens> {
   return db.transaction(async (transaction) => {

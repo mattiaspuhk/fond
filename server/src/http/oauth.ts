@@ -14,9 +14,10 @@ import { users } from '../db/schema.ts';
 import { isOnThisMac } from '../lib/config.ts';
 import { decrypt, encrypt } from '../lib/encrypt.ts';
 import { newToken, safeEqual } from '../lib/tokens.ts';
-import { clientFinder, mayReturnTo, UnknownClient, type AgentClient, type FindClient } from '../oauth/clients.ts';
-import { ACCESS_SECONDS, allowAgent, giveBack, swapCode, swapRefreshToken, type AgentTokens } from '../oauth/connections.ts';
+import { clientFinder, mayReturnTo, TooManyClients, UnknownClient, type AgentClient, type FindClient } from '../oauth/clients.ts';
+import { ACCESS_SECONDS, allowAgent, giveBack, isLetIn, swapCode, swapRefreshToken, type AgentTokens } from '../oauth/connections.ts';
 import { consentPage, messagePage, PAGE_HEADERS, type Person } from './consentPage.ts';
+import { addressOf } from './headers.ts';
 import { localPeople, type LocalPrototypeDeps } from './localPrototype.ts';
 
 const SCOPE = 'saves:read';
@@ -46,7 +47,7 @@ export const signInFirst = (publicUrl: string, hadToken: boolean): string =>
 export function oauthRoutes(deps: OAuthDeps) {
   const { db, publicUrl, apple, localPrototype } = deps;
   const resource = mcpAddress(publicUrl), ownOrigin = new URL(publicUrl).origin;
-  const findClient = deps.findClient ?? clientFinder();
+  const findClient = deps.findClient ?? clientFinder((id) => isLetIn(db, id));
   const app = new Hono();
 
   for (const path of ['/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-protected-resource']) {
@@ -77,8 +78,8 @@ export function oauthRoutes(deps: OAuthDeps) {
 
   // ---- The consent page
 
-  const show = (c: Context, html: string, status: 200 | 400 | 403 = 200) => c.html(html, status, PAGE_HEADERS);
-  const sorry = (c: Context, title: string, text: string, status: 200 | 400 | 403 = 400) => show(c, messagePage(title, text), status);
+  const show = (c: Context, html: string, status: Status = 200) => c.html(html, status, PAGE_HEADERS);
+  const sorry = (c: Context, title: string, text: string, status: Status = 400) => show(c, messagePage(title, text), status);
 
   /**
    * What the agent asks for, or a page that says what's wrong with it. Never sends a mistake back to the agent's
@@ -92,8 +93,9 @@ export function oauthRoutes(deps: OAuthDeps) {
     if (!sent.client_id || !sent.redirect_uri) return wrong('client_id and redirect_uri are needed');
     let client: AgentClient;
     try {
-      client = await findClient(sent.client_id);
+      client = await findClient(sent.client_id, addressOf(c));
     } catch (err) {
+      if (err instanceof TooManyClients) return sorry(c, 'Too many agents at once', 'Nothing was shared. Wait a minute, then go back to your agent and start again.', 429);
       if (!(err instanceof UnknownClient)) throw err;
       return wrong(err.message);
     }
@@ -104,17 +106,17 @@ export function oauthRoutes(deps: OAuthDeps) {
     return { request, client, redirectUri: sent.redirect_uri, codeChallenge: sent.code_challenge!, state: sent.state };
   };
 
-  /** Who may say yes here. Several only on this Mac, where the page asks which. */
-  const people = async (c: Context): Promise<Person[]> => {
+  /** Who may say yes to this request. Several only on this Mac, where the page asks which. */
+  const people = async (c: Context, request: string): Promise<Person[]> => {
     const person = async (who: Person['who'], user: typeof users.$inferSelect): Promise<Person> => ({ who, userId: user.id, username: user.igUsername, saves: await countSaves(db, user.id) });
     if (localPrototype) return Promise.all((await localPeople(localPrototype)).map(({ who, user }) => person(who, user)));
     const signedIn = apple && open(SignedIn, getCookie(c, SIGNED_IN, 'host'), apple.encryptionKey);
-    if (!signedIn) return [];
+    if (signedIn?.request !== request) return [];
     const [user] = await db.select().from(users).where(eq(users.id, signedIn.userId));
     return user ? [await person('me', user)] : [];
   };
 
-  const ask = async (c: Context, { client, redirectUri }: Asked) => show(c, consentPage({ client, redirectUri, people: await people(c), withApple: apple !== undefined, isLocal: localPrototype !== undefined }));
+  const ask = async (c: Context, { request, client, redirectUri }: Asked) => show(c, consentPage({ client, redirectUri, people: await people(c, request), withApple: apple !== undefined, isLocal: localPrototype !== undefined }));
 
   app.get('/oauth/authorize', async (c) => {
     const what = await asked(c);
@@ -128,19 +130,25 @@ export function oauthRoutes(deps: OAuthDeps) {
     if (what instanceof Response) return what;
     const { answer, who } = (await c.req.parseBody()) as Record<string, unknown>;
 
-    if (answer === 'deny') return c.redirect(back(what, { error: 'access_denied' }), 303);
+    if (answer === 'deny') {
+      signOut(c);
+      return c.redirect(back(what, { error: 'access_denied' }), 303);
+    }
     if (answer === 'apple' && apple) {
+      signOut(c); // they want to be someone else, also when they then cancel at Apple
       const trip = { state: newToken(32), nonce: newToken(32), request: what.request };
       setCookie(c, AT_APPLE, seal(trip, apple.encryptionKey), COOKIE);
       return c.redirect(apple.web.start(trip.state, trip.nonce), 303);
     }
-    const person = (await people(c)).find((p) => p.who === who);
+    const person = (await people(c, what.request)).find((p) => p.who === who);
     if (answer !== 'allow' || !person) return ask(c, what); // most likely they signed in too long ago
     const { client, redirectUri, codeChallenge } = what;
     const code = await allowAgent(db, { userId: person.userId, clientId: client.id, clientName: client.name, redirectUri, codeChallenge, resource });
-    if (apple) deleteCookie(c, SIGNED_IN, COOKIE);
+    signOut(c);
     return c.redirect(back(what, { code }), 303);
   });
+
+  const signOut = (c: Context) => { if (apple) deleteCookie(c, SIGNED_IN, COOKIE); };
 
   const back = ({ redirectUri, state }: Asked, answer: Record<string, string>): string => {
     const url = new URL(redirectUri);
@@ -167,7 +175,7 @@ export function oauthRoutes(deps: OAuthDeps) {
       }
       const user = await userWithApple(db, sub);
       if (!user) return sorry(c, 'You don\'t have a Fond account yet', 'Sign in to the Fond app on your iPhone with the same Apple Account first. Then go back to your agent and start again.', 403);
-      setCookie(c, SIGNED_IN, seal({ userId: user.id }, apple.encryptionKey), COOKIE);
+      setCookie(c, SIGNED_IN, seal({ userId: user.id, request: trip.request }, apple.encryptionKey), COOKIE);
       return toConsent();
     });
   }
@@ -215,6 +223,7 @@ interface Asked {
   state: string | undefined;
 }
 
+type Status = 200 | 400 | 403 | 429;
 type Sent = Partial<Record<string, string>>;
 /** Null when something is there twice. Two readers could then each see another one. */
 function onceEach(params: URLSearchParams): Sent | null {
@@ -229,7 +238,8 @@ const form = async (c: Context): Promise<Sent | null> =>
 const AT_APPLE = 'fond_at_apple', SIGNED_IN = 'fond_signed_in';
 const COOKIE = { prefix: 'host', path: '/', secure: true, httpOnly: true, sameSite: 'Lax', maxAge: SIGN_IN_MINUTES * 60 } as const;
 const AtApple = z.object({ state: z.string(), nonce: z.string(), request: z.string(), until: z.number() });
-const SignedIn = z.object({ userId: z.string(), until: z.number() });
+/** For the one request they signed in for: another agent has to ask them again. */
+const SignedIn = z.object({ userId: z.string(), request: z.string(), until: z.number() });
 
 const seal = (what: object, key: Buffer): string => encrypt(JSON.stringify({ ...what, until: Date.now() + SIGN_IN_MINUTES * 60_000 }), key);
 function open<T extends { until: number }>(shape: z.ZodType<T>, sealed: string | undefined, key: Buffer): T | null {
