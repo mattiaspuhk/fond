@@ -24,9 +24,10 @@ struct SavePage: View {
             VStack(alignment: .leading, spacing: 16) {
                 Poster(save: save)
                 Group {
-                    if !save.places.isEmpty { actions }
+                    if !save.places.isEmpty || save.category == .recipe { actions }
                     if let onlyPlace, onlyPlace.isGuess { isThisThePlace(onlyPlace) }
                     facts
+                    RecipeSection(save: save)
                     filing
                     if let post { Link(destination: post) { Text(isOnInstagram ? "View on Instagram" : "Open the post").frame(maxWidth: .infinity) }.secondButton() }
                     Text(verbatim: save.origin()).font(.subheadline).foregroundStyle(QuietText())
@@ -64,7 +65,7 @@ struct SavePage: View {
                 Button { openInMaps(onlyPlace) } label: { Label("Open in Maps", systemImage: "arrow.triangle.turn.up.right.diamond.fill").frame(maxWidth: .infinity) }.mainButton()
             }
             Button { run { try await list.setDone(save, !save.done) } } label: {
-                Label("Been there", systemImage: save.done ? "checkmark.circle.fill" : "circle").frame(maxWidth: .infinity)
+                Label(save.category == .recipe ? "Cooked it" : "Been there", systemImage: save.done ? "checkmark.circle.fill" : "circle").frame(maxWidth: .infinity)
             }
             .secondButton()
             .accessibilityAddTraits(save.done ? .isSelected : [])

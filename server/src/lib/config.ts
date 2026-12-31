@@ -36,11 +36,11 @@ export function loadAppConfig(): AppConfig {
 /** Shared by web and worker. Error tracking is off without SENTRY_DSN. */
 export const loadErrorConfig = () => ({ dsn: optional('SENTRY_DSN'), release: gitCommit() });
 
-/** Read by the worker and by pnpm eval:places. Prices are in src/lib/prices.ts. */
+/** Read by the worker, pnpm eval:places and pnpm eval:recipes. Prices are in src/lib/prices.ts. */
 export const loadClaudeConfig = () => ({
   apiKey: required('ANTHROPIC_API_KEY'),
   model: optional('CLAUDE_MODEL_FAST') ?? 'claude-haiku-5-5',
-  /** Finds the places in a video. */
+  /** Finds the places or the recipe in a video. */
   videoModel: optional('CLAUDE_MODEL_VIDEO') ?? 'claude-haiku-5-5',
 });
 
@@ -48,6 +48,9 @@ const list = (name: string): string[] => (optional(name) ?? '').split(/[\s,]+/).
 
 /** Off unless sender IDs are listed. Only list people who agreed to have the videos they save read. */
 export const loadVideoConfig = () => ({ videoSenders: list('FOND_VIDEO_SENDERS') });
+
+/** Off unless FOND_RECIPE_SEARCH is "on". A search costs about a cent. */
+export const loadRecipeConfig = () => ({ search: optional('FOND_RECIPE_SEARCH') === 'on' });
 
 /** Null unless FOND_REPLY_SENDERS lists sender IDs, or says "everyone". Then the worker needs the Fond account's token. */
 export const loadReplyConfig = () => {

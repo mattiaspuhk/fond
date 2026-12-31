@@ -5,7 +5,12 @@
  * There are two exceptions, both for a media URL that Meta's webhook handed us:
  *   - a HEAD request, to read its Content-Type
  *   - a GET of the video itself, only from src/video/download.ts, which also checks who saved the post
+ *
+ * Any other public web page may be read by src/web/fetchPage.ts, which also asks its robots.txt.
  */
+import type { LookupAddress } from 'node:dns';
+import { lookup } from 'node:dns/promises';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { assetIdFrom, isMediaHost } from './mediaLinks.ts';
 
 const BLOCKED_SUFFIXES = [
@@ -35,6 +40,8 @@ export type FetchPurpose =
   | { kind: 'official-api-media-head' }
   /** GET of the video behind a signed link from a webhook. redirectedFrom is the URL that sent us on, if any. */
   | { kind: 'webhook-video'; redirectedFrom?: string }
+  /** GET of a public web page, only from src/web/fetchPage.ts. Connect with publicOnly, because a name says nothing about where it leads. */
+  | { kind: 'web-page' }
   /** A call to an approved API host, such as a search API. */
   | { kind: 'api'; allowedHosts: string[] };
 
@@ -64,10 +71,52 @@ export function checkFetch(rawUrl: string, method: string, purpose: FetchPurpose
     return { allowed: true };
   }
 
+  if (purpose.kind === 'web-page') {
+    if (method.toUpperCase() !== 'GET') return { allowed: false, reason: 'a web page may only be read with GET' };
+    if (url.port || url.username || url.password) return { allowed: false, reason: 'a public page has no port or login' };
+    const name = host.replace(/\.+$/, ''); // "localhost." is localhost
+    if (isBlockedHost(name)) return { allowed: false, reason: 'blocked domain' };
+    if (isIP(name.replace(/^\[|\]$/g, '')) || !name.includes('.') || PRIVATE_NAMES.test(name)) return { allowed: false, reason: 'not a public address' };
+    return { allowed: true };
+  }
+
   if (isBlockedHost(host) && !OFFICIAL_API_HOSTS.has(host)) return { allowed: false, reason: `blocked domain: ${host}` };
   if (!purpose.allowedHosts.includes(host)) return { allowed: false, reason: `host not on the allowed list: ${host}` };
   return { allowed: true };
 }
+
+/** Names that only mean something inside a network. */
+const PRIVATE_NAMES = /\.(?:local|localhost|internal|intranet|lan|home|corp|private|home\.arpa|test|invalid|example|onion)$/;
+
+/** Everything in IPv4 that isn't the public internet, by IANA's list of special addresses. */
+const notPublic = new BlockList();
+for (const [net, bits] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24],
+  ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
+] as const) notPublic.addSubnet(net, bits, 'ipv4');
+/** In IPv6 the public part is the list. Inside it, these carry an IPv4 address or belong to nobody. */
+const publicV6 = new BlockList();
+publicV6.addSubnet('2000::', 3, 'ipv6');
+for (const [net, bits] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20]] as const) notPublic.addSubnet(net, bits, 'ipv6');
+
+export function isPublicAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return !notPublic.check(address, 'ipv4');
+  return family === 6 && publicV6.check(address, 'ipv6') && !notPublic.check(address, 'ipv6');
+}
+
+type Resolve = (host: string) => Promise<LookupAddress[]>;
+/**
+ * Finds a host's address, and refuses when any of them is inside a network. As the lookup of the request itself, so
+ * the address that was checked is the one that is connected to.
+ */
+export const publicOnly = (resolve: Resolve = (host) => lookup(host, { all: true })): LookupFunction => (host, options, done) => {
+  resolve(host).then((found) => {
+    if (!found.length || !found.every(({ address }) => isPublicAddress(address))) throw new FetchBlockedError('not a public address');
+    if (options.all) done(null, found);
+    else done(null, found[0]!.address, found[0]!.family);
+  }).catch((err: Error) => done(err, '', 0));
+};
 
 /** Page hosts (as opposed to CDN file hosts) on the blocked platforms. */
 function isPageUrl(url: URL): boolean {

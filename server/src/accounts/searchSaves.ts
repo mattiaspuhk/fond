@@ -85,7 +85,7 @@ const isThere = (row: SaveRow, save: ListedSave): boolean => !row.save.deletedAt
 /** Never data.possible: those places aren't sure enough to show, so finding a save by one would make no sense. */
 const otherWords = (row: SaveRow, save: ListedSave): string[] => wordsIn([
   CATEGORY_LABELS[save.category].name, ...save.places.flatMap((p) => [p.area?.value, p.city?.value, p.country?.value]),
-  save.note, row.found?.summary, ...(row.found?.tags ?? []),
+  ...(save.recipe?.ingredients.map((i) => i.name) ?? []), save.note, row.found?.summary, ...(row.found?.tags ?? []),
 ].join(' '));
 
 const wordsIn = (text: string): string[] => normalise(text).replaceAll("'", '').match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];

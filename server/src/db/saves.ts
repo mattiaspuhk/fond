@@ -80,11 +80,11 @@ async function fillIn(tx: Db, post: Post, extras: Extra[]): Promise<void> {
   }).where(eq(posts.id, post.id));
 }
 
-/** How much a result tells someone. Places count most, then anything at all, then whether every step worked. */
+/** How much a result tells someone. Places or a recipe count most, then anything at all, then whether every step worked. */
 export function worth(e: Pick<typeof extractions.$inferInsert, 'status' | 'title' | 'data'> | undefined): number {
   if (!e) return 0;
-  const { places } = (e.data ?? {}) as { places?: unknown[] | null };
-  return 1 + (e.title ? 1 : 0) + (e.status === 'done' ? 2 : 0) + (e.data ? 4 : 0) + (places?.length ? 8 : 0);
+  const { places, recipe } = (e.data ?? {}) as { places?: unknown[] | null; recipe?: { ingredients: unknown[] } };
+  return 1 + (e.title ? 1 : 0) + (e.status === 'done' ? 2 : 0) + (e.data ? 4 : 0) + (places?.length || recipe?.ingredients.length ? 8 : 0);
 }
 
 /**

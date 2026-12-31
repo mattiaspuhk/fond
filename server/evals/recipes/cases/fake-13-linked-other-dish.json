@@ -1,0 +1,52 @@
+{
+  "id": "fake-13-linked-other-dish",
+  "kind": "FAKE",
+  "about": "The link leads to another dish",
+  "input": {
+    "caption": "Crispy chickpea bowl: 1 tin chickpeas, harissa, yoghurt, cucumber. My other recipes: https://www.fakekitchen.com/lemon-orzo",
+    "pages": {
+      "https://www.fakekitchen.com/lemon-orzo": "lemon-orzo.html"
+    }
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": null,
+    "complete": false,
+    "website": false,
+    "never": [
+      "orzo",
+      "feta"
+    ],
+    "ingredients": [
+      {
+        "name": "chickpeas",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "tin"
+        }
+      },
+      {
+        "name": "harissa",
+        "source": "creator",
+        "amount": "guess"
+      },
+      {
+        "name": [
+          "yoghurt",
+          "yogurt"
+        ],
+        "source": "creator",
+        "amount": "guess"
+      },
+      {
+        "name": "cucumber",
+        "source": "creator",
+        "amount": "guess"
+      }
+    ]
+  }
+}

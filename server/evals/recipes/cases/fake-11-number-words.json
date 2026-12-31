@@ -1,0 +1,80 @@
+{
+  "id": "fake-11-number-words",
+  "kind": "FAKE",
+  "about": "Numbers in words, and one amount for two ingredients",
+  "input": {
+    "caption": "Lemon butter prawns for two. You need half a lemon, one and a half tablespoons of butter, a dozen prawns and a teaspoon each of chilli flakes and honey. Melt the butter, add the chilli and honey, cook the prawns for two minutes a side and squeeze over the lemon."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 2,
+      "source": "creator"
+    },
+    "complete": true,
+    "steps": [
+      "melt",
+      "prawn"
+    ],
+    "ingredients": [
+      {
+        "name": "lemon",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 0.5
+        }
+      },
+      {
+        "name": "butter",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1.5,
+          "unit": [
+            "tbsp",
+            "tablespoon",
+            "tablespoons"
+          ]
+        }
+      },
+      {
+        "name": "prawns",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 12
+        }
+      },
+      {
+        "name": [
+          "chilli flakes",
+          "chilli"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": [
+            "tsp",
+            "teaspoon"
+          ]
+        }
+      },
+      {
+        "name": "honey",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": [
+            "tsp",
+            "teaspoon"
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "id": "fake-02-two-components",
+  "kind": "FAKE",
+  "about": "Butter and salt are in both the crust and the filling",
+  "input": {
+    "caption": "Leek and cheddar galette, serves 6\n\nCRUST\n180 g plain flour\n110 g cold butter\n1/2 tsp salt\n4 tbsp iced water\n\nFILLING\n3 leeks, sliced\n20 g butter\n1/4 tsp salt\n120 g cheddar\n\nRub the butter into the flour and salt, add the water and chill for 30 minutes. Soften the leeks in the butter with the salt. Roll out, fill, add the cheddar and bake at 200C for 35 minutes."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 6,
+      "source": "creator"
+    },
+    "complete": true,
+    "steps": [
+      "chill",
+      "leek",
+      "200"
+    ],
+    "ingredients": [
+      {
+        "name": [
+          "flour",
+          "plain flour"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 180,
+          "unit": "g"
+        }
+      },
+      {
+        "name": [
+          "butter",
+          "cold butter"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 110,
+          "unit": "g"
+        }
+      },
+      {
+        "name": "salt",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 0.5,
+          "unit": "tsp"
+        }
+      },
+      {
+        "name": [
+          "water",
+          "iced water"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 4,
+          "unit": "tbsp"
+        }
+      },
+      {
+        "name": "leeks",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 3
+        }
+      },
+      {
+        "name": "butter",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 20,
+          "unit": "g"
+        }
+      },
+      {
+        "name": "salt",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 0.25,
+          "unit": "tsp"
+        }
+      },
+      {
+        "name": "cheddar",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 120,
+          "unit": "g"
+        }
+      }
+    ]
+  }
+}

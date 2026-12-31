@@ -1,0 +1,54 @@
+{
+  "id": "fake-10-time-of-one-step",
+  "kind": "FAKE",
+  "about": "Only one step has a time, and nobody says how many it feeds",
+  "input": {
+    "caption": "Miso aubergine. Halve 2 aubergines, score them, brush with 3 tbsp white miso mixed with 1 tbsp mirin, and roast at 210C for 35 minutes."
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": null,
+    "total_minutes": null,
+    "complete": false,
+    "steps": [
+      "score",
+      "210"
+    ],
+    "ingredients": [
+      {
+        "name": [
+          "aubergines",
+          "aubergine"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2
+        }
+      },
+      {
+        "name": [
+          "miso",
+          "white miso"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 3,
+          "unit": "tbsp"
+        }
+      },
+      {
+        "name": "mirin",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "tbsp"
+        }
+      }
+    ]
+  }
+}

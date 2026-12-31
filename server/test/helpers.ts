@@ -13,6 +13,7 @@ import { noReplies, type Replies } from '../src/jobs/sendReply.ts';
 import { startWorkers } from '../src/jobs/workers.ts';
 import { signBody } from '../src/meta/signature.ts';
 import type { ClaimedPlace } from '../src/pipeline/places.ts';
+import type { ClaimedRecipe } from '../src/pipeline/recipes.ts';
 
 export const TEST_SECRET = 'test-app-secret-not-real';
 export const TEST_VERIFY = 'test-verify-token';
@@ -115,3 +116,9 @@ export const placeClaim = (over: Partial<ClaimedPlace> = {}): ClaimedPlace => ({
   name: 'Bao', source: 'creator', evidence: 'Bao, Soho', city: { value: 'London', source: 'estimated' },
   country: { value: 'United Kingdom', source: 'estimated' }, area_hint: { value: 'Soho', source: 'creator' }, ...over,
 });
+
+type ClaimedIngredient = ClaimedRecipe['ingredients'][number];
+export const claimedAmount = (text: string, quantity: number | null, unit: string | null, evidence: string | null): NonNullable<ClaimedIngredient['amount']> =>
+  ({ text, quantity, quantity_max: null, unit, source: 'creator', evidence });
+export const claimedIngredient = (name: string, amount: ClaimedIngredient['amount']): ClaimedIngredient => ({ name, source: 'creator', part: null, amount, preparation: null, optional: false });
+export const claimedRecipe = (over: Partial<ClaimedRecipe> = {}): ClaimedRecipe => ({ servings: null, total_minutes: null, ingredients: [], steps: [], ...over });

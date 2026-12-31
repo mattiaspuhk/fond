@@ -1,0 +1,91 @@
+{
+  "id": "fake-v01-on-screen",
+  "kind": "FAKE",
+  "about": "Everything on screen",
+  "input": {
+    "video": {
+      "scenes": [
+        {
+          "seconds": 2,
+          "lines": [
+            "Creamy tomato orzo",
+            "Serves 3"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "250 g orzo",
+            "1 tin tomatoes",
+            "2 cloves garlic"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "100 ml cream",
+            "Simmer for 12 minutes"
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 3,
+      "source": "creator"
+    },
+    "complete": true,
+    "from": "screen",
+    "steps": [
+      "simmer"
+    ],
+    "ingredients": [
+      {
+        "name": "orzo",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 250,
+          "unit": "g"
+        }
+      },
+      {
+        "name": [
+          "tomatoes",
+          "tomato"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "tin"
+        }
+      },
+      {
+        "name": "garlic",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2,
+          "unit": [
+            "clove",
+            "cloves"
+          ]
+        }
+      },
+      {
+        "name": "cream",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 100,
+          "unit": "ml"
+        }
+      }
+    ]
+  }
+}

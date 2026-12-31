@@ -50,9 +50,22 @@ const Place = z.object({
   found_name: z.string().optional(),
   apple_place_id: z.string().optional(),
 }).openapi('Place');
+const Recipe = z.object({
+  /** up_to: the upper end of a range. makes: what is counted when it isn't people, such as "cookies". */
+  servings: z.object({ value: z.number(), up_to: z.number().optional(), makes: z.string().optional(), source: Source }).openapi('Servings').optional(),
+  minutes: z.object({ value: z.int(), source: Source }).openapi('Minutes').optional(),
+  /** An amount is left out when nobody gave one. */
+  ingredients: z.array(z.object({
+    name: z.string(), source: Source, part: z.string().optional(), amount: Detail.optional(), preparation: z.string().optional(), optional: z.boolean(),
+  }).openapi('Ingredient')),
+  steps: z.array(Detail),
+  website_url: z.string().optional(),
+}).openapi('Recipe');
 const Category = z.enum(CATEGORIES).openapi('Category');
 const Save = z.object({
   id: z.uuid(), saved_at: z.iso.datetime(), category: Category, title: Detail.optional(), places: z.array(Place),
+  /** Left out when Fond didn't look for one. Without ingredients when it did and found none. */
+  recipe: Recipe.optional(),
   state: z.enum(['reading', 'read', 'unreadable']), url: z.string().optional(),
   note: z.string().optional(), done: z.boolean(),
 }).openapi('Save');

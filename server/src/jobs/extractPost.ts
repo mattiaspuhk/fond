@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { worth } from '../db/saves.ts';
 import { extractions, posts, saves, usageEvents, users } from '../db/schema.ts';
@@ -87,6 +87,13 @@ export async function videosNowAllowed(db: Db, extractor: Pick<Extractor, 'versi
   const allowed: string[] = [];
   for (const { postId } of left) if (await mayReadVideo(db, postId, extractor)) allowed.push(postId);
   return allowed;
+}
+
+/** Posts filed as recipes by an older version that didn't write the recipe down. Normally they too wait for the next save. */
+export async function recipesNotRead(db: Db, { version }: Pick<Extractor, 'version'>): Promise<string[]> {
+  const left = await db.select({ postId: extractions.postId }).from(extractions).where(and(
+    eq(extractions.isCurrent, true), eq(extractions.category, 'recipe'), ne(extractions.pipelineVersion, version), sql`${extractions.data}->'recipe' is null`));
+  return left.map(({ postId }) => postId);
 }
 
 export async function extractPost(db: Db, postId: string, extractor: Extractor, signal: AbortSignal): Promise<void> {

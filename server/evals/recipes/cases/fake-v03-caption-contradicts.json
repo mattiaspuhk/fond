@@ -1,0 +1,75 @@
+{
+  "id": "fake-v03-caption-contradicts",
+  "kind": "FAKE",
+  "about": "The caption corrects the video",
+  "input": {
+    "caption": "Honey mustard salmon, serves 2. 2 salmon fillets, 1 tbsp honey (not 3 like I say in the video, sorry!), 2 tsp mustard.",
+    "video": {
+      "scenes": [
+        {
+          "seconds": 5,
+          "lines": [
+            "Honey mustard salmon"
+          ]
+        },
+        {
+          "seconds": 2,
+          "lines": [
+            "3 tbsp honey"
+          ]
+        }
+      ],
+      "sound": [
+        {
+          "voice": "Samantha",
+          "words": "Mix three tablespoons of honey with two teaspoons of mustard, spread it on two salmon fillets, and bake them for twelve minutes."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 2,
+      "source": "creator"
+    },
+    "complete": true,
+    "steps": [
+      "mix",
+      "bake"
+    ],
+    "ingredients": [
+      {
+        "name": [
+          "salmon",
+          "salmon fillets"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2
+        }
+      },
+      {
+        "name": "honey",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "tbsp"
+        }
+      },
+      {
+        "name": "mustard",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2,
+          "unit": "tsp"
+        }
+      }
+    ]
+  }
+}

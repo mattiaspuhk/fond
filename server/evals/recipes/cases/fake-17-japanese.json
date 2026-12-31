@@ -1,0 +1,80 @@
+{
+  "id": "fake-17-japanese",
+  "kind": "FAKE",
+  "about": "Units before the number, and no spaces",
+  "input": {
+    "caption": "簡単！豚の生姜焼き 2人分\n\n豚ロース 200g\n玉ねぎ 1個\n醤油 大さじ2\nみりん 大さじ1\n生姜 1かけ\n\n玉ねぎと豚肉を炒めて、調味料を加えて3分煮詰める。"
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": {
+      "value": 2,
+      "source": "creator"
+    },
+    "complete": true,
+    "steps": [
+      "3"
+    ],
+    "ingredients": [
+      {
+        "name": [
+          "豚ロース",
+          "豚肉"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 200,
+          "unit": "g"
+        }
+      },
+      {
+        "name": "玉ねぎ",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": [
+            "個",
+            ""
+          ]
+        }
+      },
+      {
+        "name": "醤油",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 2,
+          "unit": "大さじ"
+        }
+      },
+      {
+        "name": "みりん",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": "大さじ"
+        }
+      },
+      {
+        "name": [
+          "生姜",
+          "しょうが"
+        ],
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1,
+          "unit": [
+            "かけ",
+            ""
+          ]
+        }
+      }
+    ]
+  }
+}

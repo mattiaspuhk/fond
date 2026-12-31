@@ -4,10 +4,10 @@
  */
 
 /** Sent once, before the first answer. Some places require by law that a bot says it is one. */
-export const WELCOME = `Hi, I'm Fond, a bot. Save a reel to the collection you share with me, and I'll look for the places in it.
+export const WELCOME = `Hi, I'm Fond, a bot. Save a reel to the collection you share with me, and I'll look for the place or recipe in it.
 Reply "stop" at any time and I won't message you again.`;
 
-export const HELP = `I'm a bot, so I can't chat. Save a post to the collection you share with me, and I'll file it and look for the places in it.
+export const HELP = `I'm a bot, so I can't chat. Save a post to the collection you share with me, and I'll file it and look for the place or recipe in it.
 Reply "stop" if you don't want messages from me.`;
 
 /** Added to the help once there is an app. */

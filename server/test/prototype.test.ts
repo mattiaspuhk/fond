@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.ts';
 import { extractions, posts, saves, users, webhookEvents } from '../src/db/schema.ts';
 import { DEMO_SENDER } from '../src/http/localPrototype.ts';
-import { videosNowAllowed } from '../src/jobs/extractPost.ts';
+import { recipesNotRead, videosNowAllowed } from '../src/jobs/extractPost.ts';
 import { newId } from '../src/lib/ids.ts';
 import { addDemoPerson, demoDelivery, demoSaves, missingDemoSaves } from '../src/prototype/demoSaves.ts';
 import { countSenders, pullDeliveries } from '../src/prototype/pullDeliveries.ts';
@@ -136,5 +136,22 @@ describe('copying deliveries', () => {
     await t.drain();
     expect((await t.db.select().from(extractions).where(eq(extractions.isCurrent, true))).map((e) => e.video)).toEqual(['read', 'read']);
     expect(await videosNowAllowed(t.asDb, extractor)).toEqual([]);
+  });
+
+  it('reads a post again that was filed as a recipe before Fond wrote recipes down', async () => {
+    await arrive([message('FAKE_ME', video(1)), message('FAKE_ME', video(2)), message('FAKE_ME', video(3))]);
+    const result = { title: null, summary: null, tags: [] };
+    const recipe = { ingredients: [] };
+    let read = 0;
+    t.setExtractor(async () => [{ ...result, category: 'recipe' as const, data: {} }, { ...result, category: 'other' as const, data: null }, { ...result, category: 'recipe' as const, data: { recipe } }][read++]!, 'FAKE-1');
+    await pull();
+    expect(await recipesNotRead(t.asDb, { version: 'FAKE-1' })).toEqual([]);
+
+    const again = await recipesNotRead(t.asDb, { version: 'FAKE-2' });
+    expect(again).toHaveLength(1);
+    t.setExtractor(async () => ({ ...result, category: 'recipe', data: { recipe } }), 'FAKE-2');
+    for (const postId of again) await t.queue.extractPost(postId, t.asDb);
+    await t.drain();
+    expect(await recipesNotRead(t.asDb, { version: 'FAKE-2' })).toEqual([]);
   });
 });

@@ -211,7 +211,7 @@ describe('a post that is joined with another', () => {
   });
 
   it('records the cost even if the post was joined away while Claude was answering', async () => {
-    const claude = fakeClaude({ ...foodPlace, category: 'recipe' });
+    const claude = fakeClaude({ ...foodPlace, category: 'home_tech' });
     const ask = askClaude({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch: async (...a) => { await t.db.delete(extractions); await t.client.exec('delete from saves; delete from posts'); return claude.fetch(...a); } });
     t.setExtractor(postExtractor({ ask, askAboutVideo: ask }).run);
     await dmShare('FAKE_A');

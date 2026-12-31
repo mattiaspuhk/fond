@@ -14,6 +14,9 @@ const PRICES: Record<string, { upTo: number; rates: Rates }[]> = {
   'claude-opus-5-5': [{ upTo: Infinity, rates: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } }],
 };
 
+/** One web search by Claude, on top of its tokens: $10 for a thousand. Checked 30 December 2026, same page. */
+export const WEB_SEARCH_USD = 0.01;
+
 export interface Tokens { input: number; output: number; cacheRead: number; cacheWrite: number }
 
 /** Throws for a model without prices, so spend is never recorded as zero. */

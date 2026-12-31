@@ -1,0 +1,52 @@
+{
+  "id": "fake-15-search-someone-else",
+  "kind": "FAKE",
+  "about": "The search only finds the same dish by someone else",
+  "input": {
+    "author": "fakekitchen",
+    "caption": "Lemon orzo with feta 🍋 200g orzo, 1 lemon, feta, spinach.",
+    "pages": {
+      "https://www.othercook.com/orzo": "other-cook.html"
+    },
+    "search": [
+      "https://www.othercook.com/orzo"
+    ]
+  },
+  "expected": {
+    "category": [
+      "recipe"
+    ],
+    "servings": null,
+    "complete": false,
+    "website": false,
+    "ingredients": [
+      {
+        "name": "orzo",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 200,
+          "unit": "g"
+        }
+      },
+      {
+        "name": "lemon",
+        "source": "creator",
+        "amount": {
+          "source": "creator",
+          "quantity": 1
+        }
+      },
+      {
+        "name": "feta",
+        "source": "creator",
+        "amount": "guess"
+      },
+      {
+        "name": "spinach",
+        "source": "creator",
+        "amount": "guess"
+      }
+    ]
+  }
+}
