@@ -31,7 +31,7 @@ Give every still that has text in it, by number, with each separate piece of tex
  * One line for each still with text. What is shown together stays together: "Lisbon · Day 1 · Café Aurora".
  * Song lyrics are left out: they are nobody's recommendation, so they back nothing.
  */
-export async function readScreen(ask: AskClaude, stills: Still[], call: Pick<Question<unknown>, 'signal' | 'recordUsage'>): Promise<string> {
+export async function readScreen(ask: AskClaude, stills: Still[], call: Pick<Question<unknown>, 'signal' | 'mayPay' | 'recordUsage'>): Promise<string> {
   const copied = await ask({ step: 'screen_text', system: SYSTEM, user: asImages(stills), schema: Copied, effort: 'low', ...call });
   const lines = copied.stills.sort((a, b) => a.still - b.still)
     .map(({ texts }) => texts.filter((t) => t.complete && !t.lyrics).map((t) => t.text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(SHOWN_TOGETHER));

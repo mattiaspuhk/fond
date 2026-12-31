@@ -17,10 +17,13 @@ let t: Awaited<ReturnType<typeof testApp>>;
 let db: Db;
 /** Apple gives a new refresh token at every sign-in. */
 let signIns: number;
+/** What Apple was asked to disconnect. */
+let disconnected: string[];
 // The identity token stands for the person. Checking real ones is in appleSignIn.test.ts.
 beforeEach(async () => {
   signIns = 0;
-  t = await testApp({ checkSignIn: async ({ identityToken }) => {
+  disconnected = [];
+  t = await testApp({ disconnectApple: async (token) => { disconnected.push(token); }, checkSignIn: async ({ identityToken }) => {
     if (identityToken === 'FAKE_REFUSED') throw new SignInRefused('No');
     if (identityToken === 'FAKE_OUTAGE') throw new Error('Apple answered 500');
     return { sub: identityToken, refreshToken: `FAKE_REFRESH_${++signIns}` };
@@ -78,7 +81,7 @@ describe('signing in', () => {
 });
 
 describe('without a session', () => {
-  it.each([['GET', '/v1/me'], ['PATCH', '/v1/me'], ['GET', '/v1/saves'], ['DELETE', '/v1/session'], ['POST', '/v1/search'], ['GET', '/v1/overview'], ['PATCH', '/v1/saves/x'], ['DELETE', '/v1/saves/x'], ['GET', '/v1/agent-tokens'], ['POST', '/v1/agent-tokens'], ['DELETE', '/v1/agent-tokens/x'], ['POST', '/v1/link/preview'], ['POST', '/v1/link/claim'], ['GET', '/v1/anything']])('%s %s is refused', async (method, path) => {
+  it.each([['GET', '/v1/me'], ['PATCH', '/v1/me'], ['DELETE', '/v1/me'], ['GET', '/v1/me/export'], ['GET', '/v1/saves'], ['DELETE', '/v1/session'], ['POST', '/v1/search'], ['GET', '/v1/overview'], ['PATCH', '/v1/saves/x'], ['DELETE', '/v1/saves/x'], ['GET', '/v1/agent-tokens'], ['POST', '/v1/agent-tokens'], ['DELETE', '/v1/agent-tokens/x'], ['POST', '/v1/link/preview'], ['POST', '/v1/link/claim'], ['GET', '/v1/anything']])('%s %s is refused', async (method, path) => {
     for (const token of [undefined, 'FAKE_WRONG']) expect(await call(method, path, { token, ...(method === 'POST' && { body: { code: 'x' } }) })).toMatchObject({ status: 401, body: { error: 'signed_out' } });
   });
 
@@ -215,6 +218,20 @@ describe('the saves', () => {
     expect(await state([{ status: 'failed', data }])).toBe('read'); // a later step failed
     expect(await state([{ data: null }])).toBe('unreadable');
     expect(await state([{ status: 'failed', isCurrent: false }])).toBe('unreadable');
+  });
+
+  it('say until when reading is paused, only while they wait', async () => {
+    const paused = async (waitsUntil: Date, rows: Partial<typeof extractions.$inferInsert>[] = []) => {
+      await t.db.delete(extractions); await t.db.delete(saves);
+      const postId = await savePost(me, {}, { waitsUntil });
+      for (const row of rows) await read(postId, row);
+      return (await list()).saves[0].paused_until;
+    };
+    const [later, before] = [new Date(Date.now() + 3_600_000), new Date(Date.now() - 1000)];
+    expect(await paused(later)).toBe(later.toISOString());
+    expect(await paused(later, [{ status: 'pending', isCurrent: false }])).toBe(later.toISOString());
+    expect(await paused(before)).toBeUndefined();
+    expect(await paused(later, [{ data: { sources: {}, places: null, possible: [] } }])).toBeUndefined(); // someone else's money read it
   });
 
   it('come with their recipe, whose every value is, and without the quotes', async () => {
@@ -595,5 +612,50 @@ describe('settings', () => {
     expect(set()).toEqual({ bundleId: 'example.fake.fond', teamId: 'FAKETEAM01', keyId: 'FAKEKEY001', privateKey: 'line 1\nline 2', encryptionKey: TEST_KEY });
     expect(() => set({ APPLE_TEAM_ID: '' })).toThrow('APPLE_TEAM_ID');
     expect(() => set({ TOKEN_ENCRYPTION_KEY: 'c2hvcnQ=' })).toThrow('32 bytes');
+  });
+});
+
+describe('leaving', () => {
+  it("the export holds what the app shows of their own, their agents, and nothing of anyone else's", async () => {
+    const [ann, bob] = [await signIn('FAKE_ANN'), await signIn('FAKE_BOB')];
+    const everyone = await t.db.select().from(users);
+    const [annId, bobId] = ['FAKE_ANN', 'FAKE_BOB'].map((sub) => everyone.find((u) => u.appleSub === sub)!.id);
+    await t.db.update(users).set({ igSenderId: 'FAKE_SENDER_ANN', igUsername: 'fake.ann', mapsApp: 'google' }).where(eq(users.id, annId!));
+    const shared = await savePost(annId!, { note: 'FAKE_NOTE_ANN' }, { caption: 'FAKE caption' });
+    const from = { source: 'creator', from: 'caption' };
+    await read(shared, { title: 'Bao', data: { sources: {}, places: null, possible: [], recipe: { servings: null, total_minutes: null, ingredients: [{ name: 'flour', ...from, part: null, preparation: null, optional: false, amount: { text: '500 g', ...from } }], steps: [], website_url: null } } });
+    await savePost(annId!, { note: 'FAKE_NOTE_DELETED', deletedAt: new Date() });
+    await t.db.insert(saves).values({ id: newId(), userId: bobId!, postId: shared, source: 'ig_dm', note: 'FAKE_NOTE_BOB' });
+    const { body: agent } = await call('POST', '/v1/agent-tokens', { token: ann, body: { name: 'FAKE agent' } });
+
+    const { status, headers, body } = await call('GET', '/v1/me/export', { token: ann });
+    expect(status).toBe(200);
+    expect(headers.get('cache-control')).toBe('no-store');
+    const { body: listed } = await call('GET', '/v1/saves', { token: ann });
+    expect(body).toEqual({
+      exported_at: expect.any(String), account_made_at: expect.any(String), instagram: { username: 'fake.ann' }, maps_app: 'google',
+      saves: listed.saves, agents: [{ id: agent.saved.id, name: 'FAKE agent', created_at: expect.any(String) }],
+    });
+    expect(body.saves).toMatchObject([{ note: 'FAKE_NOTE_ANN', title: { value: 'Bao' }, recipe: { ingredients: [{ name: 'flour', amount: { value: '500 g', source: 'creator' } }] } }]);
+    expect(JSON.stringify(body)).not.toMatch(new RegExp(`BOB|DELETED|FAKE_SENDER|${agent.token}`));
+    expect((await call('GET', '/v1/me/export', { token: bob })).body.saves).toMatchObject([{ note: 'FAKE_NOTE_BOB' }]);
+  });
+
+  it('the export is not cut into pages', async () => {
+    const token = await signIn('FAKE_ANN');
+    const [user] = await t.db.select().from(users);
+    for (let i = 0; i <= PAGE_SIZE; i++) await savePost(user!.id);
+    expect((await call('GET', '/v1/me/export', { token })).body.saves).toHaveLength(PAGE_SIZE + 1);
+  });
+
+  it('deleting the account signs out every phone and agent, disconnects Apple, and leaves the others alone', async () => {
+    const [phone, tablet, bob] = [await signIn('FAKE_ANN'), await signIn('FAKE_ANN'), await signIn('FAKE_BOB')];
+    const { body: agent } = await call('POST', '/v1/agent-tokens', { token: phone, body: { name: 'FAKE agent' } });
+    expect(await call('DELETE', '/v1/me', { token: phone })).toMatchObject({ status: 200, body: { left_at_apple: false } });
+    expect(disconnected).toEqual(['FAKE_REFRESH_2']);
+    for (const token of [phone, tablet]) expect((await call('GET', '/v1/me', { token })).status).toBe(401);
+    expect((await t.app.request('/mcp', { method: 'POST', headers: { authorization: `Bearer ${agent.token}` } })).status).toBe(401);
+    expect((await call('GET', '/v1/me', { token: bob })).status).toBe(200);
+    expect((await t.db.select().from(users)).map((u) => u.appleSub)).toEqual(['FAKE_BOB']);
   });
 });

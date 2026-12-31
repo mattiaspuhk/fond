@@ -1,25 +1,26 @@
-import { serve } from '@hono/node-server';
 import { randomBytes } from 'node:crypto';
-import { appleSignIn, SignInRefused } from './accounts/apple.ts';
+import { Server } from 'node:http';
+import { serve } from '@hono/node-server';
+import { appleDisconnect, appleSignIn, SignInRefused } from './accounts/apple.ts';
 import { createApp } from './app.ts';
 import { connect } from './db/client.ts';
 import { drizzleStore } from './db/store.ts';
 import { createBoss, ensureQueues, jobQueue } from './jobs/queue.ts';
 import { isLocalPrototype, loadAppConfig, loadErrorConfig, loadIphoneAppConfig, loadVideoConfig, required } from './lib/config.ts';
-import { initErrorTracking, reportError } from './lib/errors.ts';
+import { flushErrors, initErrorTracking, reportError } from './lib/errors.ts';
 
 initErrorTracking('web', loadErrorConfig());
 
 const isLocal = isLocalPrototype();
 const config = loadAppConfig();
 const url = required('DATABASE_URL');
-const { db } = connect(url);
+const { db, close } = connect(url);
 
 function iphoneApp() {
   // The app's API without Apple's keys. Nobody gets in through Apple, only through localPrototype below.
-  if (isLocal) return { db, checkSignIn: async () => { throw new SignInRefused('There is no Sign in with Apple on this Mac'); }, encryptionKey: randomBytes(32), teamId: 'local', bundleId: 'local' };
+  if (isLocal) return { db, checkSignIn: async () => { throw new SignInRefused('There is no Sign in with Apple on this Mac'); }, disconnectApple: async () => {}, encryptionKey: randomBytes(32), teamId: 'local', bundleId: 'local' };
   const apple = loadIphoneAppConfig();
-  return apple ? { ...apple, db, checkSignIn: appleSignIn(apple) } : undefined;
+  return apple ? { ...apple, db, checkSignIn: appleSignIn(apple), disconnectApple: appleDisconnect(apple) } : undefined;
 }
 
 // This service only adds jobs. src/worker.ts runs them.
@@ -32,9 +33,22 @@ const app = createApp({
 });
 
 const port = Number(process.env.PORT ?? 3000);
-serve({ fetch: app.fetch, port, ...(isLocal && { hostname: '127.0.0.1' }) }, (info) => {
+const server = serve({ fetch: app.fetch, port, ...(isLocal && { hostname: '127.0.0.1' }) }, (info) => {
   console.log(`Fond server listening on http://localhost:${info.port} (commit ${config.gitCommit})`);
 });
 
 // Deliveries are stored even while the queue is down. The worker's sweeper picks them up later.
 boss.start({ attempts: 5 }).then(() => ensureQueues(boss)).catch((err) => reportError(err, { source: 'queue start' }));
+
+// A deploy sends SIGTERM. Requests that are being answered get to finish, for a while.
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(signal, async () => {
+    const cutOff = setTimeout(() => server instanceof Server && server.closeAllConnections(), 8000);
+    await new Promise((resolve) => server.close(resolve));
+    clearTimeout(cutOff);
+    await boss.stop({ graceful: true, timeout: 2000 }).catch(() => {});
+    await close();
+    await flushErrors();
+    process.exit(0);
+  });
+}

@@ -8,6 +8,7 @@ import { EXTRACT_POST, PROCESS_WEBHOOK } from '../src/jobs/queue.ts';
 import { readMessages } from '../src/instagram/messages.ts';
 import { sweepWebhooks } from '../src/jobs/sweepWebhooks.ts';
 import { effectiveCategory } from '../src/lib/categories.ts';
+import { newId } from '../src/lib/ids.ts';
 import { testServer } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof testServer>>;
@@ -251,9 +252,10 @@ describe('what is not a save', () => {
   it('never processes a delivery with a bad signature', async () => {
     const res = await t.app.request('/webhooks/meta', { method: 'POST', headers: { 'x-hub-signature-256': 'sha256=00' }, body: JSON.stringify(dmShare('FAKE_A')) });
     expect(res.status).toBe(401);
-    await t.drain();
-    const [event] = await t.db.select().from(webhookEvents);
-    await processWebhook(t.asDb, t.queue, event!.id, placeholderExtractor);
+    // One from before these were only counted.
+    const id = newId();
+    await t.db.insert(webhookEvents).values({ id, signatureValid: false, payload: dmShare('FAKE_A'), headers: {}, rawBody: '' });
+    await processWebhook(t.asDb, t.queue, id, placeholderExtractor);
     expect((await state()).saves).toHaveLength(0);
   });
 });

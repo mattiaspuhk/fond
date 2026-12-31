@@ -36,6 +36,19 @@ public final class Session {
         forget()
     }
 
+    /// Everything the app shows them, for a file they can keep.
+    public func export() async throws -> AccountExport {
+        try await signedIn { try await client.exportMe().ok.body.json }
+    }
+
+    /// Deletes the account and everything about them, and signs out. True when Fond is still in their Apple Account
+    /// and only they can remove it. Then they stay on this screen, to be told how, until `signOut()`.
+    public func deleteAccount() async throws -> Bool {
+        let isLeftAtApple = try await signedIn { try await client.deleteMe().ok.body.json }.leftAtApple
+        if !isLeftAtApple { forget() }
+        return isLeftAtApple
+    }
+
     public func refresh() async throws {
         me = try await signedIn { try await client.getMe().ok.body.json }
     }

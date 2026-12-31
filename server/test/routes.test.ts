@@ -1,6 +1,8 @@
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../src/app.ts';
 import { shareEvents, webhookEvents } from '../src/db/schema.ts';
+import { KEEP_MESSAGES_DAYS, KEEP_SENDER_HASH_DAYS } from '../src/jobs/cleanUp.ts';
 import { signBody } from '../src/meta/signature.ts';
 import { TEST_SECRET, TEST_SHARE_TOKEN, TEST_VERIFY, testApp } from './helpers.ts';
 
@@ -19,6 +21,23 @@ describe('GET /health', () => {
     const res = await t.app.request('/health');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, commit: 'testsha' });
+  });
+
+  it('returns 503 when the database does not answer', async () => {
+    await t.close();
+    const res = await t.app.request('/health');
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, commit: 'testsha' });
+    t = await testApp();
+  });
+
+  it('does not wait for a database that hangs', async () => {
+    const app = createApp({ store: { check: () => new Promise(() => {}), insertWebhookEvent: async () => '', insertShareEvent: async () => '' }, metaAppSecret: 'x', metaVerifyToken: 'x', shareCaptureToken: 'x', gitCommit: 'x' });
+    vi.useFakeTimers();
+    const asked = app.request('/health');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect((await asked).status).toBe(503);
+    vi.useRealTimers();
   });
 });
 
@@ -55,26 +74,22 @@ describe('POST /webhooks/meta', () => {
     expect(rows[0]!.object).toBe('instagram');
     expect(rows[0]!.payload).toEqual(JSON.parse(delivery));
     expect(rows[0]!.rawBody).toBe(delivery);
+    expect(rows[0]!.senderIds).toEqual(['FAKE_SENDER_1']);
     expect((rows[0]!.headers as Record<string, string>)['x-hub-signature-256']).toBe(signBody(delivery, TEST_SECRET));
   });
 
-  it('stores a badly signed delivery with signature_valid = false and answers 401', async () => {
-    const res = await t.app.request('/webhooks/meta', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-hub-signature-256': signBody(delivery, 'wrong-secret') },
-      body: delivery,
-    });
-    expect(res.status).toBe(401);
-    const rows = await t.db.select().from(webhookEvents);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.signatureValid).toBe(false);
-    expect(rows[0]!.rawBody).toBe(''); // anyone can send these, so what they sent isn't kept
-  });
-
-  it('treats a missing signature header as invalid', async () => {
-    const res = await t.app.request('/webhooks/meta', { method: 'POST', body: delivery });
-    expect(res.status).toBe(401);
-    expect((await t.db.select().from(webhookEvents))[0]!.signatureValid).toBe(false);
+  it('counts deliveries without a valid signature, answers 401 and stores nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const send = (headers = {}) => t.app.request('/webhooks/meta', { method: 'POST', headers, body: delivery });
+    for (let i = 0; i < 3; i++) expect((await send({ 'x-hub-signature-256': signBody(delivery, 'wrong-secret') })).status).toBe(401);
+    expect((await send()).status).toBe(401);
+    expect(await t.db.select().from(webhookEvents)).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(60_000);
+    expect(warn.mock.calls).toEqual([['[webhook] refused 4 without a valid signature in the last minute']]);
+    vi.useRealTimers();
+    warn.mockRestore();
   });
 
   it('checks the signature on raw bytes, so re-serialised JSON fails', async () => {
@@ -193,10 +208,25 @@ describe('webhook secrets', () => {
   });
 });
 
-describe('GET /privacy', () => {
-  it('serves the placeholder privacy page', async () => {
-    const res = await t.app.request('/privacy');
+describe('the privacy and terms pages', () => {
+  it.each([['/privacy', 'Fond privacy notice'], ['/terms', 'Fond terms']])('%s is there, with an address to write to', async (path, title) => {
+    const app = (contactEmail?: string) => createApp({ store: {} as never, metaAppSecret: 'x', metaVerifyToken: 'v', shareCaptureToken: 's', gitCommit: 'x', contactEmail });
+    const res = await app('help@fond.example').request(path);
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain('Fond privacy notice');
+    const text = await res.text();
+    expect(text).toContain(title);
+    expect(text).toContain('mailto:help@fond.example');
+    expect(await (await app().request(path)).text()).toContain('write to the Fond team');
+  });
+
+  it('the notice says who sees what because of recipes and the map', async () => {
+    const text = await (await t.app.request('/privacy')).text();
+    for (const said of ['Fond opens web pages for recipes', 'The website sees the address of our server', 'When you open the Map tab, it sends the names, neighbourhoods and cities', 'if you chose Google Maps']) expect(text).toContain(said);
+  });
+
+  it('the notice names the days that the clean-up keeps to', async () => {
+    const text = await (await t.app.request('/privacy')).text();
+    expect(text).toContain(`about ${KEEP_MESSAGES_DAYS} days after they arrive`);
+    expect(text).toContain(`about ${KEEP_SENDER_HASH_DAYS} days we keep`);
   });
 });

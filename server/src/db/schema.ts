@@ -1,10 +1,13 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, date, index, integer, jsonb, numeric, pgTable, pgView, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { MAPS_APPS } from '../lib/mapsLink.ts';
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
-/** Every raw Meta webhook delivery, valid signature or not (piece 1). */
+/**
+ * Every delivery from Meta with a valid signature. The messages in it are emptied after 30 days (src/jobs/cleanUp.ts).
+ * The row stays, so that a delivery is never handled or copied twice.
+ */
 export const webhookEvents = pgTable('webhook_events', {
   id: uuid('id').primaryKey(),
   receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
@@ -18,6 +21,8 @@ export const webhookEvents = pgTable('webhook_events', {
   headers: jsonb('headers').notNull(),
   /** Exact body as received. jsonb reorders keys, so this keeps the signed bytes. */
   rawBody: text('raw_body').notNull(),
+  /** Everyone who wrote or was written to in it, so that one person's messages can be found and deleted. */
+  senderIds: text('sender_ids').array().notNull().default(sql`'{}'::text[]`),
   /** Set once the delivery has been turned into saves (or found to hold none). */
   processedAt: at('processed_at'),
   /** Set when every retry failed. The sweeper leaves these alone; clear it to try again. */
@@ -38,6 +43,19 @@ export const shareEvents = pgTable('share_events', {
   /** Request headers, without Authorization or cookies. */
   headers: jsonb('headers').notNull(),
 });
+
+/**
+ * That someone was deleted, without saying who. The code opens the page Meta sends them to. The hash is there for two
+ * days, so that a message they sent before that, and that arrives late, isn't saved.
+ */
+export const deletions = pgTable('deletions', {
+  code: text('code').primaryKey(),
+  /** SHA-256 of their Instagram sender ID. */
+  senderHash: text('sender_hash'),
+  /** False when we had nothing about them. */
+  found: boolean('found').notNull(),
+  deletedAt: at('deleted_at').notNull(),
+}, (t) => [index('deletions_sender_hash').on(t.senderHash)]);
 
 /** One person (piece 2). */
 export const users = pgTable('users', {
@@ -144,6 +162,8 @@ export const posts = pgTable('posts', {
   mediaUrlAt: at('media_url_at'),
   /** Goes up when the post gains something worth extracting again: a caption, a first media link. */
   contentVersion: integer('content_version').notNull().default(1),
+  /** Set when a day's money ran out before it was read: when Fond goes on. Only means something while that's ahead. */
+  waitsUntil: at('waits_until'),
   /** Payload from the first save, for debugging. */
   firstPayload: jsonb('first_payload'),
   firstSeenAt: at('first_seen_at').notNull().defaultNow(),
@@ -237,6 +257,8 @@ export const usageEvents = pgTable('usage_events', {
   id: uuid('id').primaryKey(),
   /** Null when the call wasn't for one post, or the post is gone. */
   postId: uuid('post_id').references(() => posts.id, { onDelete: 'set null' }),
+  /** Whose daily limit it counts for: one of the people who saved the post. Null when they are gone. */
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
   provider: text('provider').notNull(),
   step: text('step').notNull(),
   model: text('model'),
@@ -246,4 +268,30 @@ export const usageEvents = pgTable('usage_events', {
   requests: integer('requests').notNull().default(1),
   costUsd: numeric('cost_usd', { precision: 10, scale: 6, mode: 'number' }).notNull(),
   createdAt: at('created_at').notNull().defaultNow(),
-}, (t) => [index('usage_events_post_id').on(t.postId)]);
+}, (t) => [index('usage_events_post_id').on(t.postId), index('usage_events_created_at').on(t.createdAt), index('usage_events_user_id').on(t.userId, t.createdAt)]);
+
+/**
+ * What Fond costs, by week (from Monday, UTC). Deleting someone takes their saves out of the count but not what those
+ * cost, so an old week can get dearer.
+ */
+export const costsByWeek = pgView('costs_by_week', {
+  week: date('week').notNull(),
+  costUsd: numeric('cost_usd', { mode: 'number' }).notNull(),
+  saves: integer('saves').notNull(),
+  /** Each counted once a week, however many people saved it. */
+  postsRead: integer('posts_read').notNull(),
+  /** Null in a week without any. */
+  perSave: numeric('per_save', { mode: 'number' }),
+  perPostRead: numeric('per_post_read', { mode: 'number' }),
+}).as(sql`
+  select week, sum(cost) as cost_usd, sum(saves)::int as saves, sum(posts_read)::int as posts_read,
+    sum(cost) / nullif(sum(saves), 0) as per_save, sum(cost) / nullif(sum(posts_read), 0) as per_post_read
+  from (
+    select date_trunc('week', created_at at time zone 'UTC')::date as week, cost_usd as cost, 0 as saves, 0 as posts_read from usage_events
+    union all
+    select date_trunc('week', saved_at at time zone 'UTC')::date, 0, 1, 0 from saves
+    union all
+    select date_trunc('week', completed_at at time zone 'UTC')::date, 0, 0, count(distinct post_id) from extractions where completed_at is not null group by 1
+  ) counted
+  group by week
+`);

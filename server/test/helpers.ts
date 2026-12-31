@@ -10,6 +10,7 @@ import type { CheckSignIn } from '../src/accounts/apple.ts';
 import { placeholderExtractor, type Extractor } from '../src/jobs/extractPost.ts';
 import { createBoss, ensureQueues, jobQueue } from '../src/jobs/queue.ts';
 import { noReplies, type Replies } from '../src/jobs/sendReply.ts';
+import type { Limits } from '../src/jobs/spending.ts';
 import { startWorkers } from '../src/jobs/workers.ts';
 import { signBody } from '../src/meta/signature.ts';
 import type { ClaimedPlace } from '../src/pipeline/places.ts';
@@ -31,7 +32,7 @@ async function migrate(): Promise<Blob> {
 }
 
 /** An in-memory Postgres (PGlite) with the real migrations applied, and the app wired to it. */
-export async function testApp(options: { enqueueWebhook?: (id: string) => Promise<void>; checkSignIn?: CheckSignIn } = {}) {
+export async function testApp(options: { enqueueWebhook?: (id: string) => Promise<void>; checkSignIn?: CheckSignIn; disconnectApple?: (refreshToken: string) => Promise<void> } = {}) {
   const client = new PGlite({ loadDataDir: await (migrated ??= migrate()) });
   const db = drizzle(client, { schema });
   const app = createApp({
@@ -42,13 +43,13 @@ export async function testApp(options: { enqueueWebhook?: (id: string) => Promis
     shareCaptureToken: TEST_SHARE_TOKEN,
     gitCommit: 'testsha',
     agents: { db: db as unknown as Db },
-    iphoneApp: options.checkSignIn && { db: db as unknown as Db, checkSignIn: options.checkSignIn, encryptionKey: TEST_KEY, teamId: 'FAKETEAM01', bundleId: 'example.fake.fond' },
+    iphoneApp: options.checkSignIn && { db: db as unknown as Db, checkSignIn: options.checkSignIn, disconnectApple: options.disconnectApple ?? (async () => {}), encryptionKey: TEST_KEY, teamId: 'FAKETEAM01', bundleId: 'example.fake.fond' },
   });
   return { app, client, db, close: () => client.close() };
 }
 
 /** testApp plus the real queue and workers. Nothing runs until drain(). */
-export async function testServer() {
+export async function testServer(limits?: Limits) {
   const extractor: Extractor = { ...placeholderExtractor };
   const replies: Replies = { ...noReplies };
   let enqueue = async (_id: string) => {};
@@ -58,7 +59,7 @@ export async function testServer() {
   await ensureQueues(boss);
   const queue = jobQueue(boss);
   enqueue = queue.processWebhook;
-  await startWorkers(boss, t.db as unknown as Db, extractor, replies);
+  await startWorkers(boss, t.db as unknown as Db, extractor, replies, limits);
 
   return {
     ...t,
@@ -122,3 +123,10 @@ export const claimedAmount = (text: string, quantity: number | null, unit: strin
   ({ text, quantity, quantity_max: null, unit, source: 'creator', evidence });
 export const claimedIngredient = (name: string, amount: ClaimedIngredient['amount']): ClaimedIngredient => ({ name, source: 'creator', part: null, amount, preparation: null, optional: false });
 export const claimedRecipe = (over: Partial<ClaimedRecipe> = {}): ClaimedRecipe => ({ servings: null, total_minutes: null, ingredients: [], steps: [], ...over });
+
+/** Every row of every table as text, the queue's too, to look for what a deletion left behind. */
+export async function everyRow(query: (sql: string) => Promise<Record<string, unknown>[]>): Promise<string> {
+  const tables = await query(`select format('%I.%I', schemaname, tablename) as name from pg_tables where schemaname not in ('pg_catalog', 'information_schema') order by 1`);
+  const rows = await Promise.all(tables.map(async ({ name }) => (await query(`select t::text as row from ${name} t`)).map(({ row }) => `${name}: ${row}`)));
+  return rows.flat().join('\n');
+}

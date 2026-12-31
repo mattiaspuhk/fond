@@ -1,6 +1,6 @@
 import { createLocalJWKSet, exportJWK, exportPKCS8, generateKeyPair, jwtVerify, SignJWT, type JWK } from 'jose';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { appleSignIn, SignInRefused, type CheckSignIn } from '../src/accounts/apple.ts';
+import { appleDisconnect, appleSignIn, SignInRefused, type CheckSignIn } from '../src/accounts/apple.ts';
 import { hashToken } from '../src/lib/tokens.ts';
 
 const APPLE = 'https://appleid.apple.com';
@@ -83,4 +83,25 @@ it("not reaching Apple's keys is not a refusal", async () => {
   const failed = await live({ identityToken: await token(), authorizationCode: 'x', nonce }).catch((err: unknown) => err);
   expect(failed).toBeInstanceOf(Error);
   expect(failed).not.toBeInstanceOf(SignInRefused);
+});
+
+describe('disconnecting', () => {
+  const keys = async () => ({ teamId: 'FAKETEAM01', bundleId: 'example.fake.fond', keyId: 'FAKEKEY001', privateKey: await exportPKCS8(ours.privateKey) });
+
+  it('sends Apple the refresh token, and shows who is asking', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 200 }));
+    await appleDisconnect(await keys())('FAKE_REFRESH');
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe(`${APPLE}/auth/revoke`);
+    const { client_secret, ...sent } = Object.fromEntries(new URLSearchParams(String(init!.body)));
+    expect(sent).toEqual({ client_id: 'example.fake.fond', token: 'FAKE_REFRESH', token_type_hint: 'refresh_token' });
+    await jwtVerify(client_secret!, ours.publicKey, { audience: APPLE, issuer: 'FAKETEAM01', subject: 'example.fake.fond' });
+  });
+
+  it('fails when Apple says no, without repeating the token', async () => {
+    apple({ error: 'invalid_client' }, 400);
+    const failed = await appleDisconnect(await keys())('FAKE_REFRESH').catch((err: unknown) => String(err));
+    expect(failed).toContain('Apple answered 400');
+    expect(failed).not.toContain('FAKE_REFRESH');
+  });
 });

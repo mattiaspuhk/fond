@@ -62,7 +62,7 @@ export interface Categorisation {
   tags: string[];
 }
 
-export async function categorise(ask: AskClaude, post: Material, call: Pick<Question<unknown>, 'signal' | 'recordUsage'>): Promise<Categorisation> {
+export async function categorise(ask: AskClaude, post: Material, call: Pick<Question<unknown>, 'signal' | 'mayPay' | 'recordUsage'>): Promise<Categorisation> {
   const system = post.stills.length ? FROM_VIDEO : FROM_CAPTION;
   const found = await ask({ step: 'categorise', system, user: postAsData(post, STILLS), schema: Categorised, effort: 'low', ...call });
   return {

@@ -74,6 +74,20 @@ async function exchange(code: string, keys: AppleKeys): Promise<{ id_token: stri
   return { id_token: answer.id_token, refresh_token: answer.refresh_token };
 }
 
+/**
+ * Disconnects Fond from someone's Apple Account, so that signing in again starts from nothing. Rules from Apple's
+ * "Token revocation", read 30 December 2026. A token that was no longer valid also counts as done.
+ */
+export const appleDisconnect = (keys: AppleKeys) => async (refreshToken: string): Promise<void> => {
+  const response = await ask(`${APPLE}/auth/revoke`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: keys.bundleId, client_secret: await clientSecret(keys), token: refreshToken, token_type_hint: 'refresh_token' }).toString(),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`Apple answered ${response.status} when asked to disconnect`);
+};
+
 const clientSecret = async ({ teamId, bundleId, keyId, privateKey }: AppleKeys): Promise<string> =>
   new SignJWT().setProtectedHeader({ alg: 'ES256', kid: keyId }).setIssuer(teamId).setSubject(bundleId).setAudience(APPLE).setIssuedAt().setExpirationTime('5m')
     .sign(await importPKCS8(privateKey, 'ES256'));

@@ -36,6 +36,8 @@ export interface Share {
 /** Attachment types that can be a post. */
 const POST_TYPES = new Set(['ig_reel', 'reel', 'ig_post', 'share', 'unsupported_type']);
 const REEL_TYPES = new Set(['ig_reel', 'reel']);
+/** More than anyone picks at once. Reading each costs money. */
+const MAX_POSTS = 20;
 /** Things from someone's phone, and stories. Never posts, and nothing to report. */
 const NOT_POSTS = new Set(['image', 'video', 'audio', 'file', 'story_mention']);
 
@@ -59,7 +61,8 @@ export function readShares(items: SharedItem[]): { shares: Share[]; unidentified
     }
     // A link in the text only counts when no attachment is the post, because it's probably the same one.
     if (found.length === 0) found.push(...postsFromText(message.text));
-    return { shares: found.map((post) => ({ senderId, sentAt: sentAt(message), post })), unidentified };
+    if (found.length > MAX_POSTS) console.warn(`[limit] a message held ${found.length} posts, and the first ${MAX_POSTS} are kept`);
+    return { shares: found.slice(0, MAX_POSTS).map((post) => ({ senderId, sentAt: sentAt(message), post })), unidentified };
   } catch {
     return { shares: [], unidentified: [...unidentified, `${message.kind} (unreadable)`] };
   }

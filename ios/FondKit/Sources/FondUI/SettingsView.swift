@@ -35,12 +35,15 @@ struct SettingsView: View {
                 #if DEBUG
                 OnThisMacSection()
                 #endif
+                ExportButton()
                 Button("Sign out", role: .destructive) { isAsking = true }
                     .confirmationDialog("Sign out of Fond on this iPhone?", isPresented: $isAsking, titleVisibility: .visible) {
                         Button("Sign out", role: .destructive) { Task { await session.signOut() } }
                     } message: {
                         Text("Your saves stay where they are.")
                     }
+                NavigationLink("Delete my account") { DeleteAccountView() }
+                LegalLinks()
             }
             .navigationTitle("Settings")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

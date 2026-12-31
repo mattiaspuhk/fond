@@ -6,6 +6,7 @@ import type { Category } from '../lib/categories.ts';
 import { reportError } from '../lib/errors.ts';
 import { newId } from '../lib/ids.ts';
 import type { Usage } from '../pipeline/claude.ts';
+import { NO_LIMITS, whoPays, type Limits } from './spending.ts';
 
 /**
  * What became of the post's video. "not_allowed": nobody whose videos may be read has saved it. "expired": the
@@ -31,6 +32,8 @@ export interface ExtractionResult {
 export interface ExtractionJob {
   /** Aborted when the job runs out of time. Pass it to every call that can take long. */
   signal: AbortSignal;
+  /** Call before every paid call. Throws when today's money is spent. */
+  mayPay(): Promise<void>;
   /** Call after every paid call, also when its answer turns out to be no use. */
   recordUsage(usage: Usage): Promise<void>;
   /** What an earlier try of this job kept before it failed. */
@@ -96,7 +99,7 @@ export async function recipesNotRead(db: Db, { version }: Pick<Extractor, 'versi
   return left.map(({ postId }) => postId);
 }
 
-export async function extractPost(db: Db, postId: string, extractor: Extractor, signal: AbortSignal): Promise<void> {
+export async function extractPost(db: Db, postId: string, extractor: Extractor, signal: AbortSignal, limits: Limits = NO_LIMITS): Promise<void> {
   // The lock waits for any save that is changing this post right now. That save may have skipped adding
   // a job because this one was still queued, so its change has to be seen here.
   const [post] = await db.select().from(posts).where(eq(posts.id, postId)).for('share');
@@ -109,9 +112,11 @@ export async function extractPost(db: Db, postId: string, extractor: Extractor, 
     .where(and(eq(extractions.postId, postId), eq(extractions.video, 'read'), ne(extractions.status, 'pending'))).orderBy(desc(extractions.createdAt));
   const fromVideo = read.filter((e) => e.data).sort((a, b) => worth(b) - worth(a))[0];
 
+  let payer: string | null = null;
   const { tryAgain, ...result } = await extractor.run(post, {
     signal,
-    recordUsage: (usage) => recordUsage(db, postId, usage),
+    mayPay: async () => { payer = await whoPays(db, postId, limits); },
+    recordUsage: (usage) => recordUsage(db, postId, payer, usage),
     earlier: kept ? asResult(kept) : null,
     fromVideo: fromVideo ? asResult(fromVideo) : null,
     mayReadVideo: await mayReadVideo(db, postId, extractor),
@@ -145,12 +150,12 @@ async function store(db: Db, postId: string, row: Omit<typeof extractions.$infer
 }
 
 /** Losing a cost record must not cost the result, which is already paid for. */
-async function recordUsage(db: Db, postId: string, usage: Usage): Promise<void> {
+async function recordUsage(db: Db, postId: string, userId: string | null, usage: Usage): Promise<void> {
   const row = { id: newId(), ...usage };
   try {
-    await db.insert(usageEvents).values({ ...row, postId });
+    await db.insert(usageEvents).values({ ...row, postId, userId });
   } catch {
-    // Most likely the post was merged into another while Claude was answering.
+    // Most likely the post was merged into another while Claude was answering, or the person was deleted.
     await db.insert(usageEvents).values(row).catch((err: unknown) => reportError(err, { postId, step: usage.step }));
   }
 }

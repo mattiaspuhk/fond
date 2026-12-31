@@ -118,7 +118,7 @@ export interface Recipe {
   website_url: string | null;
 }
 
-export async function extractRecipe(ask: AskClaude, post: Material, call: Pick<Question<unknown>, 'signal' | 'recordUsage'>): Promise<{ recipe: Recipe; downgraded: string[] }> {
+export async function extractRecipe(ask: AskClaude, post: Material, call: Pick<Question<unknown>, 'signal' | 'mayPay' | 'recordUsage'>): Promise<{ recipe: Recipe; downgraded: string[] }> {
   const system = (post.stills.length ? FROM_VIDEO : FROM_CAPTION) + (post.page ? WITH_PAGE : '');
   return checkRecipe(post, await ask({ step: 'recipe', system, user: postAsData(post), schema: ClaimedRecipe, effort: 'medium', ...call }));
 }

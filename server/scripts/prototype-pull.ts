@@ -5,11 +5,14 @@
  * Railway's database is only read. Safe to run again: only what's new is copied.
  *   --watch  keeps looking, every 5 seconds, until Ctrl-C
  *   --who    asks again which sender you are
+ * After you deleted your account on this Mac, running this brings everything back. One that was already watching then
+ * only copies what you save after that.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import { parse } from 'dotenv';
+import { deletedAt, letBackIn } from '../src/accounts/deletePerson.ts';
 import { connect, type Db } from '../src/db/client.ts';
 import { createBoss, ensureQueues, jobQueue, type JobQueue } from '../src/jobs/queue.ts';
 import { connectReadOnly, countSenders, pullDeliveries } from '../src/prototype/pullDeliveries.ts';
@@ -29,6 +32,7 @@ await run(async () => {
     const sender = (!process.argv.includes('--who') && yourSender()) || (await pickSender(source.db));
     await boss.start({ attempts: 5 });
     await ensureQueues(boss);
+    if (await letBackIn(target.db, sender)) console.log('You deleted your account on this Mac. Railway still has your saves, so they are copied and read again now.');
     await copy(source.db, target.db, jobQueue(boss), sender);
   } finally {
     await Promise.allSettled([source.close(), target.close(), boss.stop({ graceful: false })]);
@@ -70,14 +74,17 @@ async function copy(source: Db, target: Db, queue: JobQueue, sender: string): Pr
   if (isWatching) console.log('Looking for new saves every 5 seconds. Ctrl-C stops it.');
   let upTo: Date | null = null;
   let isLost = false;
+  let isDeleted = false;
   for (let first = true; first || isWatching; first = false) {
     if (!first) await wait(EVERY_MS);
     try {
+      if (!isDeleted && (isDeleted = (await deletedAt(target, sender)) !== null)) console.log('You deleted your account on this Mac. From now on only new saves are copied. To bring the others back, stop this and run it again.');
       const pulled = await pullDeliveries(source, target, sender, upTo);
       upTo = pulled.upTo;
       for (const id of pulled.eventIds) await queue.processWebhook(id);
       if (pulled.eventIds.length) console.log(`${new Date().toLocaleTimeString()}  ${pulled.saves} new ${pulled.saves === 1 ? 'save' : 'saves'} copied, from ${pulled.eventIds.length} ${pulled.eventIds.length === 1 ? 'message' : 'messages'}. In the app, pull down on the board.`);
       else if (first) console.log('Nothing new.');
+      if (pulled.saves && first) console.log('Reading a video costs about 1 US cent. The window with pnpm prototype says how much a day may cost, and when that is reached.');
       if (isLost) console.log('Connected again.');
       isLost = false;
     } catch (err) {

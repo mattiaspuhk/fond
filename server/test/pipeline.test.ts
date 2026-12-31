@@ -20,7 +20,7 @@ async function extract(caption: string | null, claude: ReturnType<typeof fakeCla
   const post = { id: 'p1', platform: 'instagram', authorHandle: author, caption, mediaUrl: null } as Parameters<Extractor['run']>[0];
   const ask = askClaude({ model: 'claude-haiku-5-5', apiKey: 'FAKE', fetch: claude.fetch });
   const run = postExtractor({ ask, askAboutVideo: ask })
-    .run(post, { signal: new AbortController().signal, recordUsage: async (u) => { usage.push(u); }, earlier: null, fromVideo: null, mayReadVideo: false, keep: async (p) => { kept.push(p); }, ...job });
+    .run(post, { signal: new AbortController().signal, mayPay: async () => {}, recordUsage: async (u) => { usage.push(u); }, earlier: null, fromVideo: null, mayReadVideo: false, keep: async (p) => { kept.push(p); }, ...job });
   const [result, error] = await run.then((r) => [r, undefined] as const, (e: unknown) => [undefined, e] as const);
   return { result, error, data: result?.data as PostData | null | undefined, usage, kept };
 }
@@ -157,6 +157,20 @@ describe('checkPlaces', () => {
     expect(check('x', { name: ' ' }).places).toEqual([]);
     expect(check('Bao', { city: { value: ' ', source: 'creator' } }).places[0]!.city).toBeNull();
     expect(checkPlaces(only('Bao'), Array.from({ length: 30 }, () => placeClaim())).places).toHaveLength(20);
+  });
+});
+
+describe('something longer than any real name', () => {
+  // A caption can hold instructions, and an agent reads these fields later.
+  const [fits, tooLong] = ['菜'.repeat(100), '菜'.repeat(101)];
+  it('is not kept as the name of a place', () => {
+    const { places } = checkPlaces({ caption: tooLong, screen: '', speech: '' }, [placeClaim({ name: tooLong }), placeClaim({ name: fits })]);
+    expect(places.map((p) => p.name)).toEqual([fits]);
+  });
+  it.each(['city', 'country', 'area_hint'] as const)('is not kept as its %s', (field) => {
+    const kept = (value: string) => checkPlaces({ caption: 'Bao, Soho', screen: '', speech: '' }, [placeClaim({ [field]: { value, source: 'estimated' } })]).places[0]!;
+    expect(kept(fits)[field]?.value).toBe(fits);
+    expect(kept(tooLong)).toMatchObject({ name: 'Bao', [field]: null });
   });
 });
 

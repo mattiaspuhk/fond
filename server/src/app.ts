@@ -5,6 +5,7 @@ import type { Db } from './db/client.ts';
 import type { EventStore } from './db/store.ts';
 import { appApiRoutes, type AppApiDeps } from './http/appApi.ts';
 import { appLinkRoutes } from './http/appLinks.ts';
+import { dataDeletionRoutes } from './http/dataDeletion.ts';
 import { localPrototypeRoutes, type LocalPrototypeDeps } from './http/localPrototype.ts';
 import { mcpRoutes } from './http/mcp.ts';
 import { metaWebhookRoutes, type WebhookSecret } from './http/metaWebhook.ts';
@@ -23,24 +24,26 @@ export interface AppDeps {
   shareCaptureToken: string;
   gitCommit: string;
   contactEmail?: string | undefined;
-  /** Lets people's own agents read their saves at /mcp. */
+  /** Lets people's own agents read their saves at /mcp, and Meta ask for someone's data to be deleted. */
   agents?: { db: Db } | undefined;
+  /** The server's public address, without a slash at the end. */
+  publicUrl?: string | undefined;
   /** The iPhone app's API and links. Left out until there is an app to sign in with. */
   iphoneApp?: (AppApiDeps & { teamId: string; bundleId: string }) | undefined;
   /** Signing in without Apple. Only ever set by isLocalPrototype(). */
   localPrototype?: LocalPrototypeDeps | undefined;
 }
 
+const Health = z.object({ ok: z.boolean(), commit: z.string() }).openapi('Health');
 const healthRoute = createRoute({
   method: 'get',
   path: '/health',
   responses: {
-    200: {
-      description: 'The server is up',
-      content: { 'application/json': { schema: z.object({ ok: z.literal(true), commit: z.string() }).openapi('Health') } },
-    },
+    200: { description: 'The server and its database are up', content: { 'application/json': { schema: Health } } },
+    503: { description: 'The database does not answer', content: { 'application/json': { schema: Health } } },
   },
 });
+const DATABASE_MS = 3000;
 
 export function createApp(deps: AppDeps) {
   const app = new OpenAPIHono();
@@ -54,7 +57,13 @@ export function createApp(deps: AppDeps) {
 
   app.use('*', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.text('Payload too large', 413) }));
 
-  app.openapi(healthRoute, (c) => c.json({ ok: true as const, commit: deps.gitCommit }, 200));
+  app.openapi(healthRoute, async (c) => {
+    let timer: NodeJS.Timeout | undefined;
+    const tooLate = new Promise<false>((resolve) => { timer = setTimeout(resolve, DATABASE_MS, false); });
+    const ok = await Promise.race([deps.store.check().then(() => true, () => false), tooLate]);
+    clearTimeout(timer);
+    return c.json({ ok, commit: deps.gitCommit }, ok ? 200 : 503);
+  });
 
   const secrets: WebhookSecret[] = [{ name: 'meta_app_secret', value: deps.metaAppSecret }];
   if (deps.instagramAppSecret) secrets.push({ name: 'instagram_app_secret', value: deps.instagramAppSecret });
@@ -62,7 +71,11 @@ export function createApp(deps: AppDeps) {
   app.route('/', pageRoutes(deps.contactEmail));
   app.route('/', shareCaptureRoutes({ store: deps.store, token: deps.shareCaptureToken }));
 
-  if (deps.agents) app.route('/', mcpRoutes(deps.agents));
+  if (deps.agents) {
+    app.route('/', mcpRoutes(deps.agents));
+    const apple = deps.iphoneApp ? { disconnect: deps.iphoneApp.disconnectApple, encryptionKey: deps.iphoneApp.encryptionKey } : null;
+    app.route('/', dataDeletionRoutes({ db: deps.agents.db, secrets: secrets.map((s) => s.value), apple, publicUrl: deps.publicUrl, contactEmail: deps.contactEmail }));
+  }
   if (deps.iphoneApp) {
     app.route('/', appApiRoutes(deps.iphoneApp));
     app.route('/', appLinkRoutes(deps.iphoneApp));

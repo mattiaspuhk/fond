@@ -1,8 +1,10 @@
 import { eq, isNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { deletePerson, letBackIn } from '../src/accounts/deletePerson.ts';
 import type { Db } from '../src/db/client.ts';
 import { extractions, posts, saves, users, webhookEvents } from '../src/db/schema.ts';
 import { DEMO_SENDER } from '../src/http/localPrototype.ts';
+import { cleanUp } from '../src/jobs/cleanUp.ts';
 import { recipesNotRead, videosNowAllowed } from '../src/jobs/extractPost.ts';
 import { newId } from '../src/lib/ids.ts';
 import { addDemoPerson, demoDelivery, demoSaves, missingDemoSaves } from '../src/prototype/demoSaves.ts';
@@ -46,8 +48,26 @@ describe('the demo saves', () => {
 
   it('go on where a first run was cut short', async () => {
     for (const save of demoSaves.slice(0, 10)) await t.deliver(demoDelivery(save));
+    await t.drain();
     expect(await fill()).toBe(demoSaves.length - 10);
     expect(await t.db.select().from(posts)).toHaveLength(demoSaves.length);
+  });
+
+  it('are not sent again when their deliveries have been emptied', async () => {
+    await fill();
+    await cleanUp(t.asDb, new Date(Date.now() + 40 * 86_400_000));
+    expect(JSON.stringify(await t.db.select().from(webhookEvents))).not.toContain('FAKE_DEMO');
+    expect(await fill()).toBe(0);
+  });
+
+  it('all come back once their account was deleted', async () => {
+    await fill();
+    await deletePerson(t.asDb, { senderId: DEMO_SENDER }, null);
+    expect(await t.db.select().from(posts)).toEqual([]);
+    expect(await letBackIn(t.asDb, DEMO_SENDER)).toBe(true);
+    expect(await fill()).toBe(demoSaves.length);
+    expect(await t.db.select().from(saves)).toHaveLength(demoSaves.length);
+    expect(await letBackIn(t.asDb, DEMO_SENDER)).toBe(false);
   });
 });
 
@@ -110,6 +130,31 @@ describe('copying deliveries', () => {
     const next = await pull(upTo);
     expect(next.eventIds).toEqual([late]);
     expect(await pull(next.upTo)).toEqual({ eventIds: [], saves: 0, upTo: next.upTo });
+  });
+
+  it('after the account was deleted here: only new saves while it watches, and everything when asked again', async () => {
+    await arrive([message('FAKE_ME', video(1))]);
+    await arrive([message('FAKE_ME', video(2))]);
+    const { upTo } = await pull();
+    await deletePerson(t.asDb, { senderId: 'FAKE_ME' }, null);
+    expect(await pull(upTo)).toMatchObject({ eventIds: [], saves: 0 });
+    expect(await t.db.select().from(webhookEvents)).toEqual([]);
+
+    const later = Date.now() + 1000;
+    const next = await arrive([message('FAKE_ME', video(1), Date.now() - 1000), message('FAKE_ME', video(3), later)], { receivedAt: new Date(later) });
+    expect(await pull(upTo)).toMatchObject({ eventIds: [next], saves: 1 });
+    expect(await t.db.select().from(saves)).toHaveLength(1);
+
+    await letBackIn(t.asDb, 'FAKE_ME');
+    expect(await pull()).toMatchObject({ saves: 2 });
+    expect(await t.db.select().from(saves)).toHaveLength(3);
+  });
+
+  it('a delivery that was copied and not handled yet goes too when the account is deleted', async () => {
+    await arrive([message('FAKE_ME', video(1))]);
+    await pullDeliveries(from, t.asDb, 'FAKE_ME');
+    await deletePerson(t.asDb, { senderId: 'FAKE_ME' }, null);
+    expect(await t.db.select().from(webhookEvents)).toEqual([]);
   });
 
   it('never writes to the source', async () => {

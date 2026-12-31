@@ -115,7 +115,7 @@ describe('who gets in', () => {
 
   it('is off without a database to read from', async () => {
     const { createApp } = await import('../src/app.ts');
-    const off = createApp({ store: { insertWebhookEvent: async () => '', insertShareEvent: async () => '' }, metaAppSecret: 'x', metaVerifyToken: 'x', shareCaptureToken: 'x', gitCommit: 'x' });
+    const off = createApp({ store: { check: async () => {}, insertWebhookEvent: async () => '', insertShareEvent: async () => '' }, metaAppSecret: 'x', metaVerifyToken: 'x', shareCaptureToken: 'x', gitCommit: 'x' });
     expect((await off.request('/mcp', { method: 'POST' })).status).toBe(404);
   });
 });

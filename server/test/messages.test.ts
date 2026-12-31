@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readMessages } from '../src/instagram/messages.ts';
 
 const asDelivery = (payload: unknown) => ({ id: 'FAKE_EVENT', receivedAt: new Date('2025-12-16T12:00:00Z'), payload });
@@ -32,6 +32,15 @@ describe('what a message is', () => {
 });
 
 describe('which messages count', () => {
+  it('of a message with a great many posts, the first 20', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const attachments = Array.from({ length: 25 }, (_, i) => ({ type: 'unsupported_type', payload: media(`1000000000000${1000 + i}`) }));
+    const [message] = readMessages(delivery(event({ attachments })));
+    expect(message!.shares.map((share) => share.post.platformPostId)).toEqual(attachments.slice(0, 20).map((_, i) => `1000000000000${1000 + i}`));
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
   it('not our own, not deleted ones, and not reads or reactions', () => {
     expect(readMessages(delivery(
       event({ text: 'hi', is_echo: true }), event({ text: 'hi', is_self: true }), event({ text: 'hi', is_deleted: true }),

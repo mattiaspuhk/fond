@@ -43,6 +43,8 @@ export interface ListedSave {
   recipe?: ListedRecipe | undefined;
   /** reading: something may still be added. unreadable: nothing could be read, for now. */
   state: 'reading' | 'read' | 'unreadable';
+  /** Only while reading, when it has stopped for today because the day's limit is reached. When it goes on. */
+  pausedUntil?: Date | undefined;
   /** The post on Instagram. Missing after a collection save, which doesn't say. */
   url?: string | undefined;
   note?: string | undefined;
@@ -70,22 +72,24 @@ export function saveRows(db: Db, which: SQL | undefined) {
   const { foundName, name, city, applePlaceId, saveId, createdAt } = placeCorrections;
   const corrections = sql<Correction[]>`(select coalesce(json_agg(json_build_object('foundName', ${foundName}, 'name', ${name}, 'city', ${city}, 'applePlaceId', ${applePlaceId}) order by ${createdAt}), '[]') from ${placeCorrections} where ${saveId} = ${saves.id})`;
   const { status, category, title, summary, tags, data } = extractions;
-  return db.select({ save: saves, url: posts.url, platform: posts.platform, author: posts.authorHandle, found: { status, category, title, summary, tags, data }, gaveUp, corrections }).from(saves)
+  return db.select({ save: saves, url: posts.url, waitsUntil: posts.waitsUntil, platform: posts.platform, author: posts.authorHandle, found: { status, category, title, summary, tags, data }, gaveUp, corrections }).from(saves)
     .innerJoin(posts, eq(posts.id, saves.postId))
     .leftJoin(extractions, and(eq(extractions.postId, posts.id), eq(extractions.isCurrent, true)))
     .where(which).orderBy(desc(saves.savedAt), desc(saves.id));
 }
 export type SaveRow = Awaited<ReturnType<typeof saveRows>>[number];
 
-export function listed({ save, url, found, gaveUp, corrections }: SaveRow): ListedSave {
+export function listed({ save, url, waitsUntil, found, gaveUp, corrections }: SaveRow): ListedSave {
   const data = found?.data as PostData | null | undefined;
+  const isReading = found?.status === 'pending' || (!found && !gaveUp);
   return {
     id: save.id, savedAt: save.savedAt, url: url ?? undefined, category: effectiveCategory(save.category, found?.category),
     title: found?.title ? { value: found.title, source: data?.sources.title ?? 'estimated' } : undefined,
     places: corrected((data?.places ?? []).map(({ name, source, area_hint, city, country }) => ({ name, source, confirmed: (source === 'estimated' && name === save.confirmedPlace) || undefined, area: detail(area_hint), city: detail(city), country: detail(country) })), corrections),
     recipe: data?.recipe && listedRecipe(data.recipe),
     note: save.note ?? undefined, done: save.doneAt !== null,
-    state: found?.status === 'pending' || (!found && !gaveUp) ? 'reading' : data ? 'read' : 'unreadable',
+    state: isReading ? 'reading' : data ? 'read' : 'unreadable',
+    pausedUntil: isReading && waitsUntil && waitsUntil > new Date() ? waitsUntil : undefined,
   };
 }
 

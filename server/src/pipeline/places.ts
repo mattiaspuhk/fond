@@ -92,7 +92,7 @@ export interface FoundPlace {
 }
 
 /** `possible` holds places the pictures may show, but that could as well be somewhere else. */
-export async function extractPlaces(ask: AskClaude, post: Material, call: Pick<Question<unknown>, 'signal' | 'recordUsage'>): Promise<ReturnType<typeof checkPlaces> & { possible: FoundPlace[] }> {
+export async function extractPlaces(ask: AskClaude, post: Material, call: Pick<Question<unknown>, 'signal' | 'mayPay' | 'recordUsage'>): Promise<ReturnType<typeof checkPlaces> & { possible: FoundPlace[] }> {
   const question = { step: 'places', user: postAsData(post), effort: 'medium' as const, ...call };
   if (!post.stills.length) return { ...checkPlaces(post.words, (await ask({ ...question, system: FROM_CAPTION, schema: ClaimedPlaces })).places), possible: [] };
   const { places } = await ask({ ...question, system: FROM_VIDEO, schema: SeenPlaces });

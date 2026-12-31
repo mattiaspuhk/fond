@@ -55,7 +55,7 @@ export function checkFetch(rawUrl: string, method: string, purpose: FetchPurpose
     return { allowed: false, reason: 'not a valid URL' };
   }
   if (url.protocol !== 'https:') return { allowed: false, reason: 'only https is allowed' };
-  const host = url.hostname.toLowerCase();
+  const host = url.hostname.toLowerCase().replace(/\.$/, ''); // "www.instagram.com." is the same server
 
   if (purpose.kind === 'webhook-video') {
     if (method.toUpperCase() !== 'GET') return { allowed: false, reason: 'a webhook video may only be read with GET' };
@@ -67,8 +67,8 @@ export function checkFetch(rawUrl: string, method: string, purpose: FetchPurpose
 
   if (purpose.kind === 'official-api-media-head') {
     if (method.toUpperCase() !== 'HEAD') return { allowed: false, reason: 'official media URLs may only be HEAD-requested' };
-    if (isPageUrl(url)) return { allowed: false, reason: 'never request an Instagram, TikTok or Facebook page' };
-    return { allowed: true };
+    if (url.port || url.username || url.password) return { allowed: false, reason: 'a media link has no port or login' };
+    return isMediaHost(host) ? { allowed: true } : { allowed: false, reason: "not one of Meta's media servers" };
   }
 
   if (purpose.kind === 'web-page') {
@@ -118,14 +118,6 @@ export const publicOnly = (resolve: Resolve = (host) => lookup(host, { all: true
   }).catch((err: Error) => done(err, '', 0));
 };
 
-/** Page hosts (as opposed to CDN file hosts) on the blocked platforms. */
-function isPageUrl(url: URL): boolean {
-  const h = url.hostname.toLowerCase();
-  const pageHosts = ['instagram.com', 'www.instagram.com', 'instagr.am', 'facebook.com', 'www.facebook.com', 'm.facebook.com',
-    'tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com', 'threads.net', 'www.threads.net', 'threads.com', 'www.threads.com'];
-  return pageHosts.includes(h);
-}
-
 export class FetchBlockedError extends Error {}
 
 /** fetch() that enforces the policy and sends the FondBot user agent. */
@@ -134,7 +126,8 @@ export async function policyFetch(url: string, init: RequestInit & { method: str
   if (!decision.allowed) throw new FetchBlockedError(`${decision.reason} (${hostOf(url)})`); // never the whole link: it may be signed
   const headers = new Headers(init.headers);
   headers.set('user-agent', userAgent());
-  return fetch(url, { ...init, headers, redirect: purpose.kind === 'api' ? 'follow' : 'manual' });
+  // Never followed here, because where it leads hasn't been checked. The APIs we call don't redirect.
+  return fetch(url, { ...init, headers, redirect: 'manual' });
 }
 
 const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).hostname : 'no host');

@@ -56,11 +56,20 @@ describe('reading a saved post', () => {
 
   it('a cost that cannot be recorded does not lose the result', async () => {
     use(fakeClaude(foodPlace, { places: [placeClaim()] }));
-    await t.client.exec('alter table usage_events rename to gone');
+    await t.client.exec('alter table usage_events add constraint nothing_fits check (cost_usd < 0)');
     await dmShare('FAKE_A');
     await t.drain();
     expect(await current()).toMatchObject({ status: 'done', category: 'food_place' });
     expect(logs).toContain('usage_events');
+  });
+
+  it('nothing is spent while nobody can tell how much was spent today', async () => {
+    const claude = use(fakeClaude());
+    await t.client.exec('alter table usage_events rename to gone');
+    await dmShare('FAKE_A');
+    await t.drain();
+    expect(claude.requests).toHaveLength(0);
+    expect(await t.db.select().from(saves)).toHaveLength(1);
   });
 
   it('a collection save costs nothing while videos are off, and is read once its caption arrives', async () => {

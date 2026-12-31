@@ -4,3 +4,14 @@
 private/
 node_modules/
 models/
+.vitest/
+
+# Recordings of real messages, and what was read from them
+fixtures/dm-test/
+fixtures/share-test/
+evals/results/
+evals/**/real-*
+
+# Local notes
+*.md
+.claude/
