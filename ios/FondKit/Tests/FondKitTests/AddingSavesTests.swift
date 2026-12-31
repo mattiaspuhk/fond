@@ -8,7 +8,7 @@ import Testing
         .ok(#"{"saves":[\#(saves.joined(separator: ","))],"link_count":\#(links)\#(next.map { #","next":"\#($0)""# } ?? "")}"#)
     }
     private func link(_ id: String, _ day: String = "2023-03-04", more: String = "") -> String {
-        #"{"id":"\#(id)","saved_at":"\#(day)T12:00:00.000Z","category":"other","done":false,"places":[],"state":"link_only","url":"https://www.instagram.com/p/FAKE/"\#(more)}"#
+        #"{"id":"\#(id)","saved_at":"\#(day)T12:00:00.000Z","category":"other","done":false,"places":[],"tips":[],"state":"link_only","url":"https://www.instagram.com/p/FAKE/"\#(more)}"#
     }
     private func reading(_ id: String) -> String { save(id, #""places":[],"state":"reading",\#(site)"#, category: "other") }
 

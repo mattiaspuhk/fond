@@ -20,7 +20,7 @@ struct RecipeSection: View {
                     Button { openURL(page) } label: { Row("Recipe page", value: page.host(), symbol: "arrow.up.right") }.accessibilityHint("Opens the website")
                 }
             }
-        } else if save.category == .recipe, save.state == .read {
+        } else if save.category == .recipe, save.state == .read, !save.tips.contains(where: { $0.kind == .get }) { // those say what's in it
             // A save someone moved here, or one from before Fond read recipes, wasn't searched for one.
             Text(verbatim: save.recipe == nil ? "Fond hasn't looked for a recipe in this \(save.kind)." : "Fond found no ingredients or steps in this \(save.kind).")
                 .font(.subheadline).foregroundStyle(QuietText())

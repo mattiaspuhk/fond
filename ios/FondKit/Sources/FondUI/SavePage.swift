@@ -1,7 +1,7 @@
 import FondKit
 import SwiftUI
 
-/// One save: its name as a poster, what you can do with it, what Fond knows, then filing and notes.
+/// One save: its name as a poster, what it is, what you can do with it, what's good to know and where it is, then filing and notes.
 struct SavePage: View {
     let opened: Save
     let list: SavesList
@@ -25,14 +25,18 @@ struct SavePage: View {
             VStack(alignment: .leading, spacing: 16) {
                 Poster(save: save)
                 Group {
+                    description
                     if !save.places.isEmpty || save.category == .recipe { actions }
                     if let onlyPlace, onlyPlace.isGuess { isThisThePlace(onlyPlace) }
                     if let missing = save.whatIsMissing {
                         Text(missing)
                         original
                     }
+                    if save.recipe == nil { TipsSection(save: save) }
+                    WhereSection(save: save) { finding = OnePlace($0) }
                     facts
                     RecipeSection(save: save)
+                    if save.recipe != nil { TipsSection(save: save) }
                     filing
                     if save.whatIsMissing == nil { original }
                     Text(verbatim: save.origin()).font(.subheadline).foregroundStyle(QuietText())
@@ -59,10 +63,22 @@ struct SavePage: View {
             FindPlaceSheet(place: item.place) { name, city, id in run { try await list.correctPlace(save, item.place, name: name, city: city, applePlaceID: id) } }
         }
         .sheet(item: $fixingCity) { item in CitySheet(city: item.place.city?.value ?? "") { city in run { try await list.correctCity(save, item.place, city) } } }
+        // Again when a place was put right. Without a connection there's just no map.
+        .task(id: save.places) { if save.state != .reading { try? await map.lookUp(save) } }
         .sensoryFeedback(.success, trigger: save.done) { $1 }
     }
 
     // MARK: Parts
+
+    @ViewBuilder private var description: some View {
+        if let about = save.about {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: about)
+                Text("Fond's summary of the \(save.kind)").font(.subheadline).foregroundStyle(QuietText())
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
 
     private var actions: some View {
         SideBySide {
@@ -99,8 +115,15 @@ struct SavePage: View {
     /// One of several places: a tap opens Maps, and the rest is under the dots. A guess asks right away instead.
     private func placeRow(_ place: Place) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                Button { openInMaps(place) } label: { Row(place.headline, value: place.whereItIs, symbol: "arrow.triangle.turn.up.right.diamond.fill") }
+            HStack(alignment: .top, spacing: 0) {
+                Button { openInMaps(place) } label: {
+                    VStack(spacing: 0) {
+                        Row(place.headline, value: place.whereItIs, symbol: "arrow.triangle.turn.up.right.diamond.fill")
+                        let tips = save.tips(for: place)
+                        if !tips.isEmpty { PlaceTips(save: save, tips: tips).padding(EdgeInsets(top: -4, leading: 16, bottom: 13, trailing: 0)) }
+                    }
+                    .contentShape(.rect)
+                }
                     .accessibilityHint("Opens Maps")
                 if !place.isGuess || map.isOnMap(save, place) {
                     Menu {
@@ -119,17 +142,23 @@ struct SavePage: View {
 
     private func openInMaps(_ place: Place) { openURL(place.mapsLink(in: session.me?.mapsApp ?? .apple)) }
 
+    /// The map says where it is, so next to it only what may need putting right.
+    private var shownFacts: [(text: String, source: String, canFix: Bool)] {
+        if let onlyPlace, map.spot(save, onlyPlace) != nil { save.facts.filter(\.canFix) } else { save.facts }
+    }
+
     @ViewBuilder private var facts: some View {
         if save.places.count > 1 {
             RowGroup {
                 ForEach(save.places, id: \.foundAs) { placeRow($0) }
             }
+            if save.tipGroups.isEmpty, save.places.contains(where: { !save.tips(for: $0).isEmpty }) { TipsNote(save: save) }
             if save.places.contains(where: \.isGuess) {
                 Text("Fond worked out the ones that say “Probably”. Nobody says them in the post.").font(.subheadline).foregroundStyle(QuietText())
             }
-        } else if !save.facts.isEmpty {
+        } else if !shownFacts.isEmpty {
             RowGroup {
-                ForEach(Array(save.facts.enumerated()), id: \.offset) { _, fact in
+                ForEach(Array(shownFacts.enumerated()), id: \.offset) { _, fact in
                     if fact.canFix {
                         Button { fixingCity = onlyPlace.map(OnePlace.init) } label: { Row(fact.text, value: "\(fact.source) · Fix", symbol: "chevron.right") }
                     } else {
@@ -142,7 +171,7 @@ struct SavePage: View {
 
     private var filing: some View {
         RowGroup {
-            if let onlyPlace, map.isOnMap(save, onlyPlace) { Button { map.show(save, onlyPlace) } label: { Row("Show on map", value: nil, symbol: "chevron.right") } }
+            if let onlyPlace, !onlyPlace.isGuess, map.isMissing(save, onlyPlace) { Button { finding = OnePlace(onlyPlace) } label: { Row("Find it on the map", value: nil, symbol: "magnifyingglass") } }
             Button { isMoving = true } label: { Row(save.category.name, value: "Move", symbol: "chevron.right") }
             Button { isWriting = true } label: { Row(save.note ?? "Add a note", value: save.note == nil ? nil : "Edit", symbol: "chevron.right") }
         }

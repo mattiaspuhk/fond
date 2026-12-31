@@ -52,7 +52,7 @@ extension Save {
     /// `canFix`: only the city is a guess. When the place is one too, "Find another" covers both.
     public var facts: [(text: String, source: String, canFix: Bool)] {
         guard places.count == 1, let place = places.first else { return [] }
-        return [place.address, place.area, place.city, place.country].compactMap(\.self).map { detail in
+        return [place.address, place.area, place.city, place.city == nil ? place.country : nil].compactMap(\.self).map { detail in
             if place.confirmed == true, detail.source == .estimated { return (detail.value, "You said so", false) }
             return (detail.source == .estimated ? "Probably \(detail.value)" : detail.value, detail.source.label, detail == place.city && place.canFixCity)
         }

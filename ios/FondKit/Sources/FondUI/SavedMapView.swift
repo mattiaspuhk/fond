@@ -201,10 +201,6 @@ private extension SavedMap.Pin {
     var label: String { [entry.place.headline, entry.place.whereItIs, entry.save.category.name, isPicked ? nil : "spot not confirmed"].compactMap(\.self).joined(separator: ", ") }
 }
 
-private extension MKMapRect {
-    init(around points: [MKMapPoint]) { self = points.reduce(.null) { $0.union(MKMapRect(origin: $1, size: .init())) } }
-}
-
 /// The category's symbol and the name from the post, never Apple's. Pale and dashed until someone said it's the right spot.
 /// "Probably" is about the name, as everywhere else: it goes before a guess.
 private struct PinView: View {
@@ -487,19 +483,9 @@ private struct IsItThisOne: View {
     }
 
     private var smallMap: some View {
-        let points = spots.map { MKMapPoint($0.coordinate) }
-        let around = MKMapRect(around: points)
-        // At least a few streets, and room for the pins, which stand above where they point.
-        let street = 350 * MKMapPointsPerMeterAtLatitude(spots[0].coordinate.latitude)
-        let shown = around.insetBy(dx: -max(around.width * 0.25, street), dy: -max(around.height * 0.35, street))
-        return Map(initialPosition: .rect(shown), interactionModes: []) {
-            ForEach(Array(spots.enumerated()), id: \.element.id) { i, spot in
-                if spots.count == 1, let item = spot.item { Marker(item: item) } else { Marker("", monogram: Text(verbatim: "\(i + 1)"), coordinate: spot.coordinate) }
-            }
+        SmallMap(spots: spots) { i, spot in
+            if spots.count == 1, let item = spot.item { Marker(item: item) } else { Marker("", monogram: Text(verbatim: "\(i + 1)"), coordinate: spot.coordinate) }
         }
-        .frame(height: 150)
         .clipShape(.rect(cornerRadius: 12, style: .continuous))
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }

@@ -44,7 +44,7 @@ final class FakeServer: ClientTransport {
 let linked = #"{"instagram":{"username":"fake_ann"},"save_count":2,"maps_app":"apple"}"#
 
 func save(_ id: String, _ more: String = #""places":[],"state":"read""#, category: String = "food_place") -> String {
-    #"{"id":"\#(id)","saved_at":"2026-12-17T12:00:00.123Z","category":"\#(category)","done":false,\#(more)}"#
+    #"{"id":"\#(id)","saved_at":"2026-12-17T12:00:00.123Z","category":"\#(category)","done":false,\#(more.contains(#""tips""#) ? "" : #""tips":[],"#)\#(more)}"#
 }
 
 func decoded(_ json: String) throws -> Save {

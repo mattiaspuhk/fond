@@ -129,13 +129,23 @@ public final class SavedMap {
 
     // MARK: "Show on map"
 
-    /// Whether to offer it. It never looks a place up, because names only go to Apple when the map is open.
+    /// Whether to offer it. It never looks a place up, because names only go to Apple when its map is open: the tab, or the small one on a save's page.
     public func isOnMap(_ save: Save, _ place: Place) -> Bool {
         switch answer(Entry(save: save, place: place).wanted) {
         case .at: true
         case .nowhere: false
         case nil: place.applePlaceId != nil
         }
+    }
+
+    /// Where a place is, for the small map on its save's page. nil when that isn't known yet, or not surely.
+    public func spot(_ save: Save, _ place: Place) -> Spot? {
+        if case .at(let spot) = answer(Entry(save: save, place: place).wanted) { spot } else { nil }
+    }
+
+    /// True once it was looked for, and wasn't surely there.
+    public func isMissing(_ save: Save, _ place: Place) -> Bool {
+        if case .nowhere = answer(Entry(save: save, place: place).wanted) { true } else { false }
     }
 
     /// The place someone wants to see. The map goes there and then calls `stopShowing`.
@@ -161,9 +171,14 @@ public final class SavedMap {
 
     /// Looks up what the filter shows and hasn't been looked up yet, first what someone picked.
     /// Throws when Apple Maps can't be reached. Calling it again goes on where it stopped.
-    public func lookUp(_ filter: Filter) async throws {
+    public func lookUp(_ filter: Filter) async throws { try await lookUp { entries(filter) } }
+
+    /// The places of one save, also before the others are in.
+    public func lookUp(_ save: Save) async throws { try await lookUp { save.places.map { Entry(save: save, place: $0) } } }
+
+    private func lookUp(_ shown: () -> [Entry]) async throws {
         defer { isWaiting = false }
-        while let next = nextUp(filter) {
+        while let next = nextUp(shown()) {
             if let since = doubted[next] { try await wait(aMinuteAfter: since) }
             do {
                 if let answer = try await ask(next) { answers[next] = answer }
@@ -173,8 +188,7 @@ public final class SavedMap {
         }
     }
 
-    private func nextUp(_ filter: Filter) -> Wanted? {
-        let shown = entries(filter)
+    private func nextUp(_ shown: [Entry]) -> Wanted? {
         let open = (shown.filter { $0.id == toShow } + shown).map(\.wanted)
         let fresh = open.filter { answer($0) == nil && doubted[$0] == nil }
         if toShow != nil, let first = fresh.first { return first }

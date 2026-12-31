@@ -7,6 +7,9 @@ public typealias MapsApp = Components.Schemas.MapsApp
 public typealias Save = Components.Schemas.Save
 extension Save: Identifiable {}
 public typealias Place = Components.Schemas.Place
+/// One thing the post says that's good to know.
+public typealias Tip = Components.Schemas.Tip
+public typealias TipKind = Components.Schemas.TipKind
 public typealias PlaceChange = Components.Schemas.PlaceChange
 public typealias Category = Components.Schemas.Category
 /// How many saves there are in each category and city.
